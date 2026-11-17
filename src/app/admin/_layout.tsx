@@ -34,11 +34,25 @@ function AdminStackWithNotifications() {
 }
 
 export default function AdminLayout() {
-  const { isAuthenticated, isAdmin, isHydrated } = useAuth();
+  const { isAuthenticated, isAdmin, isHydrated, logout } = useAuth();
+  const isNativeMobile = Platform.OS !== 'web';
 
   useEffect(() => {
     // Wait until storage hydration completes before deciding whether to redirect
     if (!isHydrated) return;
+
+    // 0. Block Admin Console access on native mobile platforms
+    if (isNativeMobile) {
+      if (isAuthenticated) {
+        logout();
+      }
+      Alert.alert(
+        'Mobile Access Restricted',
+        'Administrator accounts cannot access the Admin Console on mobile. Please use the Web Management Console.'
+      );
+      router.replace('/auth/sign-in');
+      return;
+    }
 
     // 1. If not authenticated at all -> redirect to sign in
     if (!isAuthenticated) {
@@ -51,19 +65,20 @@ export default function AdminLayout() {
       return;
     }
 
-    // 2. If authenticated but role is NOT admin -> block and redirect to user dashboard
+    // 2. If authenticated but role is NOT admin -> block and redirect to sign in (since non-admin cannot use web portal)
     if (!isAdmin) {
+      logout();
       if (Platform.OS === 'web') {
         window.alert('Access Denied: Only administrators have access to this area.');
       } else {
         Alert.alert('Access Denied', 'Only administrators have access to this area.');
       }
-      router.replace('/user/dashboard');
+      router.replace('/auth/sign-in');
     }
-  }, [isAuthenticated, isAdmin, isHydrated]);
+  }, [isAuthenticated, isAdmin, isHydrated, isNativeMobile, logout]);
 
-  // Guard view: If not hydrated yet, unauthenticated or non-admin, render loading / access check state
-  if (!isHydrated || !isAuthenticated || !isAdmin) {
+  // Guard view: If not hydrated yet, on mobile, unauthenticated, or non-admin, render loading / access check state
+  if (!isHydrated || isNativeMobile || !isAuthenticated || !isAdmin) {
     return (
       <View className="flex-1 bg-[#f0f3f6] items-center justify-center p-6">
         <View className="bg-white p-8 rounded-3xl items-center shadow-lg max-w-sm w-full border border-slate-200">

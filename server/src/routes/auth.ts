@@ -295,6 +295,34 @@ router.post('/login', async (req, res) => {
       });
     }
 
+    const clientPlatform = String(
+      req.body?.platform || req.headers['x-client-platform'] || ''
+    )
+      .toLowerCase()
+      .trim();
+
+    const isMobileClient =
+      clientPlatform === 'android' || clientPlatform === 'ios';
+    const isWebClient = clientPlatform === 'web';
+
+    if (user.role === 'admin' && isMobileClient) {
+      return res.status(403).json({
+        success: false,
+        code: 'ADMIN_MOBILE_RESTRICTED',
+        message:
+          'Administrator accounts cannot sign in through the mobile app. Please use the Web Management Console.',
+      });
+    }
+
+    if (user.role === 'user' && isWebClient) {
+      return res.status(403).json({
+        success: false,
+        code: 'USER_WEB_RESTRICTED',
+        message:
+          'Technician/User accounts cannot sign in through the web portal. Please use the ScanOps Mobile App.',
+      });
+    }
+
     // Generate JWT Token
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },

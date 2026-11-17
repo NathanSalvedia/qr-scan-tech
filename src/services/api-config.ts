@@ -182,6 +182,7 @@ export const apiFetch = async (url: string, options: RequestInit = {}): Promise<
 
   const customHeaders: Record<string, string> = {
     'Bypass-Tunnel-Reminder': 'true',
+    'X-Client-Platform': Platform.OS,
   };
 
   const optionHeaders = (options.headers || {}) as Record<string, string>;

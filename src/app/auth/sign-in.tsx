@@ -1,10 +1,9 @@
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useState, useEffect, useRef } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -16,7 +15,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { authService } from "@/services/auth";
+import { authService, getPlatformAccessError } from "@/services/auth";
+import { authState } from "@/services/auth-state";
 import {
   API_BASE_URL,
   getActiveApiBaseUrl,
@@ -37,6 +37,20 @@ export default function SignInScreen() {
   const [serverUrlInput, setServerUrlInput] = useState("");
   const [testStatus, setTestStatus] = useState<"idle" | "testing" | "success" | "error">("idle");
   const [testMessage, setTestMessage] = useState("");
+
+  // Custom feedback / login failed modal state
+  const [feedbackModal, setFeedbackModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    variant: "error" | "restricted" | "info";
+    hint?: string;
+  }>({
+    visible: false,
+    title: "",
+    message: "",
+    variant: "error",
+  });
 
   // Hidden developer easter egg: tap logo 5 times to reveal server settings
   const logoTapCountRef = useRef(0);
@@ -105,7 +119,7 @@ export default function SignInScreen() {
     setServerUrlInput(clean);
     await setCustomApiUrl(clean === API_BASE_URL ? null : clean);
     setShowServerModal(false);
-    showAlert("Server Updated", `Active backend URL:\n${clean}`);
+    showCustomModal("Server Updated", `Active backend URL:\n${clean}`, "info");
   };
 
   const handleResetServerUrl = async () => {
@@ -113,18 +127,27 @@ export default function SignInScreen() {
     setServerUrlInput(API_BASE_URL);
     setTestStatus("idle");
     setTestMessage("");
-    showAlert("Server Reset", `Reset to default:\n${API_BASE_URL}`);
+    showCustomModal("Server Reset", `Reset to default:\n${API_BASE_URL}`, "info");
   };
 
   const isWeb = Platform.OS === "web";
 
-  const showAlert = (title: string, message: string) => {
-    setErrorMsg(message);
-    if (isWeb) {
-      window.alert(`${title}: ${message}`);
-    } else {
-      Alert.alert(title, message);
+  const showCustomModal = (
+    title: string,
+    message: string,
+    variant: "error" | "restricted" | "info" = "error",
+    hint?: string
+  ) => {
+    if (variant !== "info") {
+      setErrorMsg(message);
     }
+    setFeedbackModal({
+      visible: true,
+      title,
+      message,
+      variant,
+      hint,
+    });
   };
 
   const handleSignIn = async () => {
@@ -133,26 +156,26 @@ export default function SignInScreen() {
 
     // 1. Email required
     if (!cleanEmail) {
-      showAlert("Missing Email", "Please enter your email address to continue.");
+      showCustomModal("Missing Email", "Please enter your email address to continue.");
       return;
     }
 
     // 2. Email format check (allows standard email format or 'admin' shorthand)
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (cleanEmail !== "admin" && !emailRegex.test(cleanEmail)) {
-      showAlert("Invalid Email", "Please enter a valid email address (e.g. user@domain.com).");
+      showCustomModal("Invalid Email", "Please enter a valid email address (e.g. user@domain.com).");
       return;
     }
 
     // 3. Password required
     if (!password) {
-      showAlert("Missing Password", "Please enter your account password.");
+      showCustomModal("Missing Password", "Please enter your account password.");
       return;
     }
 
     // 4. Password minimum length
     if (password.length < 6) {
-      showAlert("Invalid Password", "Password must be at least 6 characters long.");
+      showCustomModal("Invalid Password", "Password must be at least 6 characters long.");
       return;
     }
 
@@ -161,11 +184,41 @@ export default function SignInScreen() {
       const res = await authService.login(cleanEmail, password);
 
       if (!res.success) {
-        showAlert("Login Failed", res.message || res.error || "Invalid email or password.");
+        const msg = res.message || res.error || "Invalid email or password.";
+        const isRestricted =
+          res.code === "ADMIN_MOBILE_RESTRICTED" ||
+          res.code === "USER_WEB_RESTRICTED" ||
+          msg.toLowerCase().includes("cannot sign in through");
+
+        if (isRestricted) {
+          showCustomModal(
+            "Login Failed",
+            msg,
+            "restricted",
+            isWeb
+              ? "Technician accounts are only accessible via the ScanOps Mobile App."
+              : "Administrator accounts are only accessible via the Web Management Console."
+          );
+        } else {
+          showCustomModal("Login Failed", msg, "error");
+        }
         return;
       }
 
       const userRole = res.user?.role?.toLowerCase();
+      const platformError = getPlatformAccessError(userRole);
+      if (platformError) {
+        authState.logout();
+        showCustomModal(
+          "Login Failed",
+          platformError,
+          "restricted",
+          isWeb
+            ? "Technician accounts are only accessible via the ScanOps Mobile App."
+            : "Administrator accounts are only accessible via the Web Management Console."
+        );
+        return;
+      }
 
       if (userRole === "admin") {
         router.replace("/admin/dashboard");
@@ -173,7 +226,7 @@ export default function SignInScreen() {
         router.replace("/user/dashboard");
       }
     } catch (err: any) {
-      showAlert("Error", err.message || "An unexpected error occurred.");
+      showCustomModal("Login Failed", err.message || "An unexpected error occurred.", "error");
     } finally {
       setIsLoading(false);
     }
@@ -473,6 +526,102 @@ export default function SignInScreen() {
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Custom Login Failed / Feedback Modal */}
+      <Modal
+        visible={feedbackModal.visible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent={true}
+        onRequestClose={() => setFeedbackModal((prev) => ({ ...prev, visible: false }))}
+      >
+        <View
+          className="flex-1 justify-center items-center px-6"
+          style={{ backgroundColor: "rgba(15, 23, 42, 0.65)" }}
+        >
+          <View className="w-full max-w-sm bg-white rounded-3xl p-6 items-center shadow-2xl border border-slate-100">
+            {/* Top Close Button */}
+            <View className="w-full items-end -mb-2">
+              <TouchableOpacity
+                onPress={() => setFeedbackModal((prev) => ({ ...prev, visible: false }))}
+                className="w-8 h-8 rounded-full bg-slate-100 items-center justify-center active:opacity-70"
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="close" size={18} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Status Icon Badge */}
+            <View
+              className={`w-16 h-16 rounded-3xl items-center justify-center mb-4 border ${
+                feedbackModal.variant === "info"
+                  ? "bg-[#4d6029]/10 border-[#4d6029]/20"
+                  : feedbackModal.variant === "restricted"
+                  ? "bg-amber-50 border-amber-200"
+                  : "bg-rose-50 border-rose-200"
+              }`}
+            >
+              <MaterialCommunityIcons
+                name={
+                  feedbackModal.variant === "info"
+                    ? "check-circle-outline"
+                    : feedbackModal.variant === "restricted"
+                    ? "shield-lock-outline"
+                    : "alert-circle-outline"
+                }
+                size={34}
+                color={
+                  feedbackModal.variant === "info"
+                    ? "#4d6029"
+                    : feedbackModal.variant === "restricted"
+                    ? "#d97706"
+                    : "#e11d48"
+                }
+              />
+            </View>
+
+            {/* Modal Title */}
+            <Text className="text-xl font-poppins-bold text-[#0f172a] text-center mb-1.5">
+              {feedbackModal.title}
+            </Text>
+
+            {/* Message */}
+            <Text className="text-xs font-poppins text-[#64748b] text-center mb-4 leading-relaxed px-2">
+              {feedbackModal.message}
+            </Text>
+
+            {/* Optional Hint Banner for Platform Restrictions */}
+            {feedbackModal.hint ? (
+              <View className="w-full bg-amber-50/80 border border-amber-200/90 rounded-2xl p-3 mb-5 flex-row items-center">
+                <Ionicons
+                  name={isWeb ? "phone-portrait-outline" : "desktop-outline"}
+                  size={16}
+                  color="#b45309"
+                />
+                <Text className="text-[11px] font-poppins-medium text-amber-900 ml-2 flex-1 leading-4">
+                  {feedbackModal.hint}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Primary Action Button */}
+            <TouchableOpacity
+              onPress={() => setFeedbackModal((prev) => ({ ...prev, visible: false }))}
+              className={`w-full py-3.5 rounded-2xl items-center justify-center flex-row shadow-sm active:opacity-90 ${
+                feedbackModal.variant === "info"
+                  ? "bg-[#4d6029] shadow-[#4d6029]/30"
+                  : "bg-rose-600 shadow-rose-600/25"
+              }`}
+              activeOpacity={0.85}
+            >
+              <Text className="text-white text-sm font-poppins-bold">
+                {feedbackModal.variant === "info" ? "Done" : "Try Again"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -239,6 +239,8 @@ export function useAuth() {
     return unsubscribe;
   }, []);
 
+  const stableLogout = useCallback(() => authState.logout(), []);
+
   return {
     user,
     token,
@@ -246,6 +248,6 @@ export function useAuth() {
     role: user?.role?.toLowerCase() || null,
     isAdmin: user?.role?.toLowerCase() === 'admin',
     isAuthenticated: user !== null,
-    logout: () => authState.logout(),
+    logout: stableLogout,
   };
 }

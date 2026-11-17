@@ -15,7 +15,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { authService } from "@/services/auth";
+import { authService, getPlatformAccessError } from "@/services/auth";
 import { authState } from "@/services/auth-state";
 import { sendFirebasePhoneOtp } from "@/services/phone-auth";
 
@@ -148,6 +148,12 @@ export default function OtpVerificationScreen() {
         setIsVerifying(false);
 
         const userRole = res.user?.role?.toLowerCase();
+        const platformError = getPlatformAccessError(userRole);
+        if (platformError) {
+          authState.logout();
+          setErrorMessage(platformError);
+          return;
+        }
         if (userRole === "admin") {
           router.replace("/admin/dashboard");
         } else {
@@ -168,6 +174,12 @@ export default function OtpVerificationScreen() {
           router.replace("/auth/reset-password");
         } else {
           const userRole = res.user?.role?.toLowerCase();
+          const platformError = getPlatformAccessError(userRole);
+          if (platformError) {
+            authState.logout();
+            setErrorMessage(platformError);
+            return;
+          }
           if (userRole === "admin") {
             router.replace("/admin/dashboard");
           } else {
