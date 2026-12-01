@@ -6,7 +6,7 @@ import { STANDARD_HARDWARE_CATALOG } from "@/constants/distribution-boxes";
 import { boxService } from "@/services/boxes";
 import { SubscriberRecord, subscriberService } from "@/services/subscribers";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -191,6 +191,20 @@ export default function BoxManagementScreen() {
     }
   }, []);
 
+  const { boxCode: initialBoxCode } = useLocalSearchParams<{ boxCode?: string }>();
+
+  // Modals state
+  const [selectedBoxForDetails, setSelectedBoxForDetails] =
+    useState<DistributionBox | null>(null);
+  const [selectedBoxForQR, setSelectedBoxForQR] =
+    useState<DistributionBox | null>(null);
+  const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
+  const [editingBox, setEditingBox] = useState<DistributionBox | null>(null);
+  const [activeDetailsTab, setActiveDetailsTab] = useState<
+    "CLIENTS" | "EQUIPMENT" | "LOCATION" | "SCAN_LOGS"
+  >("CLIENTS");
+  const [modalClientSearch, setModalClientSearch] = useState("");
+
   useEffect(() => {
     let active = true;
     boxService
@@ -231,6 +245,19 @@ export default function BoxManagementScreen() {
             notes: b.notes || "",
           }));
           setBoxes(mapped);
+
+          // Automatically open Box Inspector modal when deep-linked from Dashboard Map (?boxCode=...)
+          if (initialBoxCode) {
+            const target = String(initialBoxCode).trim().toUpperCase();
+            const matched = mapped.find(
+              (b) => String(b.code).trim().toUpperCase() === target
+            );
+            if (matched) {
+              setSearchQuery(matched.code);
+              setActiveDetailsTab("CLIENTS");
+              setSelectedBoxForDetails(matched);
+            }
+          }
         } else {
           console.warn("[box-management] Failed to fetch boxes:", res.message);
           setBoxes([]);
@@ -247,19 +274,7 @@ export default function BoxManagementScreen() {
     return () => {
       active = false;
     };
-  }, []);
-
-  // Modals state
-  const [selectedBoxForDetails, setSelectedBoxForDetails] =
-    useState<DistributionBox | null>(null);
-  const [selectedBoxForQR, setSelectedBoxForQR] =
-    useState<DistributionBox | null>(null);
-  const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
-  const [editingBox, setEditingBox] = useState<DistributionBox | null>(null);
-  const [activeDetailsTab, setActiveDetailsTab] = useState<
-    "CLIENTS" | "EQUIPMENT" | "LOCATION" | "SCAN_LOGS"
-  >("CLIENTS");
-  const [modalClientSearch, setModalClientSearch] = useState("");
+  }, [initialBoxCode]);
 
   // Form State for Registering New Box
   const [newCode, setNewCode] = useState("");
@@ -3975,10 +3990,80 @@ export default function BoxManagementScreen() {
                 <TouchableOpacity
                   onPress={async () => {
                     const currentBox = selectedBoxForQR;
-                    if (isWeb) {
-                      window.alert(
-                        `Printing 50x50mm QR thermal label for ${currentBox.code}`,
+                    if (isWeb && typeof window !== "undefined") {
+                      const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(
+                        currentBox.qrToken || currentBox.code,
+                      )}`;
+                      const tierLabel =
+                        currentBox.category === "MAIN_BOX"
+                          ? "MAIN DISTRIBUTION BOX"
+                          : "SUB-DISTRIBUTION BOX";
+                      const printWin = window.open(
+                        "",
+                        "_blank",
+                        "width=480,height=560",
                       );
+                      if (printWin) {
+                        printWin.document.write(`
+                          <!DOCTYPE html>
+                          <html>
+                            <head>
+                              <meta charset="utf-8" />
+                              <title>QR Sticker - ${currentBox.code}</title>
+                              <style>
+                                @page { size: 50mm 50mm; margin: 0; }
+                                * { box-sizing: border-box; margin: 0; padding: 0; }
+                                body {
+                                  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                                  display: flex;
+                                  align-items: center;
+                                  justify-content: center;
+                                  min-height: 100vh;
+                                  background: #ffffff;
+                                  -webkit-print-color-adjust: exact;
+                                  print-color-adjust: exact;
+                                }
+                                .sticker {
+                                  width: 48mm;
+                                  height: 48mm;
+                                  border: 1.5px dashed #94a3b8;
+                                  border-radius: 8px;
+                                  padding: 2.5mm;
+                                  display: flex;
+                                  flex-direction: column;
+                                  align-items: center;
+                                  justify-content: space-between;
+                                  text-align: center;
+                                }
+                                .header { font-size: 7.5px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px; text-transform: uppercase; }
+                                .qr-box img { width: 26mm; height: 26mm; display: block; }
+                                .code { font-size: 12px; font-weight: 800; color: #0f172a; line-height: 1.1; }
+                                .tier { font-size: 6.5px; font-weight: 700; color: #4d6029; text-transform: uppercase; }
+                                .site { font-size: 6.5px; color: #475569; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                              </style>
+                            </head>
+                            <body>
+                              <div class="sticker">
+                                <div class="header">MULTIFACTORS · ILIGAN</div>
+                                <div class="qr-box"><img id="qr-img" src="${qrUrl}" alt="${currentBox.code}" /></div>
+                                <div>
+                                  <div class="code">${currentBox.code}</div>
+                                  <div class="tier">${tierLabel}</div>
+                                  <div class="site">${currentBox.siteName || ""}</div>
+                                </div>
+                              </div>
+                              <script>
+                                var img = document.getElementById('qr-img');
+                                function triggerPrint() { setTimeout(function() { window.focus(); window.print(); }, 150); }
+                                if (img.complete) { triggerPrint(); } else { img.onload = triggerPrint; img.onerror = triggerPrint; }
+                              </script>
+                            </body>
+                          </html>
+                        `);
+                        printWin.document.close();
+                      } else {
+                        window.print();
+                      }
                     } else {
                       Alert.alert(
                         "Print Thermal Label",

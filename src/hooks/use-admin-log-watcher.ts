@@ -1,15 +1,17 @@
 import { useEffect, useRef, useCallback } from 'react';
-import { AppState, AppStateStatus } from 'react-native';
+import { AppState, AppStateStatus, Platform } from 'react-native';
 import { logsService, AuditLogItem } from '@/services/logs';
 import { useAdminToast, AdminToastCategory } from '@/context/admin-toast-context';
 
-const POLL_INTERVAL_MS = 3500; // 3.5 seconds for snappy real-time admin notifications
+const POLL_INTERVAL_MS = 10000; // 10 seconds with lightweight cursor-based summary polling
+const WATCHER_PAGE_LIMIT = 25;
 
 export function useAdminLogWatcher() {
   const { showToast } = useAdminToast();
   const seenIdsRef = useRef<Set<string>>(new Set());
   const isInitializedRef = useRef(false);
   const isFetchingRef = useRef(false);
+  const lastTimestampRef = useRef<number | null>(null);
 
   const processNewLogs = useCallback(
     (newLogs: AuditLogItem[]) => {
@@ -72,16 +74,37 @@ export function useAdminLogWatcher() {
 
   const fetchLogs = useCallback(async () => {
     if (isFetchingRef.current) return;
+    if (
+      Platform.OS === 'web' &&
+      typeof document !== 'undefined' &&
+      document.hidden
+    ) {
+      return;
+    }
+
     try {
       isFetchingRef.current = true;
-      const res = await logsService.getAll();
+      const res = await logsService.getAll({
+        limit: WATCHER_PAGE_LIMIT,
+        since:
+          isInitializedRef.current && lastTimestampRef.current
+            ? lastTimestampRef.current
+            : undefined,
+      });
 
       if (res.success && Array.isArray(res.logs)) {
+        if (
+          typeof res.latestTimestamp === 'number' &&
+          res.latestTimestamp > (lastTimestampRef.current || 0)
+        ) {
+          lastTimestampRef.current = res.latestTimestamp;
+        }
+
         if (!isInitializedRef.current) {
           // Initial baseline: mark existing logs so we don't spam toasts for old history
           res.logs.forEach((log) => seenIdsRef.current.add(log.id));
           isInitializedRef.current = true;
-        } else {
+        } else if (res.logs.length > 0) {
           // Process any new entries since last check
           processNewLogs(res.logs);
         }
@@ -112,9 +135,21 @@ export function useAdminLogWatcher() {
       }
     );
 
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        fetchLogs();
+      }
+    };
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
     return () => {
       if (timer) clearInterval(timer);
       subscription.remove();
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
   }, [fetchLogs]);
 

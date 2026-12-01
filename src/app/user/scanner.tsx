@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -9,6 +10,9 @@ import {
   Animated,
   Easing,
   Vibration,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -103,6 +107,23 @@ export default function UserScannerScreen() {
   const [tagModalBox, setTagModalBox] = useState<DistributionBox | null>(null);
   const [isUpdatingTag, setIsUpdatingTag] = useState(false);
 
+  // Manual Box Code Entry modal (fallback for damaged/faded/unreachable QR stickers)
+  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [manualCodeInput, setManualCodeInput] = useState('');
+
+  const manualSuggestions = useMemo(() => {
+    const q = manualCodeInput.trim().toLowerCase();
+    if (!q) return boxes.slice(0, 5);
+    return boxes
+      .filter(
+        (b) =>
+          b.code?.toLowerCase().includes(q) ||
+          b.siteName?.toLowerCase().includes(q) ||
+          b.address?.toLowerCase().includes(q)
+      )
+      .slice(0, 5);
+  }, [boxes, manualCodeInput]);
+
   const resetScannerFocus = useCallback(() => {
     if (focusResetTimerRef.current) {
       clearTimeout(focusResetTimerRef.current);
@@ -126,37 +147,29 @@ export default function UserScannerScreen() {
     }).start();
   }, [reticleScaleAnim]);
 
-  useEffect(() => {
-    let isMounted = true;
-    async function initBoxes() {
-      try {
-        const prefs = await settingsService.getScannerPreferences();
-        if (isMounted && prefs.autoFlashlight) {
-          setTorchEnabled(true);
-        }
+  const handleOpenManualModal = () => {
+    resetScannerFocus();
+    setManualCodeInput('');
+    setIsManualModalOpen(true);
+  };
 
-        const res = await boxService.getAll();
-        if (!isMounted) return;
-        if (res.success && Array.isArray(res.boxes)) {
-          setBoxes(res.boxes);
-          await settingsService.saveOfflineBoxes(res.boxes);
-        } else {
-          const offline = await settingsService.getOfflineBoxes();
-          if (offline.length > 0) setBoxes(offline);
-        }
-      } catch (err) {
-        console.error('Failed to initialize boxes for scanner:', err);
-        const offline = await settingsService.getOfflineBoxes();
-        if (offline.length > 0 && isMounted) setBoxes(offline);
-      }
+  const handleCloseManualModal = () => {
+    setIsManualModalOpen(false);
+    setManualCodeInput('');
+  };
+
+  const handleSubmitManualCode = (overrideCode?: string) => {
+    const code = (overrideCode ?? manualCodeInput).trim();
+    if (!code) {
+      showToast('Please enter a box code (e.g. DB-MN-01).', 'error');
+      return;
     }
-    initBoxes();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    setIsManualModalOpen(false);
+    setManualCodeInput('');
+    processBoxScan(code, 'MANUAL_SEARCH');
+  };
 
-  // Sync autoFlashlight preference, refresh box statuses, & reset focus on screen focus
+  // Single focus loader: sync autoFlashlight preference, refresh boxes (with offline fallback), & reset focus
   useFocusEffect(
     useCallback(() => {
       let isCurrent = true;
@@ -164,23 +177,32 @@ export default function UserScannerScreen() {
       setIsProcessing(false);
       resetScannerFocus();
 
-      boxService
-        .getAll()
-        .then((res) => {
-          if (isCurrent && res.success && Array.isArray(res.boxes)) {
-            setBoxes(res.boxes);
-            settingsService.saveOfflineBoxes(res.boxes);
+      (async () => {
+        try {
+          const prefs = await settingsService.getScannerPreferences();
+          if (isCurrent) {
+            setTorchEnabled(Boolean(prefs.autoFlashlight));
           }
-        })
-        .catch(() => {
-          // Keep existing boxes on error
-        });
-
-      settingsService.getScannerPreferences().then((prefs) => {
-        if (isCurrent && prefs.autoFlashlight) {
-          setTorchEnabled(true);
+        } catch {
+          // ignore preference read error
         }
-      });
+
+        try {
+          const res = await boxService.getAll();
+          if (!isCurrent) return;
+          if (res.success && Array.isArray(res.boxes)) {
+            setBoxes(res.boxes);
+            settingsService.saveOfflineBoxes(res.boxes).catch(() => {});
+          } else {
+            const offline = await settingsService.getOfflineBoxes();
+            if (isCurrent && offline.length > 0) setBoxes(offline);
+          }
+        } catch {
+          const offline = await settingsService.getOfflineBoxes();
+          if (isCurrent && offline.length > 0) setBoxes(offline);
+        }
+      })();
+
       return () => {
         isCurrent = false;
         resetScannerFocus();
@@ -234,7 +256,7 @@ export default function UserScannerScreen() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/user/dashboard');
+      router.replace('/user/tabs/dashboard');
     }
   };
 
@@ -281,21 +303,17 @@ export default function UserScannerScreen() {
   };
 
   /**
-   * Find matching box in local array by code, qrToken, or UUID id
+   * Find matching box in local array by exact code, qrToken, or UUID id
    */
   const findBoxInList = (identifier: string, boxList: DistributionBox[]): DistributionBox | undefined => {
     const clean = identifier.trim().toUpperCase();
+    if (!clean) return undefined;
     return boxList.find((b) => {
       const bCode = (b.code || '').trim().toUpperCase();
       const bToken = (b.qrToken || '').trim().toUpperCase();
       const bId = (b.id || '').trim().toUpperCase();
 
-      if (bCode === clean) return true;
-      if (bToken === clean) return true;
-      if (bId === clean) return true;
-      if (bToken && clean.includes(bCode)) return true;
-      if (bToken && bToken.includes(clean)) return true;
-      return false;
+      return bCode === clean || bToken === clean || bId === clean;
     });
   };
 
@@ -312,18 +330,25 @@ export default function UserScannerScreen() {
     // 1. Search in local cached boxes
     let matchedBox = findBoxInList(identifier, boxes);
 
-    // 2. If not found in memory, attempt live backend query
+    // 2. If not found in memory, attempt live backend query (with offline cache fallback)
     if (!matchedBox) {
       try {
         const directRes = await boxService.getById(identifier);
         if (directRes.success && directRes.box) {
           matchedBox = directRes.box;
           setBoxes((prev) => [directRes.box, ...prev.filter((b) => b.id !== directRes.box.id)]);
+        } else if (directRes.isNetworkError) {
+          const offline = await settingsService.getOfflineBoxes();
+          if (offline.length > 0) {
+            setBoxes(offline);
+            matchedBox = findBoxInList(identifier, offline);
+          }
         } else {
           // Re-fetch all boxes to sync newly created nodes
           const freshRes = await boxService.getAll();
           if (freshRes.success && Array.isArray(freshRes.boxes)) {
             setBoxes(freshRes.boxes);
+            settingsService.saveOfflineBoxes(freshRes.boxes).catch(() => {});
             matchedBox = findBoxInList(identifier, freshRes.boxes);
           }
         }
@@ -369,30 +394,11 @@ export default function UserScannerScreen() {
       }
     });
 
-    // If box has NEEDS_TAG status, offer physical placard confirmation
+    // If box has NEEDS_TAG status, prompt technician to affix tag or log detection only
+    // (Defer logging until technician confirms so we capture GPS once without duplicate logs)
     if (matchedBox.status === 'NEEDS_TAG') {
       setIsProcessing(false);
       setTagModalBox(matchedBox);
-
-      // Immediately record the physical tag detection audit to database activity logs (Admin watcher will notify admin)
-      logsService
-        .recordScan({
-          boxId: matchedBox.id,
-          boxCode: matchedBox.code,
-          scanType: 'UNTAGGED_INSPECT',
-          padlockVerified: true,
-          boxStatusAtScan: 'NEEDS_TAG',
-          auditNotes: `Physical QR placard detected on-site for ${matchedBox.code} (${matchedBox.siteName}). Awaiting physical tag affixing.`,
-        })
-        .then((res) => {
-          if (!res.success) {
-            console.warn('[Scanner] Failed to record placard audit:', res.message);
-          } else {
-            console.log('[Scanner] Placard audit recorded successfully in DB');
-          }
-        })
-        .catch((err) => console.error('Failed to log placard audit:', err));
-
       return;
     }
 
@@ -401,19 +407,22 @@ export default function UserScannerScreen() {
   };
 
   /**
-   * Record scan audit in database and navigate to details screen
+   * Record scan audit in database (or Outbox if offline) and optionally navigate to details screen
    */
   const executeScanAuditAndNavigate = async (
     box: DistributionBox,
     scanType = 'CAMERA_QR',
     overrideStatus?: string,
-    customAuditNotes?: string
+    customAuditNotes?: string,
+    options?: { navigateToDetails?: boolean }
   ) => {
+    const shouldNavigate = options?.navigateToDetails !== false;
     let distanceMeters: number | null = null;
     let locationVerified = true;
     let proximityStatus = 'UNKNOWN';
     let scanLat: number | null = null;
     let scanLon: number | null = null;
+    let savedOffline = false;
 
     try {
       // 1. Live GPS Proximity Guard: Acquire device coordinates
@@ -435,7 +444,7 @@ export default function UserScannerScreen() {
       }
 
       const finalStatus = overrideStatus || box.status;
-      await logsService.recordScan({
+      const scanPayload = {
         boxId: box.id,
         boxCode: box.code,
         scanType,
@@ -450,29 +459,61 @@ export default function UserScannerScreen() {
           (scanType === 'TAG_AFFIXED'
             ? `Physical QR placard affixed and ${box.code} (${box.siteName}) activated on-site.`
             : scanType === 'UNTAGGED_INSPECT'
-            ? `Physical QR placard detected for ${box.code} (${box.siteName}) - inspected without tag affixing.`
+            ? `Physical QR placard detected for ${box.code} (${box.siteName}) - awaiting on-site tag affixing.`
             : scanType === 'CAMERA_QR'
             ? `Field audit scan of ${box.code} at ${box.siteName}`
+            : scanType === 'MANUAL_SEARCH'
+            ? `Manual box code lookup of ${box.code} at ${box.siteName}`
             : `Scan test of ${box.code}`),
-      });
+      };
+
+      const res = await logsService.recordScan(scanPayload);
+      if (!res.success && res.isNetworkError) {
+        await settingsService.addOutboxItem({
+          type: 'SCAN',
+          title:
+            scanType === 'TAG_AFFIXED'
+              ? `Tag Affixed: ${box.code}`
+              : scanType === 'UNTAGGED_INSPECT'
+              ? `Untagged Detection: ${box.code}`
+              : scanType === 'MANUAL_SEARCH'
+              ? `Manual Lookup: ${box.code}`
+              : `QR Scan: ${box.code}`,
+          payload: scanPayload,
+        });
+        savedOffline = true;
+      }
     } catch (err) {
       console.error('Failed to submit scan audit log:', err);
     } finally {
       setIsProcessing(false);
-      router.push({
-        pathname: '/user/box-details',
-        params: {
-          code: box.code,
-          id: box.id,
-          distanceMeters: distanceMeters !== null ? String(distanceMeters) : undefined,
-          locationVerified: String(locationVerified),
-          proximityStatus,
-        },
-      });
-      setTimeout(() => {
-        resetScannerFocus();
-        setScanned(false);
-      }, 1500);
+      if (shouldNavigate) {
+        router.push({
+          pathname: '/user/box-details',
+          params: {
+            code: box.code,
+            id: box.id,
+            distanceMeters: distanceMeters !== null ? String(distanceMeters) : undefined,
+            locationVerified: String(locationVerified),
+            proximityStatus,
+          },
+        });
+        setTimeout(() => {
+          resetScannerFocus();
+          setScanned(false);
+        }, 1500);
+      } else {
+        showToast(
+          savedOffline
+            ? `Offline: Detection for ${box.code} queued to Outbox. Box remains Pending Tag.`
+            : `Detection logged for ${box.code}. Box remains Pending Tag.`,
+          'info'
+        );
+        setTimeout(() => {
+          resetScannerFocus();
+          setScanned(false);
+        }, 1200);
+      }
     }
   };
 
@@ -483,16 +524,18 @@ export default function UserScannerScreen() {
     if (!tagModalBox) return;
     try {
       setIsUpdatingTag(true);
-      // 1. Update box status to ACTIVE in database
-      await boxService.update(tagModalBox.id, { status: 'ACTIVE' });
-
-      // 2. Update local state
-      setBoxes((prev) =>
-        prev.map((b) => (b.id === tagModalBox.id ? { ...b, status: 'ACTIVE' } : b))
-      );
-
-      // 3. Record audit log & navigate
       const updatedBox = { ...tagModalBox, status: 'ACTIVE' as const };
+
+      // 1. Update local state & offline cache immediately so box-details opens seamlessly even offline
+      setBoxes((prev) =>
+        prev.map((b) => (b.id === updatedBox.id ? updatedBox : b))
+      );
+      await settingsService.updateOfflineBoxCache(updatedBox.id, (cached) => ({
+        ...cached,
+        status: 'ACTIVE',
+      }));
+
+      // 2. Record TAG_AFFIXED audit log (atomically activates box on server, or queues to Outbox if offline) & navigate
       setTagModalBox(null);
       await executeScanAuditAndNavigate(
         updatedBox,
@@ -509,19 +552,24 @@ export default function UserScannerScreen() {
   };
 
   /**
-   * Keep status as NEEDS_TAG and proceed
+   * Keep status as NEEDS_TAG: log a single GPS-verified detection without entering locked box details
    */
   const handleProceedWithoutAffix = async () => {
     if (!tagModalBox) return;
     const currentBox = tagModalBox;
-
-    setTagModalBox(null);
-    await executeScanAuditAndNavigate(
-      currentBox,
-      'UNTAGGED_INSPECT',
-      'NEEDS_TAG',
-      `Physical QR placard detected for ${currentBox.code} (${currentBox.siteName}) - inspected without tag affixing.`
-    );
+    try {
+      setIsUpdatingTag(true);
+      setTagModalBox(null);
+      await executeScanAuditAndNavigate(
+        currentBox,
+        'UNTAGGED_INSPECT',
+        'NEEDS_TAG',
+        `Physical QR placard detected for ${currentBox.code} (${currentBox.siteName}) - awaiting physical tag affixing.`,
+        { navigateToDetails: false }
+      );
+    } finally {
+      setIsUpdatingTag(false);
+    }
   };
 
   /**
@@ -753,7 +801,11 @@ export default function UserScannerScreen() {
             barcodeScannerSettings={{
               barcodeTypes: ['qr'],
             }}
-            onBarcodeScanned={scanned || isProcessing ? undefined : handleBarcodeScanned}
+            onBarcodeScanned={
+              scanned || isProcessing || isManualModalOpen
+                ? undefined
+                : handleBarcodeScanned
+            }
           />
 
           {/* Transparent Overlay with Overlaid Close Button, Reticle & Controls */}
@@ -954,21 +1006,34 @@ export default function UserScannerScreen() {
               </View>
             </View>
 
-            {/* 3. BOTTOM HELPER & CAMERA FLIP */}
+            {/* 3. BOTTOM HELPER, MANUAL ENTRY & CAMERA FLIP */}
             <View className="pb-8 items-center px-6 w-full max-w-sm self-center">
-              <TouchableOpacity
-                onPress={() => setFacing(facing === 'back' ? 'front' : 'back')}
-                className="bg-black/40 border border-white/20 px-4 py-2 rounded-full flex-row items-center active:bg-black/60 mb-3 shadow-md"
-                activeOpacity={0.8}
-              >
-                <Ionicons name="camera-reverse-outline" size={16} color="#ffffff" />
-                <Text className="text-xs font-poppins-medium text-white/90 ml-2">
-                  Flip Camera
-                </Text>
-              </TouchableOpacity>
+              <View className="flex-row items-center justify-center gap-2.5 mb-3">
+                <TouchableOpacity
+                  onPress={handleOpenManualModal}
+                  className="bg-[#4d6029] border border-white/25 px-4 py-2 rounded-full flex-row items-center active:opacity-90 shadow-md"
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="keypad-outline" size={15} color="#ffffff" />
+                  <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                    Enter Code
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setFacing(facing === 'back' ? 'front' : 'back')}
+                  className="bg-black/40 border border-white/20 px-4 py-2 rounded-full flex-row items-center active:bg-black/60 shadow-md"
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="camera-reverse-outline" size={16} color="#ffffff" />
+                  <Text className="text-xs font-poppins-medium text-white/90 ml-1.5">
+                    Flip Camera
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
               <Text className="text-xs font-poppins-medium text-white/70 text-center tracking-wide">
-                Point camera at physical distribution box QR placard
+                Point camera at physical QR placard or enter box code manually
               </Text>
             </View>
           </SafeAreaView>
@@ -1045,7 +1110,7 @@ export default function UserScannerScreen() {
               className="bg-slate-100 border border-slate-200 py-2.5 rounded-xl items-center justify-center active:opacity-85 mb-2"
             >
               <Text className="text-xs font-poppins-medium text-[#475569]">
-                Inspect Without Tagging
+                Log Detection Only (Keep Pending)
               </Text>
             </TouchableOpacity>
 
@@ -1064,6 +1129,151 @@ export default function UserScannerScreen() {
             </TouchableOpacity>
           </View>
         </View>
+      </Modal>
+
+      {/* 5. MODAL: MANUAL BOX CODE ENTRY (Fallback for damaged/faded QR stickers) */}
+      <Modal
+        visible={isManualModalOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={handleCloseManualModal}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          className="flex-1 bg-black/75 items-center justify-center p-5"
+        >
+          <View className="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-slate-200">
+            <View className="flex-row items-center justify-between mb-3">
+              <View className="flex-row items-center flex-1 mr-2">
+                <View className="w-9 h-9 rounded-2xl bg-[#4d6029]/10 border border-[#4d6029]/20 items-center justify-center mr-2.5">
+                  <Ionicons name="keypad" size={18} color="#4d6029" />
+                </View>
+                <View className="flex-1">
+                  <Text className="text-sm font-poppins-bold text-[#0f172a]">
+                    Manual Box Code Lookup
+                  </Text>
+                  <Text className="text-[10px] font-poppins text-[#64748b]">
+                    Logged with GPS verification for damaged QR labels
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={handleCloseManualModal}
+                className="w-8 h-8 rounded-full bg-slate-100 items-center justify-center"
+              >
+                <Ionicons name="close" size={18} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Box Code Input */}
+            <View className="bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 flex-row items-center mb-3">
+              <MaterialCommunityIcons name="cube-scan" size={18} color="#64748b" />
+              <TextInput
+                value={manualCodeInput}
+                onChangeText={setManualCodeInput}
+                placeholder="Enter box code (e.g. DB-MN-01)"
+                placeholderTextColor="#94a3b8"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                returnKeyType="search"
+                onSubmitEditing={() => handleSubmitManualCode()}
+                className="flex-1 ml-2.5 text-sm font-mono font-bold text-[#0f172a] p-0"
+              />
+              {manualCodeInput.length > 0 && (
+                <TouchableOpacity onPress={() => setManualCodeInput('')}>
+                  <Ionicons name="close-circle" size={16} color="#94a3b8" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Quick Suggestions from Loaded/Cached Boxes */}
+            {manualSuggestions.length > 0 && (
+              <View className="mb-3.5">
+                <Text className="text-[10px] font-poppins-bold text-[#64748b] uppercase tracking-wider mb-1.5 ml-0.5">
+                  {manualCodeInput.trim() ? 'Matching Boxes' : 'Quick Select'}
+                </Text>
+                <ScrollView
+                  style={{ maxHeight: 168 }}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                >
+                  {manualSuggestions.map((b) => (
+                    <TouchableOpacity
+                      key={b.id}
+                      onPress={() => handleSubmitManualCode(b.code)}
+                      activeOpacity={0.75}
+                      className="flex-row items-center justify-between bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 mb-1.5 active:bg-slate-100"
+                    >
+                      <View className="flex-1 mr-2">
+                        <Text className="text-xs font-mono font-bold text-[#0f172a]">
+                          {b.code}
+                        </Text>
+                        <Text
+                          className="text-[10px] font-poppins text-[#64748b]"
+                          numberOfLines={1}
+                        >
+                          {b.siteName}
+                        </Text>
+                      </View>
+                      <View
+                        className={`px-2 py-0.5 rounded-full border ${
+                          b.status === 'ISSUE'
+                            ? 'bg-rose-50 border-rose-200'
+                            : b.status === 'NEEDS_TAG'
+                            ? 'bg-amber-50 border-amber-200'
+                            : 'bg-[#4d6029]/10 border-[#4d6029]/20'
+                        }`}
+                      >
+                        <Text
+                          className={`text-[9px] font-poppins-bold ${
+                            b.status === 'ISSUE'
+                              ? 'text-rose-700'
+                              : b.status === 'NEEDS_TAG'
+                              ? 'text-amber-800'
+                              : 'text-[#4d6029]'
+                          }`}
+                        >
+                          {b.status === 'ISSUE'
+                            ? 'Issue'
+                            : b.status === 'NEEDS_TAG'
+                            ? 'Needs Tag'
+                            : 'Active'}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+
+            {/* Submit & Cancel */}
+            <View className="flex-row gap-2">
+              <TouchableOpacity
+                onPress={handleCloseManualModal}
+                className="flex-1 bg-slate-100 py-3 rounded-xl items-center justify-center"
+                activeOpacity={0.8}
+              >
+                <Text className="text-xs font-poppins-semibold text-[#475569]">
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => handleSubmitManualCode()}
+                disabled={!manualCodeInput.trim()}
+                className={`flex-1 py-3 rounded-xl flex-row items-center justify-center ${
+                  manualCodeInput.trim() ? 'bg-[#4d6029]' : 'bg-slate-300'
+                }`}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="search" size={14} color="#ffffff" />
+                <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                  Look Up Box
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

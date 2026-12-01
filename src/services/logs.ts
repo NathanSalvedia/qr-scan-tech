@@ -27,6 +27,8 @@ export interface AuditLogItem {
   locationVerified?: boolean;
   scanLatitude?: number | string;
   scanLongitude?: number | string;
+  scanRecordId?: string;
+  hasEvidencePhoto?: boolean;
   evidencePhoto?: string | null;
   metadata?: Record<string, string>;
 }
@@ -35,7 +37,18 @@ export interface LogsApiResponse {
   success: boolean;
   logs?: AuditLogItem[];
   totalCount?: number;
+  latestTimestamp?: number | null;
   message?: string;
+  status?: number;
+  isNetworkError?: boolean;
+}
+
+export interface LogPhotoApiResponse {
+  success: boolean;
+  evidencePhoto?: string | null;
+  message?: string;
+  status?: number;
+  isNetworkError?: boolean;
 }
 
 export interface RecordScanPayload {
@@ -79,7 +92,20 @@ export interface RecentScansResponse {
   success: boolean;
   scans?: RecentScanItem[];
   message?: string;
+  status?: number;
+  isNetworkError?: boolean;
 }
+
+export interface RecordScanResponse {
+  success: boolean;
+  message?: string;
+  auditLog?: any;
+  status?: number;
+  isNetworkError?: boolean;
+}
+
+const isTransientStatus = (status: number) =>
+  status === 502 || status === 503 || status === 504;
 
 export const logsService = {
   getMyRecentScans: async (limit = 5): Promise<RecentScansResponse> => {
@@ -93,25 +119,44 @@ export const logsService = {
         },
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to fetch recent scans');
+        return {
+          success: false,
+          status: response.status,
+          isNetworkError: isTransientStatus(response.status),
+          message: data?.message || 'Failed to fetch recent scans',
+        };
       }
 
-      return data;
+      return { ...data, status: response.status, isNetworkError: false };
     } catch (error: any) {
       console.warn('logsService.getMyRecentScans error:', error?.message || error);
       return {
         success: false,
+        isNetworkError: true,
         message: error.message || 'Network error fetching recent scans',
       };
     }
   },
 
-  getAll: async (): Promise<LogsApiResponse> => {
+  getAll: async (options?: {
+    limit?: number;
+    since?: number;
+  }): Promise<LogsApiResponse> => {
     try {
-      const token = await authState.getToken();
-      const response = await apiFetch(`${API_URL}/logs`, {
+      const token = authState.getToken();
+      const params = new URLSearchParams();
+      if (options?.limit && options.limit > 0) {
+        params.set('limit', String(Math.floor(options.limit)));
+      }
+      if (options?.since && options.since > 0) {
+        params.set('since', String(Math.floor(options.since)));
+      }
+      const query = params.toString();
+      const url = query ? `${API_URL}/logs?${query}` : `${API_URL}/logs`;
+
+      const response = await apiFetch(url, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -119,24 +164,65 @@ export const logsService = {
         },
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to fetch activity logs');
+        return {
+          success: false,
+          status: response.status,
+          isNetworkError: isTransientStatus(response.status),
+          message: data?.message || 'Failed to fetch activity logs',
+        };
       }
 
-      return data;
+      return { ...data, status: response.status, isNetworkError: false };
     } catch (error: any) {
       console.warn('logsService.getAll error:', error?.message || error);
       return {
         success: false,
+        isNetworkError: true,
         message: error.message || 'Network error fetching activity logs',
       };
     }
   },
 
-  recordScan: async (payload: RecordScanPayload): Promise<{ success: boolean; message?: string; auditLog?: any }> => {
+  getScanPhoto: async (scanRecordId: string): Promise<LogPhotoApiResponse> => {
     try {
-      const token = await authState.getToken();
+      const token = authState.getToken();
+      const response = await apiFetch(
+        `${API_URL}/logs/scan/${encodeURIComponent(scanRecordId)}/photo`,
+        {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        }
+      );
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        return {
+          success: false,
+          status: response.status,
+          isNetworkError: isTransientStatus(response.status),
+          message: data?.message || 'Failed to load photo evidence',
+        };
+      }
+
+      return { ...data, status: response.status, isNetworkError: false };
+    } catch (error: any) {
+      console.warn('logsService.getScanPhoto error:', error?.message || error);
+      return {
+        success: false,
+        isNetworkError: true,
+        message: error.message || 'Network error loading photo evidence',
+      };
+    }
+  },
+
+  recordScan: async (payload: RecordScanPayload): Promise<RecordScanResponse> => {
+    try {
+      const token = authState.getToken();
       const response = await apiFetch(`${API_URL}/logs/scan`, {
         method: 'POST',
         headers: {
@@ -146,16 +232,22 @@ export const logsService = {
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to record scan audit log');
+        return {
+          success: false,
+          status: response.status,
+          isNetworkError: isTransientStatus(response.status),
+          message: data?.message || 'Failed to record scan audit log',
+        };
       }
 
-      return data;
+      return { ...data, status: response.status, isNetworkError: false };
     } catch (error: any) {
       console.warn('logsService.recordScan error:', error?.message || error);
       return {
         success: false,
+        isNetworkError: true,
         message: error.message || 'Network error recording scan audit',
       };
     }

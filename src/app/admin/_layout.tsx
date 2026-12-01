@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Stack, router } from 'expo-router';
 import { View, Text, ActivityIndicator, Alert, Platform } from 'react-native';
 import { useAuth } from '@/services/auth-state';
@@ -36,6 +36,7 @@ function AdminStackWithNotifications() {
 export default function AdminLayout() {
   const { isAuthenticated, isAdmin, isHydrated, logout } = useAuth();
   const isNativeMobile = Platform.OS !== 'web';
+  const hadSessionRef = useRef(false);
 
   useEffect(() => {
     // Wait until storage hydration completes before deciding whether to redirect
@@ -56,14 +57,18 @@ export default function AdminLayout() {
 
     // 1. If not authenticated at all -> redirect to sign in
     if (!isAuthenticated) {
-      if (Platform.OS === 'web') {
-        window.alert('Authentication Required: Please sign in to access the Admin Panel.');
-      } else {
-        Alert.alert('Authentication Required', 'Please sign in to access the Admin Panel.');
+      if (!hadSessionRef.current) {
+        if (Platform.OS === 'web') {
+          window.alert('Authentication Required: Please sign in to access the Admin Panel.');
+        } else {
+          Alert.alert('Authentication Required', 'Please sign in to access the Admin Panel.');
+        }
       }
       router.replace('/auth/sign-in');
       return;
     }
+
+    hadSessionRef.current = true;
 
     // 2. If authenticated but role is NOT admin -> block and redirect to sign in (since non-admin cannot use web portal)
     if (!isAdmin) {

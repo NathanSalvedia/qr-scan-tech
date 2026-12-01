@@ -534,38 +534,20 @@ export default function SettingsScreen() {
                       </View>
                     </View>
 
-                    {/* 24/7 Hotline & Mobile Dispatch */}
-                    <View className="flex-col sm:flex-row gap-4">
-                      <View className="flex-1">
-                        <Text className="text-xs font-poppins-semibold text-[#475569] mb-1.5">
-                          24/7 NOC Technical Hotline (Printed on Placard):
-                        </Text>
-                        <View className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center">
-                          <Ionicons name="call-outline" size={16} color="#4d6029" />
-                          <TextInput
-                            value={hotline}
-                            onChangeText={setHotline}
-                            placeholder="(063) 221-4400"
-                            placeholderTextColor="#94a3b8"
-                            className="flex-1 ml-2.5 text-xs font-poppins-bold text-[#0f172a]"
-                          />
-                        </View>
-                      </View>
-
-                      <View className="flex-1">
-                        <Text className="text-xs font-poppins-semibold text-[#475569] mb-1.5">
-                          Field Dispatch Mobile Number:
-                        </Text>
-                        <View className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center">
-                          <Ionicons name="phone-portrait-outline" size={16} color="#64748b" />
-                          <TextInput
-                            value={mobileDispatch}
-                            onChangeText={setMobileDispatch}
-                            placeholder="+63 917 800 9000"
-                            placeholderTextColor="#94a3b8"
-                            className="flex-1 ml-2.5 text-xs font-poppins-medium text-[#0f172a]"
-                          />
-                        </View>
+                    {/* Field Dispatch Mobile Number */}
+                    <View>
+                      <Text className="text-xs font-poppins-semibold text-[#475569] mb-1.5">
+                        Field Dispatch Mobile Number:
+                      </Text>
+                      <View className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center">
+                        <Ionicons name="phone-portrait-outline" size={16} color="#64748b" />
+                        <TextInput
+                          value={mobileDispatch}
+                          onChangeText={setMobileDispatch}
+                          placeholder="+63 917 800 9000"
+                          placeholderTextColor="#94a3b8"
+                          className="flex-1 ml-2.5 text-xs font-poppins-medium text-[#0f172a]"
+                        />
                       </View>
                     </View>
                   </View>

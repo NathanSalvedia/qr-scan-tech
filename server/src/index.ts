@@ -9,11 +9,21 @@ import techniciansRouter from './routes/technicians.js';
 import logsRouter from './routes/logs.js';
 import settingsRouter from './routes/settings.js';
 import subscribersRouter from './routes/subscribers.js';
+import { getJwtSecret } from './middleware/auth.js';
 
 // Load environment variables from root .env
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
+// Fail fast if JWT_SECRET is missing; warn if weak
+const configuredJwtSecret = getJwtSecret();
+if (configuredJwtSecret.length < 32 || configuredJwtSecret === 'secret') {
+  console.warn(
+    '⚠️ [SECURITY] JWT_SECRET is shorter than 32 characters or uses a weak value. Rotate it to a strong random secret for production.'
+  );
+}
+
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 import { sql } from 'drizzle-orm';
@@ -48,54 +58,29 @@ app.use('/api/logs', logsRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/subscribers', subscribersRouter);
 
-// Health check endpoint
-app.get('/health', async (req, res) => {
+// Health check endpoints (minimal liveness probe — no schema/credentials metadata)
+const handleHealthCheck = async (_req: express.Request, res: express.Response) => {
   try {
-    const dbTest = await db.execute(sql`SELECT current_database(), current_user`);
-    res.json({
+    await db.execute(sql`SELECT 1`);
+    return res.status(200).json({
       status: 'ok',
       service: 'qr-scan-tech-backend',
       timestamp: new Date().toISOString(),
       database: 'connected',
-      dbInfo: dbTest.rows?.[0],
     });
   } catch (err: any) {
-    res.json({
+    console.error('Health check DB probe failed:', err?.message || err);
+    return res.status(503).json({
       status: 'degraded',
       service: 'qr-scan-tech-backend',
       timestamp: new Date().toISOString(),
-      database: 'error',
-      dbError: err.message,
-      detail: err.cause?.message || err.detail,
+      database: 'unavailable',
     });
   }
-});
+};
 
-app.get('/api/health', async (req, res) => {
-  try {
-    const dbTest = await db.execute(sql`SELECT current_database(), current_user`);
-    const tablesTest = await db.execute(
-      sql`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
-    );
-    res.json({
-      status: 'ok',
-      service: 'qr-scan-tech-backend',
-      timestamp: new Date().toISOString(),
-      database: 'connected',
-      dbInfo: dbTest.rows?.[0],
-      tables: tablesTest.rows?.map((r: any) => r.table_name),
-    });
-  } catch (err: any) {
-    res.json({
-      status: 'degraded',
-      service: 'qr-scan-tech-backend',
-      timestamp: new Date().toISOString(),
-      database: 'error',
-      dbError: err.message,
-      detail: err.cause?.message || err.detail,
-    });
-  }
-});
+app.get('/health', handleHealthCheck);
+app.get('/api/health', handleHealthCheck);
 
 // Start Express Server explicitly when running directly (standalone / local dev)
 if (!process.env.VERCEL) {

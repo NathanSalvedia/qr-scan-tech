@@ -13,6 +13,20 @@ export interface AuthenticatedRequest extends Request {
 }
 
 /**
+ * Resolves the required JWT signing secret from the environment.
+ * Fails loudly instead of silently falling back to a hardcoded secret.
+ */
+export function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    throw new Error(
+      'FATAL: JWT_SECRET environment variable is missing. Refusing to sign or verify tokens.'
+    );
+  }
+  return secret;
+}
+
+/**
  * 1. requireAuth Middleware
  * Verifies JWT token from Authorization header (Bearer <token>)
  */
@@ -32,15 +46,23 @@ export const requireAuth = (
 
   const token = authHeader.split(' ')[1];
 
+  let jwtSecret: string;
   try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'secret'
-    ) as AuthUserPayload;
+    jwtSecret = getJwtSecret();
+  } catch (configErr: any) {
+    console.error(configErr.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Server authentication is not properly configured.',
+    });
+  }
+
+  try {
+    const decoded = jwt.verify(token, jwtSecret) as AuthUserPayload;
 
     req.user = decoded;
     next();
-  } catch (err: any) {
+  } catch {
     return res.status(401).json({
       success: false,
       message: 'Invalid or expired token. Please log in again.',

@@ -32,7 +32,7 @@ export default function ChangePasswordScreen() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
 
-  const isLengthValid = newPassword.length >= 8 && newPassword.length <= 12;
+  const isLengthValid = newPassword.length >= 8 && newPassword.length <= 64;
   const isMatching = newPassword.length > 0 && newPassword === confirmPassword;
   const canSubmit =
     currentPassword.length > 0 &&
@@ -56,8 +56,8 @@ export default function ChangePasswordScreen() {
       setErrorMessage('New password must be at least 8 characters long.');
       return;
     }
-    if (newPassword.length > 12) {
-      setErrorMessage('New password must not exceed 12 characters.');
+    if (newPassword.length > 64) {
+      setErrorMessage('New password must not exceed 64 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -138,7 +138,7 @@ export default function ChangePasswordScreen() {
                   Protect Your Account
                 </Text>
                 <Text className="text-[11px] font-poppins-medium text-[#64748b] mt-0.5 leading-relaxed">
-                  Choose a secure password between 8 to 12 characters that you do not use for other services.
+                  Choose a secure password between 8 to 64 characters that you do not use for other services.
                 </Text>
               </View>
             </View>
@@ -206,10 +206,10 @@ export default function ChangePasswordScreen() {
                   <Ionicons name="key-outline" size={16} color="#64748b" style={{ marginRight: 8 }} />
                   <TextInput
                     secureTextEntry={!showNew}
-                    placeholder="Enter new password (8-12 characters)"
+                    placeholder="Enter new password (8-64 characters)"
                     placeholderTextColor="#94a3b8"
                     value={newPassword}
-                    maxLength={12}
+                    maxLength={64}
                     onChangeText={(val) => {
                       setNewPassword(val);
                       if (errorMessage) setErrorMessage(null);
@@ -241,7 +241,7 @@ export default function ChangePasswordScreen() {
                       isLengthValid ? 'text-emerald-700 font-poppins-semibold' : 'text-[#64748b]'
                     }`}
                   >
-                    8 to 12 characters ({newPassword.length}/12)
+                    8 to 64 characters ({newPassword.length}/64)
                   </Text>
                 </View>
               </View>
@@ -258,7 +258,7 @@ export default function ChangePasswordScreen() {
                     placeholder="Re-enter new password"
                     placeholderTextColor="#94a3b8"
                     value={confirmPassword}
-                    maxLength={12}
+                    maxLength={64}
                     onChangeText={(val) => {
                       setConfirmPassword(val);
                       if (errorMessage) setErrorMessage(null);

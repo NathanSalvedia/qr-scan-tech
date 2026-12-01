@@ -137,7 +137,7 @@ export default function SignUpScreen() {
       return;
     }
 
-    // 4. Password validation (8 to 12 characters)
+    // 4. Password validation (8 to 64 characters)
     if (!password) {
       showAlert("Missing Password", "Please create a password for your account.");
       return;
@@ -146,8 +146,8 @@ export default function SignUpScreen() {
       showAlert("Password Too Short", "Password must be at least 8 characters long.");
       return;
     }
-    if (password.length > 12) {
-      showAlert("Password Too Long", "Password cannot exceed 12 characters.");
+    if (password.length > 64) {
+      showAlert("Password Too Long", "Password cannot exceed 64 characters.");
       return;
     }
 
@@ -451,11 +451,11 @@ export default function SignUpScreen() {
                     color="#94a3b8"
                   />
                   <TextInput
-                    placeholder="Create a password (8-12 chars)"
+                    placeholder="Create a password (8-64 chars)"
                     placeholderTextColor="#94a3b8"
                     value={password}
                     onChangeText={setPassword}
-                    maxLength={12}
+                    maxLength={64}
                     secureTextEntry={!showPassword}
                     className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
                   />
@@ -471,7 +471,7 @@ export default function SignUpScreen() {
                   </TouchableOpacity>
                 </View>
                 <Text className="text-[10px] font-poppins text-[#94a3b8] mt-1 ml-1">
-                  Must be 8 to 12 characters
+                  Must be 8 to 64 characters
                 </Text>
               </View>
 
@@ -491,7 +491,7 @@ export default function SignUpScreen() {
                     placeholderTextColor="#94a3b8"
                     value={confirmPassword}
                     onChangeText={setConfirmPassword}
-                    maxLength={12}
+                    maxLength={64}
                     secureTextEntry={!showConfirmPassword}
                     className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
                   />

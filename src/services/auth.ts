@@ -26,6 +26,7 @@ export interface AuthResponse {
   error?: string;
   user?: AuthUser;
   token?: string;
+  resetToken?: string;
 }
 
 /**
@@ -187,13 +188,17 @@ export const authService = {
     }
   },
 
-  // 6. Reset Password
-  resetPassword: async (email: string, newPassword: string, otpCode?: string): Promise<AuthResponse> => {
+  // 6. Reset Password (requires signed resetToken issued by /verify-otp)
+  resetPassword: async (
+    email: string,
+    newPassword: string,
+    resetToken: string
+  ): Promise<AuthResponse> => {
     try {
       const res = await apiFetch(`${API_URL}/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, newPassword, otpCode }),
+        body: JSON.stringify({ email, newPassword, resetToken }),
       });
       return await res.json();
     } catch (err: any) {

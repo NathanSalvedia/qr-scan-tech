@@ -17,6 +17,7 @@ import { WebView } from 'react-native-webview';
 
 import { useDashboardData } from '@/hooks/useDashboardData';
 import type { BoxData } from '@/services/dashboard';
+import { boxService } from '@/services/boxes';
 
 type FilterType = 'ALL' | 'ACTIVE' | 'NEEDS_TAG' | 'ISSUE';
 
@@ -25,6 +26,7 @@ export default function AdminDashboardScreen() {
   const [selectedPin, setSelectedPin] = useState<BoxData | null>(null);
   const [selectedBoxForQR, setSelectedBoxForQR] = useState<BoxData | null>(null);
   const [mapMode, setMapMode] = useState<'STREET_PINS' | 'SATELLITE'>('STREET_PINS');
+  const [showFiberLinks, setShowFiberLinks] = useState<boolean>(true);
   const { isCollapsed: isSidebarCollapsed, toggleSidebar: toggleSidebarCollapse } = useSidebarCollapse();
   const [isMapFullScreen, setIsMapFullScreen] = useState(false);
 
@@ -38,6 +40,192 @@ export default function AdminDashboardScreen() {
     if (activeFilter === 'ISSUE') return pin.status === 'ISSUE';
     return true;
   });
+
+  // Compute port capacity metadata for a box
+  const getPortCapacityMeta = (pin: BoxData) => {
+    const used = Number(pin.portsUsed ?? pin.clientsCount ?? 0);
+    const total = Number(pin.totalPorts || 24);
+    const available = Math.max(0, total - used);
+    const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+
+    if (pct >= 100) {
+      return {
+        used,
+        total,
+        available,
+        pct,
+        badgeLabel: 'BOX FULL',
+        badgeBg: 'bg-rose-50 border-rose-200',
+        badgeText: 'text-rose-700',
+        barColor: '#dc2626',
+      };
+    }
+    if (pct >= 85) {
+      return {
+        used,
+        total,
+        available,
+        pct,
+        badgeLabel: `HIGH LOAD (${available} Left)`,
+        badgeBg: 'bg-amber-50 border-amber-200',
+        badgeText: 'text-amber-700',
+        barColor: '#d97706',
+      };
+    }
+    return {
+      used,
+      total,
+      available,
+      pct,
+      badgeLabel: `${available} Free`,
+      badgeBg: 'bg-emerald-50 border-emerald-200',
+      badgeText: 'text-emerald-700',
+      barColor: '#4d6029',
+    };
+  };
+
+  // Boxes at >= 85% port capacity
+  const highLoadBoxes = boxes.filter((b) => {
+    const used = Number(b.portsUsed ?? b.clientsCount ?? 0);
+    const total = Number(b.totalPorts || 24);
+    return total > 0 && used / total >= 0.85;
+  });
+
+  const totalNetworkPortsUsed =
+    stats?.totalPortsUsed ??
+    boxes.reduce((acc, b) => acc + Number(b.portsUsed ?? b.clientsCount ?? 0), 0);
+  const totalNetworkPortsCapacity =
+    stats?.totalPortsCapacity && stats.totalPortsCapacity > 0
+      ? stats.totalPortsCapacity
+      : boxes.reduce((acc, b) => acc + Number(b.totalPorts || 24), 0);
+  const totalNetworkPortsAvailable = Math.max(
+    0,
+    totalNetworkPortsCapacity - totalNetworkPortsUsed
+  );
+  const totalNetworkPortPct =
+    totalNetworkPortsCapacity > 0
+      ? Math.min(100, Math.round((totalNetworkPortsUsed / totalNetworkPortsCapacity) * 100))
+      : 0;
+
+  // Print 50x50mm Thermal QR Sticker & record dispatch in DB
+  const handlePrintThermalSticker = async (boxItem: BoxData) => {
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(
+      boxItem.qrToken || boxItem.code
+    )}`;
+    const tierLabel =
+      boxItem.category === 'MAIN_BOX' ? 'MAIN DISTRIBUTION BOX' : 'SUB-DISTRIBUTION BOX';
+
+    if (isWeb && typeof window !== 'undefined') {
+      const printWin = window.open('', '_blank', 'width=480,height=560');
+      if (printWin) {
+        printWin.document.write(`
+          <!DOCTYPE html>
+          <html>
+            <head>
+              <meta charset="utf-8" />
+              <title>QR Sticker - ${boxItem.code}</title>
+              <style>
+                @page { size: 50mm 50mm; margin: 0; }
+                * { box-sizing: border-box; margin: 0; padding: 0; }
+                body {
+                  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  min-height: 100vh;
+                  background: #ffffff;
+                  -webkit-print-color-adjust: exact;
+                  print-color-adjust: exact;
+                }
+                .sticker {
+                  width: 48mm;
+                  height: 48mm;
+                  border: 1.5px dashed #94a3b8;
+                  border-radius: 8px;
+                  padding: 2.5mm;
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  justify-content: space-between;
+                  text-align: center;
+                }
+                .header {
+                  font-size: 7.5px;
+                  font-weight: 800;
+                  color: #0f172a;
+                  letter-spacing: 0.5px;
+                  text-transform: uppercase;
+                }
+                .qr-box img {
+                  width: 26mm;
+                  height: 26mm;
+                  display: block;
+                }
+                .code {
+                  font-size: 12px;
+                  font-weight: 800;
+                  color: #0f172a;
+                  line-height: 1.1;
+                }
+                .tier {
+                  font-size: 6.5px;
+                  font-weight: 700;
+                  color: #4d6029;
+                  text-transform: uppercase;
+                }
+                .site {
+                  font-size: 6.5px;
+                  color: #475569;
+                  max-width: 100%;
+                  white-space: nowrap;
+                  overflow: hidden;
+                  text-overflow: ellipsis;
+                }
+              </style>
+            </head>
+            <body>
+              <div class="sticker">
+                <div class="header">MULTIFACTORS · ILIGAN</div>
+                <div class="qr-box">
+                  <img id="qr-img" src="${qrUrl}" alt="${boxItem.code}" />
+                </div>
+                <div>
+                  <div class="code">${boxItem.code}</div>
+                  <div class="tier">${tierLabel}</div>
+                  <div class="site">${boxItem.siteName || ''}</div>
+                </div>
+              </div>
+              <script>
+                var img = document.getElementById('qr-img');
+                function triggerPrint() {
+                  setTimeout(function() {
+                    window.focus();
+                    window.print();
+                  }, 150);
+                }
+                if (img.complete) {
+                  triggerPrint();
+                } else {
+                  img.onload = triggerPrint;
+                  img.onerror = triggerPrint;
+                }
+              </script>
+            </body>
+          </html>
+        `);
+        printWin.document.close();
+      } else {
+        window.print();
+      }
+    }
+
+    setSelectedBoxForQR(null);
+    try {
+      await boxService.recordDispatch(boxItem.id, '50x50mm Door Placard');
+    } catch (err) {
+      console.warn('Failed to log single QR dispatch:', err);
+    }
+  };
 
   // Listen for Escape key on web to exit fullscreen
   useEffect(() => {
@@ -227,12 +415,24 @@ export default function AdminDashboardScreen() {
             font-weight: 600 !important;
             font-size: 11px !important;
           }
+          .fiber-link-tooltip {
+            background: rgba(15, 23, 42, 0.92) !important;
+            color: #ffffff !important;
+            border: 1px solid rgba(255,255,255,0.2) !important;
+            border-radius: 8px !important;
+            font-size: 10.5px !important;
+            font-weight: 700 !important;
+            padding: 3px 8px !important;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3) !important;
+          }
         </style>
       </head>
       <body>
         <div id="map"></div>
         <script>
           var pins = ${JSON.stringify(filteredPins)};
+          var allBoxes = ${JSON.stringify(boxes)};
+          var showFiberLinks = ${showFiberLinks ? 'true' : 'false'};
 
           // Compute dynamic centroid center
           var defaultCenter = pins.length > 0
@@ -274,6 +474,7 @@ export default function AdminDashboardScreen() {
           L.control.layers(baseLayers, null, { position: 'topright' }).addTo(map);
 
           var markerGroup = L.featureGroup();
+          var fiberLinkGroup = L.layerGroup();
 
           function notifySelection(pinId) {
             if (window.parent && window.parent.postMessage) {
@@ -284,16 +485,74 @@ export default function AdminDashboardScreen() {
             }
           }
 
+          // Render Fiber Topology Polylines (MAIN_BOX -> SUB_BOX)
+          if (showFiberLinks) {
+            var boxByCode = {};
+            allBoxes.forEach(function(b) {
+              if (b.code) boxByCode[String(b.code).toUpperCase()] = b;
+            });
+
+            pins.forEach(function(sub) {
+              if (sub.category === 'SUB_BOX' && sub.parentCode) {
+                var parent = boxByCode[String(sub.parentCode).toUpperCase()];
+                if (parent && parent.latitude && parent.longitude && sub.latitude && sub.longitude) {
+                  var isIssue = sub.status === 'ISSUE' || parent.status === 'ISSUE';
+                  var isNeedsTag = !isIssue && (sub.status === 'NEEDS_TAG' || parent.status === 'NEEDS_TAG');
+                  var lineColor = isIssue ? '#dc2626' : (isNeedsTag ? '#d97706' : '#4d6029');
+
+                  // Outer halo for visibility on satellite & street tiles
+                  L.polyline(
+                    [
+                      [Number(parent.latitude), Number(parent.longitude)],
+                      [Number(sub.latitude), Number(sub.longitude)]
+                    ],
+                    {
+                      color: '#ffffff',
+                      weight: 6,
+                      opacity: 0.65,
+                      interactive: false
+                    }
+                  ).addTo(fiberLinkGroup);
+
+                  var linkLine = L.polyline(
+                    [
+                      [Number(parent.latitude), Number(parent.longitude)],
+                      [Number(sub.latitude), Number(sub.longitude)]
+                    ],
+                    {
+                      color: lineColor,
+                      weight: 3,
+                      dashArray: '7, 7',
+                      opacity: 0.95
+                    }
+                  );
+
+                  var usedPorts = Number(sub.portsUsed != null ? sub.portsUsed : (sub.clientsCount || 0));
+                  var totalPorts = Number(sub.totalPorts || 24);
+                  linkLine.bindTooltip(
+                    'Fiber Link: ' + parent.code + ' → ' + sub.code + ' (' + usedPorts + '/' + totalPorts + ' Ports)',
+                    { sticky: true, className: 'fiber-link-tooltip' }
+                  );
+                  linkLine.addTo(fiberLinkGroup);
+                }
+              }
+            });
+            fiberLinkGroup.addTo(map);
+          }
+
           pins.forEach(function(pin) {
             var statusClass = pin.status === 'ACTIVE' ? 'active' : (pin.status === 'NEEDS_TAG' ? 'needs-tag' : 'issue');
             var displayName = pin.siteName ? pin.siteName.split('-')[0].split('/')[0].trim() : pin.code;
+            var usedPorts = Number(pin.portsUsed != null ? pin.portsUsed : (pin.clientsCount || 0));
+            var totalPorts = Number(pin.totalPorts || 24);
+            var portRatio = totalPorts > 0 ? ' · ' + usedPorts + '/' + totalPorts + 'P' : '';
 
             var icon = L.divIcon({
               className: 'custom-pin-container',
               html: '<div class="custom-pin-badge" id="badge-' + pin.id + '">' +
                       '<div class="pin-pill ' + statusClass + '">' +
                         '<span class="pin-dot"></span>' +
-                        '<span>' + pin.code + '</span>' +
+                        '<span>' + pin.code + portRatio + '</span>' +
                       '</div>' +
                       '<div class="pin-sublabel">' + displayName + '</div>' +
                       '<div class="pin-needle ' + statusClass + '"></div>' +
@@ -474,6 +733,79 @@ export default function AdminDashboardScreen() {
               </View>
             </View>
 
+            {/* 1b. NETWORK PORT CAPACITY UTILIZATION & NEAR-FULL ALERTS */}
+            <View className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 mb-4">
+              <View className="flex-col md:flex-row md:items-center justify-between gap-3">
+                <View className="flex-row items-center flex-1">
+                  <View className="w-9 h-9 rounded-2xl bg-[#4d6029]/10 items-center justify-center mr-3 border border-[#4d6029]/20">
+                    <MaterialCommunityIcons name="lan-connect" size={18} color="#4d6029" />
+                  </View>
+                  <View className="flex-1">
+                    <View className="flex-row items-center flex-wrap gap-2">
+                      <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                        Network Port Capacity Utilization:
+                      </Text>
+                      <Text className="text-xs font-poppins-bold text-[#4d6029]">
+                        {totalNetworkPortsUsed} / {totalNetworkPortsCapacity} Ports Used ({totalNetworkPortsAvailable} Available · {totalNetworkPortPct}%)
+                      </Text>
+                      {highLoadBoxes.length > 0 ? (
+                        <View className="bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full flex-row items-center">
+                          <Ionicons name="warning" size={11} color="#d97706" />
+                          <Text className="text-[10px] font-poppins-bold text-amber-800 ml-1">
+                            {highLoadBoxes.length} Box{highLoadBoxes.length > 1 ? 'es' : ''} ≥85% Full
+                          </Text>
+                        </View>
+                      ) : (
+                        <View className="bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                          <Text className="text-[10px] font-poppins-bold text-emerald-700">
+                            All Boxes Have Available Ports
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+
+                    {/* Progress Bar */}
+                    <View className="w-full h-2 bg-slate-100 rounded-full overflow-hidden mt-2">
+                      <View
+                        style={{
+                          width: `${totalNetworkPortPct}%`,
+                          backgroundColor:
+                            totalNetworkPortPct >= 85
+                              ? '#d97706'
+                              : '#4d6029',
+                        }}
+                        className="h-full rounded-full"
+                      />
+                    </View>
+                  </View>
+                </View>
+
+                {/* Quick Jump Chips for Near-Full / Full Boxes */}
+                {highLoadBoxes.length > 0 && (
+                  <View className="flex-row items-center flex-wrap gap-1.5">
+                    <Text className="text-[11px] font-poppins-semibold text-amber-800 mr-1">
+                      Near-Full:
+                    </Text>
+                    {highLoadBoxes.map((hb) => {
+                      const meta = getPortCapacityMeta(hb);
+                      return (
+                        <TouchableOpacity
+                          key={hb.id}
+                          onPress={() => setSelectedPin(hb)}
+                          className={`px-2.5 py-1 rounded-xl border flex-row items-center ${meta.badgeBg}`}
+                          activeOpacity={0.8}
+                        >
+                          <Text className={`text-[11px] font-poppins-bold ${meta.badgeText}`}>
+                            {hb.code} ({meta.used}/{meta.total})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            </View>
+
             {/* 2. MAIN INFRASTRUCTURE REAL GOOGLE MAPS CANVAS */}
             <View className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
               {/* Map Section Header */}
@@ -566,12 +898,36 @@ export default function AdminDashboardScreen() {
                     </Text>
                   </TouchableOpacity>
 
+                  {/* Toggle Fiber Topology Links (MAIN_BOX -> SUB_BOX) */}
+                  <TouchableOpacity
+                    onPress={() => setShowFiberLinks(!showFiberLinks)}
+                    className={`ml-1 px-3 py-1.5 rounded-full border flex-row items-center ${
+                      showFiberLinks
+                        ? 'bg-[#4d6029]/15 border-[#4d6029]'
+                        : 'bg-white border-slate-200 hover:bg-slate-50'
+                    }`}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name="git-network-outline"
+                      size={13}
+                      color={showFiberLinks ? '#4d6029' : '#64748b'}
+                    />
+                    <Text
+                      className={`text-xs font-poppins-bold ml-1 ${
+                        showFiberLinks ? 'text-[#4d6029]' : 'text-[#64748b]'
+                      }`}
+                    >
+                      {showFiberLinks ? 'Fiber Links: ON' : 'Fiber Links: OFF'}
+                    </Text>
+                  </TouchableOpacity>
+
                   {/* Satellite / Street Map Toggle */}
                   <TouchableOpacity
                     onPress={() =>
                       setMapMode(mapMode === 'STREET_PINS' ? 'SATELLITE' : 'STREET_PINS')
                     }
-                    className={`ml-2 px-3 py-1.5 rounded-full border flex-row items-center ${
+                    className={`ml-1 px-3 py-1.5 rounded-full border flex-row items-center ${
                       mapMode === 'SATELLITE'
                         ? 'bg-sky-600 border-sky-600'
                         : 'bg-white border-slate-200 hover:bg-slate-50'
@@ -631,7 +987,7 @@ export default function AdminDashboardScreen() {
                 {isWeb ? (
                   /* Real Street / Satellite Map with Official Google Tiles & Interactive DB-MN / DB-SB Markers */
                   <iframe
-                    key={`map-${activeFilter}-${mapMode}`}
+                    key={`map-${activeFilter}-${mapMode}-${showFiberLinks}`}
                     title="Iligan Distribution Box Network Map"
                     srcDoc={generateMapHtml()}
                     style={{
@@ -642,7 +998,7 @@ export default function AdminDashboardScreen() {
                   />
                 ) : (
                   <WebView
-                    key={`admin-map-webview-${activeFilter}-${mapMode}`}
+                    key={`admin-map-webview-${activeFilter}-${mapMode}-${showFiberLinks}`}
                     originWhitelist={['*']}
                     source={{ html: generateMapHtml() }}
                     style={{ flex: 1 }}
@@ -748,14 +1104,32 @@ export default function AdminDashboardScreen() {
                     </Text>
                   </View>
 
-                  <View className="min-w-[100px]">
-                    <Text className="text-xs font-poppins-semibold text-[#64748b]">
-                      Active Clients:
-                    </Text>
-                    <Text className="text-sm font-poppins-bold text-[#0f172a]">
-                      {selectedPin.clientsCount} Accounts
-                    </Text>
-                  </View>
+                  {(() => {
+                    const cap = getPortCapacityMeta(selectedPin);
+                    return (
+                      <View className="min-w-[175px]">
+                        <View className="flex-row items-center justify-between mb-1">
+                          <Text className="text-xs font-poppins-semibold text-[#64748b] mr-2">
+                            Port Capacity:
+                          </Text>
+                          <View className={`px-2 py-0.5 rounded-full border ${cap.badgeBg}`}>
+                            <Text className={`text-[10px] font-poppins-bold ${cap.badgeText}`}>
+                              {cap.badgeLabel}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text className="text-sm font-poppins-bold text-[#0f172a]">
+                          {cap.used} / {cap.total} Ports Occupied ({cap.pct}%)
+                        </Text>
+                        <View className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
+                          <View
+                            style={{ width: `${cap.pct}%`, backgroundColor: cap.barColor }}
+                            className="h-full rounded-full"
+                          />
+                        </View>
+                      </View>
+                    );
+                  })()}
 
                   {/* Actions */}
                   <View className="flex-row items-center space-x-2">
@@ -771,7 +1145,12 @@ export default function AdminDashboardScreen() {
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      onPress={() => router.push('/admin/box-management' as any)}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/admin/box-management',
+                          params: { boxCode: selectedPin.code },
+                        } as any)
+                      }
                       className="bg-slate-100 hover:bg-slate-200 px-4 py-2.5 rounded-xl flex-row items-center"
                       activeOpacity={0.7}
                     >
@@ -848,10 +1227,7 @@ export default function AdminDashboardScreen() {
               {/* Action Buttons */}
               <View className="flex-row space-x-2">
                 <TouchableOpacity
-                  onPress={() => {
-                    alert(`Printing 50x50mm QR label for ${selectedBoxForQR.code}`);
-                    setSelectedBoxForQR(null);
-                  }}
+                  onPress={() => handlePrintThermalSticker(selectedBoxForQR)}
                   className="flex-1 bg-[#4d6029] py-3 rounded-xl items-center justify-center flex-row shadow-sm mr-2"
                   activeOpacity={0.85}
                 >
@@ -902,7 +1278,7 @@ export default function AdminDashboardScreen() {
           <View className="flex-1 w-full h-full">
             {isWeb ? (
               <iframe
-                key={`map-fullscreen-${activeFilter}-${mapMode}`}
+                key={`map-fullscreen-${activeFilter}-${mapMode}-${showFiberLinks}`}
                 title="Fullscreen Iligan Distribution Box Network Map"
                 srcDoc={generateMapHtml()}
                 style={{
@@ -913,7 +1289,7 @@ export default function AdminDashboardScreen() {
               />
             ) : (
               <WebView
-                key={`admin-map-webview-fullscreen-${activeFilter}-${mapMode}`}
+                key={`admin-map-webview-fullscreen-${activeFilter}-${mapMode}-${showFiberLinks}`}
                 originWhitelist={['*']}
                 source={{ html: generateMapHtml() }}
                 style={{ flex: 1 }}
@@ -963,9 +1339,21 @@ export default function AdminDashboardScreen() {
                 📍 {selectedPin.address}
               </Text>
               <View className="flex-row items-center justify-between">
-                <Text className="text-xs font-poppins-semibold text-[#0f172a]">
-                  {selectedPin.clientsCount} Accounts Connected
-                </Text>
+                {(() => {
+                  const cap = getPortCapacityMeta(selectedPin);
+                  return (
+                    <View className="flex-row items-center gap-2">
+                      <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                        {cap.used} / {cap.total} Ports ({cap.pct}%)
+                      </Text>
+                      <View className={`px-2 py-0.5 rounded-full border ${cap.badgeBg}`}>
+                        <Text className={`text-[10px] font-poppins-bold ${cap.badgeText}`}>
+                          {cap.badgeLabel}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })()}
                 <View className="flex-row items-center gap-2">
                   <TouchableOpacity
                     onPress={() => setSelectedBoxForQR(selectedPin)}
@@ -980,7 +1368,10 @@ export default function AdminDashboardScreen() {
                   <TouchableOpacity
                     onPress={() => {
                       setIsMapFullScreen(false);
-                      router.push('/admin/box-management' as any);
+                      router.push({
+                        pathname: '/admin/box-management',
+                        params: { boxCode: selectedPin.code },
+                      } as any);
                     }}
                     className="bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg"
                     activeOpacity={0.7}

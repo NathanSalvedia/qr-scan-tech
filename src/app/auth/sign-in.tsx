@@ -1,4 +1,5 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import Constants from "expo-constants";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useState, useEffect, useRef } from "react";
@@ -12,6 +13,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -130,7 +132,10 @@ export default function SignInScreen() {
     showCustomModal("Server Reset", `Reset to default:\n${API_BASE_URL}`, "info");
   };
 
+  const { width } = useWindowDimensions();
   const isWeb = Platform.OS === "web";
+  const isDesktopWeb = isWeb && width >= 768;
+  const appVersion = Constants.expoConfig?.version || "1.0.0";
 
   const showCustomModal = (
     title: string,
@@ -223,7 +228,7 @@ export default function SignInScreen() {
       if (userRole === "admin") {
         router.replace("/admin/dashboard");
       } else {
-        router.replace("/user/dashboard");
+        router.replace("/user/tabs/dashboard");
       }
     } catch (err: any) {
       showCustomModal("Login Failed", err.message || "An unexpected error occurred.", "error");
@@ -232,185 +237,310 @@ export default function SignInScreen() {
     }
   };
 
+  const renderFormFields = () => (
+    <View className="w-full">
+      {/* Error Banner */}
+      {errorMsg && (
+        <View className="mb-4 bg-rose-50 border border-rose-200 rounded-2xl p-3 flex-row items-center">
+          <Ionicons name="alert-circle" size={18} color="#e11d48" />
+          <Text className="text-xs font-poppins-medium text-rose-700 ml-2 flex-1">
+            {errorMsg}
+          </Text>
+        </View>
+      )}
+
+      {/* Email Field */}
+      <View className="mb-4">
+        <Text className="text-[#1e293b] text-sm font-poppins-semibold mb-2">
+          Email:
+        </Text>
+        <View
+          className={`flex-row items-center rounded-2xl px-4 py-2.5 border shadow-sm ${
+            isWeb
+              ? "bg-[#f8fafc] border-slate-200 shadow-none"
+              : "bg-white border-slate-100 shadow-slate-200/50"
+          }`}
+        >
+          <Ionicons name="mail-outline" size={20} color="#94a3b8" />
+          <TextInput
+            placeholder="Enter your email"
+            placeholderTextColor="#94a3b8"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            returnKeyType="next"
+            className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
+          />
+        </View>
+      </View>
+
+      {/* Password Field */}
+      <View className={isWeb ? "mb-6" : "mb-2"}>
+        <Text className="text-[#1e293b] text-sm font-poppins-semibold mb-2">
+          Password:
+        </Text>
+        <View
+          className={`flex-row items-center rounded-2xl px-4 py-2.5 border shadow-sm ${
+            isWeb
+              ? "bg-[#f8fafc] border-slate-200 shadow-none"
+              : "bg-white border-slate-100 shadow-slate-200/50"
+          }`}
+        >
+          <Ionicons
+            name="lock-closed-outline"
+            size={20}
+            color="#94a3b8"
+          />
+          <TextInput
+            placeholder="Enter your password"
+            placeholderTextColor="#94a3b8"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            returnKeyType="done"
+            onSubmitEditing={handleSignIn}
+            className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
+          />
+          <TouchableOpacity
+            onPress={() => setShowPassword(!showPassword)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Ionicons
+              name={showPassword ? "eye-off-outline" : "eye-outline"}
+              size={20}
+              color="#94a3b8"
+            />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Forgot Password Link: Mobile Only */}
+      {!isWeb && (
+        <View className="items-end mb-6">
+          <TouchableOpacity
+            onPress={() => router.push("/auth/forgot-password")}
+            activeOpacity={0.7}
+          >
+            <Text className="text-[#4d6029] text-sm font-poppins-semibold">
+              Forgot Password?
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Sign In Button */}
+      <TouchableOpacity
+        onPress={handleSignIn}
+        disabled={isLoading}
+        className={`bg-[#4d6029] active:opacity-90 py-4 rounded-2xl items-center justify-center shadow-md mb-4 ${
+          isLoading ? "opacity-75" : ""
+        }`}
+        activeOpacity={0.85}
+      >
+        {isLoading ? (
+          <View className="flex-row items-center">
+            <ActivityIndicator size="small" color="#ffffff" />
+            <Text className="text-white font-poppins-bold text-base ml-2">
+              Signing In...
+            </Text>
+          </View>
+        ) : (
+          <Text className="text-white font-poppins-bold text-base">
+            Sign In
+          </Text>
+        )}
+      </TouchableOpacity>
+
+      {/* Sign Up Link: Mobile Only */}
+      {!isWeb && (
+        <View className="flex-row items-center justify-center mt-2 mb-2">
+          <Text className="text-[#64748b] text-sm font-poppins">
+            Don&apos;t have an account?{" "}
+          </Text>
+          <TouchableOpacity
+            onPress={() => router.push("/auth/sign-up")}
+            activeOpacity={0.7}
+          >
+            <Text className="text-[#4d6029] font-poppins-bold text-sm">
+              Sign Up
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+
   return (
     <SafeAreaView className="flex-1 bg-[#f0f3f6]">
       <StatusBar style="dark" />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        className="flex-1"
-      >
-        <ScrollView
-          contentContainerStyle={{
-            flexGrow: 1,
-            justifyContent: "center",
-            paddingHorizontal: isWeb ? 16 : 24,
-            paddingVertical: 24,
-          }}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Card wrapper for Web, simple wrapper for Mobile */}
+      {isDesktopWeb ? (
+        /* Desktop Web Split-Screen Layout: Green Brand Panel (Left) + Login Card (Right) */
+        <View className="flex-1 flex-row">
+          {/* Left Branding Panel */}
           <View
-            className={
-              isWeb
-                ? "w-full max-w-md bg-white rounded-3xl p-8 sm:p-10 shadow-xl shadow-slate-300/40 border border-slate-200/70 self-center my-auto"
-                : "w-full max-w-sm self-center"
-            }
+            className="w-[46%] lg:w-1/2 relative overflow-hidden justify-between p-10 lg:p-14"
+            style={{
+              backgroundColor: "#4d6029",
+              ...({
+                backgroundImage:
+                  "linear-gradient(145deg, #5a7030 0%, #4d6029 48%, #34431a 100%)",
+              } as any),
+            }}
           >
-            {/* Top Brand QR Icon (Tap 5 times to reveal hidden Server Settings) */}
-            <View className="items-center mb-8">
+            {/* Subtle Decorative Background Circles */}
+            <View
+              pointerEvents="none"
+              className="absolute -top-24 -left-24 w-80 h-80 rounded-full bg-white/[0.06] border border-white/10"
+            />
+            <View
+              pointerEvents="none"
+              className="absolute -bottom-32 -right-24 w-96 h-96 rounded-full bg-white/[0.05] border border-white/10"
+            />
+            <View
+              pointerEvents="none"
+              className="absolute top-1/2 -right-16 w-48 h-48 rounded-full bg-[#c5e080]/[0.06]"
+            />
+
+            {/* Top Portal Pill */}
+            <View className="flex-row items-center self-start bg-white/10 border border-white/15 rounded-full px-4 py-1.5 z-10">
+              <View className="w-2 h-2 rounded-full bg-[#c5e080] mr-2" />
+              <Text className="text-white/90 text-xs font-poppins-semibold tracking-wide">
+                Web Management Console
+              </Text>
+            </View>
+
+            {/* Centerpiece: ScanOps Logo & Identity */}
+            <View className="items-center justify-center my-auto py-8 z-10">
               <TouchableOpacity
                 onPress={handleLogoPress}
                 activeOpacity={0.85}
-                className="w-16 h-16 rounded-2xl bg-[#4d6029] items-center justify-center shadow-sm mb-4"
+                className="w-32 h-32 rounded-[32px] bg-white items-center justify-center mb-7 shadow-xl"
               >
                 <Image
-                  source={require("@/assets/images/app-logo-white.png")}
-                  style={{ width: 36, height: 36 }}
+                  source={require("@/assets/images/splash-icon.png")}
+                  style={{ width: 92, height: 92 }}
                   resizeMode="contain"
                 />
               </TouchableOpacity>
-              <Text className="text-3xl font-poppins-bold text-[#0f172a] tracking-tight text-center">
-                Welcome Back!
+
+              <Text className="text-4xl lg:text-5xl font-poppins-extrabold text-white tracking-tight text-center">
+                ScanOps
               </Text>
-              <Text className="text-[#64748b] text-sm mt-1.5 font-poppins-medium text-center">
-                Sign in to continue
+
+              <View className="w-12 h-1 rounded-full bg-[#c5e080]/80 my-4" />
+
+              <Text className="text-white/80 text-sm lg:text-base font-poppins-medium text-center max-w-xs leading-6">
+                QR-Based Distribution Box &amp; Field Operations Portal
               </Text>
             </View>
 
-            {/* Form Fields */}
-            <View className="w-full">
-              {/* Error Banner */}
-              {errorMsg && (
-                <View className="mb-4 bg-rose-50 border border-rose-200 rounded-2xl p-3 flex-row items-center">
-                  <Ionicons name="alert-circle" size={18} color="#e11d48" />
-                  <Text className="text-xs font-poppins-medium text-rose-700 ml-2 flex-1">
-                    {errorMsg}
-                  </Text>
-                </View>
-              )}
-
-              {/* Email Field */}
-              <View className="mb-4">
-                <Text className="text-[#1e293b] text-sm font-poppins-semibold mb-2">
-                  Email:
-                </Text>
-                <View
-                  className={`flex-row items-center rounded-2xl px-4 py-2.5 border shadow-sm ${
-                    isWeb
-                      ? "bg-[#f8fafc] border-slate-200 shadow-none"
-                      : "bg-white border-slate-100 shadow-slate-200/50"
-                  }`}
-                >
-                  <Ionicons name="mail-outline" size={20} color="#94a3b8" />
-                  <TextInput
-                    placeholder="Enter your email"
-                    placeholderTextColor="#94a3b8"
-                    value={email}
-                    onChangeText={setEmail}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
-                  />
-                </View>
-              </View>
-
-              {/* Password Field */}
-              <View className={isWeb ? "mb-6" : "mb-2"}>
-                <Text className="text-[#1e293b] text-sm font-poppins-semibold mb-2">
-                  Password:
-                </Text>
-                <View
-                  className={`flex-row items-center rounded-2xl px-4 py-2.5 border shadow-sm ${
-                    isWeb
-                      ? "bg-[#f8fafc] border-slate-200 shadow-none"
-                      : "bg-white border-slate-100 shadow-slate-200/50"
-                  }`}
-                >
-                  <Ionicons
-                    name="lock-closed-outline"
-                    size={20}
-                    color="#94a3b8"
-                  />
-                  <TextInput
-                    placeholder="Enter your password"
-                    placeholderTextColor="#94a3b8"
-                    value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry={!showPassword}
-                    className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
-                  />
-                  <TouchableOpacity
-                    onPress={() => setShowPassword(!showPassword)}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  >
-                    <Ionicons
-                      name={showPassword ? "eye-off-outline" : "eye-outline"}
-                      size={20}
-                      color="#94a3b8"
-                    />
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Forgot Password Link: Mobile Only */}
-              {!isWeb && (
-                <View className="items-end mb-6">
-                  <TouchableOpacity
-                    onPress={() => router.push("/auth/forgot-password")}
-                    activeOpacity={0.7}
-                  >
-                    <Text className="text-[#4d6029] text-sm font-poppins-semibold">
-                      Forgot Password?
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              {/* Sign In Button */}
-              <TouchableOpacity
-                onPress={handleSignIn}
-                disabled={isLoading}
-                className={`bg-[#4d6029] active:opacity-90 py-4 rounded-2xl items-center justify-center shadow-md mb-4 ${
-                  isLoading ? "opacity-75" : ""
-                }`}
-                activeOpacity={0.85}
-              >
-                {isLoading ? (
-                  <View className="flex-row items-center">
-                    <ActivityIndicator size="small" color="#ffffff" />
-                    <Text className="text-white font-poppins-bold text-base ml-2">
-                      Signing In...
-                    </Text>
-                  </View>
-                ) : (
-                  <Text className="text-white font-poppins-bold text-base">
-                    Sign In
-                  </Text>
-                )}
-              </TouchableOpacity>
-
-              {/* Sign Up Link: Mobile Only */}
-              {!isWeb && (
-                <View className="flex-row items-center justify-center mt-2 mb-2">
-                  <Text className="text-[#64748b] text-sm font-poppins">
-                    Don&apos;t have an account?{" "}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => router.push("/auth/sign-up")}
-                    activeOpacity={0.7}
-                  >
-                    <Text className="text-[#4d6029] font-poppins-bold text-sm">
-                      Sign Up
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              )}
+            {/* Bottom Brand Footer */}
+            <View className="items-center z-10">
+              <Text className="text-white/55 text-xs font-poppins text-center">
+                ScanOps · Version {appVersion}
+              </Text>
             </View>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+
+          {/* Right Login Card Panel */}
+          <View className="flex-1 bg-[#f0f3f6]">
+            <ScrollView
+              contentContainerStyle={{
+                flexGrow: 1,
+                justifyContent: "center",
+                paddingHorizontal: 32,
+                paddingVertical: 32,
+              }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View className="w-full max-w-md bg-white rounded-3xl p-8 lg:p-10 shadow-xl shadow-slate-300/40 border border-slate-200/70 self-center my-auto">
+                {/* Card Header */}
+                <View className="items-center mb-8">
+                  <View className="flex-row items-center bg-[#4d6029]/10 border border-[#4d6029]/15 rounded-full px-3.5 py-1 mb-4">
+                    <Ionicons
+                      name="shield-checkmark-outline"
+                      size={14}
+                      color="#4d6029"
+                    />
+                    <Text className="text-[#4d6029] text-xs font-poppins-semibold ml-1.5">
+                      Administrator Sign In
+                    </Text>
+                  </View>
+                  <Text className="text-3xl font-poppins-bold text-[#0f172a] tracking-tight text-center">
+                    Welcome Back!
+                  </Text>
+                  <Text className="text-[#64748b] text-sm mt-1.5 font-poppins-medium text-center">
+                    Sign in to continue
+                  </Text>
+                </View>
+
+                {renderFormFields()}
+
+                {/* Subtle Card Footer */}
+                <View className="border-t border-slate-100 pt-4 mt-1 flex-row items-center justify-center">
+                  <Ionicons name="lock-closed" size={13} color="#94a3b8" />
+                  <Text className="text-[#94a3b8] text-xs font-poppins ml-1.5">
+                    Authorized administrators only
+                  </Text>
+                </View>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      ) : (
+        /* Mobile & Mobile-Responsive Layout (Untouched) */
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          className="flex-1"
+        >
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: "center",
+              paddingHorizontal: isWeb ? 16 : 24,
+              paddingVertical: 24,
+            }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Card wrapper for Web, simple wrapper for Mobile */}
+            <View
+              className={
+                isWeb
+                  ? "w-full max-w-md bg-white rounded-3xl p-8 sm:p-10 shadow-xl shadow-slate-300/40 border border-slate-200/70 self-center my-auto"
+                  : "w-full max-w-sm self-center"
+              }
+            >
+              {/* Top Brand QR Icon (Tap 5 times to reveal hidden Server Settings) */}
+              <View className="items-center mb-8">
+                <TouchableOpacity
+                  onPress={handleLogoPress}
+                  activeOpacity={0.85}
+                  className="w-16 h-16 rounded-2xl bg-[#4d6029] items-center justify-center shadow-sm mb-4"
+                >
+                  <Image
+                    source={require("@/assets/images/app-logo-white.png")}
+                    style={{ width: 36, height: 36 }}
+                    resizeMode="contain"
+                  />
+                </TouchableOpacity>
+                <Text className="text-3xl font-poppins-bold text-[#0f172a] tracking-tight text-center">
+                  Welcome Back!
+                </Text>
+                <Text className="text-[#64748b] text-sm mt-1.5 font-poppins-medium text-center">
+                  Sign in to continue
+                </Text>
+              </View>
+
+              {/* Form Fields */}
+              {renderFormFields()}
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      )}
 
       {/* Backend Server Settings Modal */}
       <Modal

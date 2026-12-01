@@ -289,7 +289,7 @@ router.get('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response)
 // =========================================================================
 // 3. CREATE / REGISTER A NEW DISTRIBUTION BOX
 // =========================================================================
-router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const {
       code,
@@ -448,7 +448,7 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =
 // =========================================================================
 // 4. UPDATE BOX DETAILS
 // =========================================================================
-router.put('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/:id', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -781,7 +781,16 @@ router.delete('/:id', requireAuth, requireRole('admin'), async (req: Authenticat
   try {
     const { id } = req.params;
 
-    // Delete related rows first to satisfy foreign keys
+    // Delete or unassign related rows first to satisfy foreign keys and prevent orphans
+    await db
+      .update(subscribers)
+      .set({ status: 'PENDING_PROVISIONING', assignedBoxId: null, assignedPort: null, updatedAt: new Date() })
+      .where(eq(subscribers.assignedBoxId, id));
+    await db
+      .update(distributionBoxes)
+      .set({ parentBoxId: null, updatedAt: new Date() })
+      .where(eq(distributionBoxes.parentBoxId, id));
+    await db.delete(scanAuditLogs).where(eq(scanAuditLogs.boxId, id));
     await db.delete(clientConnections).where(eq(clientConnections.boxId, id));
     await db.delete(boxEquipment).where(eq(boxEquipment.boxId, id));
     await db.delete(qrDispatches).where(eq(qrDispatches.boxId, id));
@@ -800,7 +809,7 @@ router.delete('/:id', requireAuth, requireRole('admin'), async (req: Authenticat
 // =========================================================================
 // 9. RECORD SINGLE QR DISPATCH / PRINT
 // =========================================================================
-router.post('/:id/dispatch', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/dispatch', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { stickerSize, batchNumber } = req.body || {};
@@ -849,7 +858,7 @@ router.post('/:id/dispatch', requireAuth, async (req: AuthenticatedRequest, res:
 // =========================================================================
 // 10. RECORD BATCH QR DISPATCH (A4 Sheet Print Queue)
 // =========================================================================
-router.post('/dispatch-batch', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/dispatch-batch', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { boxIds, stickerSize, batchNumber } = req.body || {};
 

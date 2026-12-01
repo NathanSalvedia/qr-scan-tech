@@ -1,7 +1,16 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, usePathname } from "expo-router";
-import { useEffect, useSyncExternalStore } from "react";
-import { Image, Platform, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Platform,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { authService } from "@/services/auth";
@@ -266,9 +275,23 @@ export function SidebarNavigation({
     router.push(route as any);
   };
 
-  const handleSignOut = async () => {
-    await authService.logout(currentUser);
-    router.replace("/auth/sign-in");
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const handleSignOut = () => {
+    setShowLogoutModal(true);
+  };
+
+  const handleConfirmSignOut = async () => {
+    if (isSigningOut) return;
+    setIsSigningOut(true);
+    try {
+      await authService.logout(currentUser);
+      setShowLogoutModal(false);
+      router.replace("/auth/sign-in");
+    } finally {
+      setIsSigningOut(false);
+    }
   };
 
   const initials = getUserInitials(currentUser);
@@ -281,7 +304,7 @@ export function SidebarNavigation({
         isCollapsed ? "w-20" : "w-72"
       } ${className}`}
     >
-      <View className="flex-1">
+      <View className="flex-1 min-h-0 overflow-hidden">
         {/* Top Header: Hamburger Button & MultiFactors Logo */}
         <View
           className={`px-4 py-5 border-b border-slate-100 flex-row items-center ${
@@ -421,17 +444,12 @@ export function SidebarNavigation({
       {/* Footer / User Profile Card */}
       <View className="p-3.5 border-t border-slate-100">
         {isCollapsed ? (
-          /* Collapsed User Avatar */
-          <TouchableOpacity
-            onPress={handleSignOut}
-            activeOpacity={0.7}
-            accessibilityLabel="Sign Out"
-            className="w-12 h-12 rounded-2xl bg-[#e2e9d8] border border-[#4d6029]/20 items-center justify-center self-center"
-          >
+          /* Collapsed User Avatar (no logout button when collapsed) */
+          <View className="w-12 h-12 rounded-2xl bg-[#e2e9d8] border border-[#4d6029]/20 items-center justify-center self-center">
             <Text className="text-xs font-poppins-bold text-[#4d6029]">
               {initials}
             </Text>
-          </TouchableOpacity>
+          </View>
         ) : (
           /* Expanded User Card matching exact mockup */
           <View className="bg-[#f0f4f8] rounded-2xl p-3 border border-slate-200/60 flex-row items-center justify-between">
@@ -462,13 +480,78 @@ export function SidebarNavigation({
               onPress={handleSignOut}
               accessibilityLabel="Sign Out"
               activeOpacity={0.7}
-              className="p-2 rounded-xl hover:bg-slate-200/60"
+              className="p-2 rounded-xl hover:bg-rose-50"
             >
-              <Ionicons name="log-out-outline" size={20} color="#8a99ad" />
+              <Ionicons name="log-out-outline" size={20} color="#e11d48" />
             </TouchableOpacity>
           </View>
         )}
       </View>
+
+      {/* Sign Out Confirmation Modal */}
+      <Modal
+        visible={showLogoutModal}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!isSigningOut) setShowLogoutModal(false);
+        }}
+      >
+        <View
+          className="flex-1 justify-center items-center px-5"
+          style={{ backgroundColor: "rgba(15, 23, 42, 0.55)" }}
+        >
+          <View className="bg-white rounded-3xl p-6 max-w-sm w-full items-center shadow-2xl border border-slate-100">
+            <View className="w-14 h-14 rounded-2xl bg-rose-50 items-center justify-center mb-3.5 border border-rose-100">
+              <Ionicons name="log-out-outline" size={28} color="#e11d48" />
+            </View>
+
+            <Text className="text-lg font-poppins-bold text-[#0f172a] text-center">
+              Sign Out?
+            </Text>
+            <Text className="text-xs font-poppins text-[#64748b] text-center mt-1.5 mb-6 leading-5 px-2">
+              Are you sure you want to end your current session? You will need
+              to sign in again to access the Admin Portal.
+            </Text>
+
+            <View className="flex-row gap-3 w-full">
+              <TouchableOpacity
+                onPress={() => setShowLogoutModal(false)}
+                disabled={isSigningOut}
+                className="flex-1 bg-slate-100 hover:bg-slate-200/80 py-3 rounded-xl items-center justify-center"
+                activeOpacity={0.8}
+              >
+                <Text className="text-xs font-poppins-semibold text-[#64748b]">
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={handleConfirmSignOut}
+                disabled={isSigningOut}
+                className={`flex-1 bg-rose-600 hover:bg-rose-700 py-3 rounded-xl items-center justify-center shadow-sm ${
+                  isSigningOut ? "opacity-75" : ""
+                }`}
+                activeOpacity={0.85}
+              >
+                {isSigningOut ? (
+                  <View className="flex-row items-center">
+                    <ActivityIndicator size="small" color="#ffffff" />
+                    <Text className="text-xs font-poppins-bold text-white ml-2">
+                      Signing Out...
+                    </Text>
+                  </View>
+                ) : (
+                  <Text className="text-xs font-poppins-bold text-white">
+                    Sign Out
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

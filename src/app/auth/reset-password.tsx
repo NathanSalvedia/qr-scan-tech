@@ -20,6 +20,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function ResetPasswordScreen() {
   const defaultEmail = authState.getEmail() || "";
+  const resetToken = authState.getResetToken();
   const [email, setEmail] = useState(defaultEmail);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -46,6 +47,16 @@ export default function ResetPasswordScreen() {
 
   const handleResetPassword = async () => {
     const cleanEmail = email.trim().toLowerCase();
+    const activeResetToken = authState.getResetToken();
+
+    if (!activeResetToken) {
+      showAlert(
+        "Reset Session Expired",
+        "Please verify your email with a fresh reset code before setting a new password.",
+        () => router.replace("/auth/forgot-password"),
+      );
+      return;
+    }
 
     if (!cleanEmail) {
       showAlert("Missing Email", "Please enter your email address.");
@@ -60,10 +71,10 @@ export default function ResetPasswordScreen() {
       return;
     }
 
-    if (newPassword.length > 12) {
+    if (newPassword.length > 64) {
       showAlert(
         "Password Too Long",
-        "New password cannot exceed 12 characters.",
+        "New password cannot exceed 64 characters.",
       );
       return;
     }
@@ -78,7 +89,11 @@ export default function ResetPasswordScreen() {
 
     try {
       setIsLoading(true);
-      const res = await authService.resetPassword(cleanEmail, newPassword);
+      const res = await authService.resetPassword(
+        cleanEmail,
+        newPassword,
+        activeResetToken,
+      );
 
       if (!res.success) {
         showAlert(
@@ -88,6 +103,7 @@ export default function ResetPasswordScreen() {
         return;
       }
 
+      authState.clearResetToken();
       setShowSuccessModal(true);
     } catch (err: any) {
       showAlert("Error", err.message || "An unexpected error occurred.");
@@ -144,16 +160,23 @@ export default function ResetPasswordScreen() {
                 <Text className="text-[#1e293b] text-sm font-poppins-semibold mb-1.5">
                   Email Address
                 </Text>
-                <View className="flex-row items-center bg-white rounded-2xl px-4 py-3.5 border border-slate-200">
+                <View
+                  className={`flex-row items-center rounded-2xl px-4 py-3.5 border border-slate-200 ${
+                    resetToken ? "bg-slate-50" : "bg-white"
+                  }`}
+                >
                   <Ionicons name="mail-outline" size={20} color="#94a3b8" />
                   <TextInput
                     placeholder="Enter your email"
                     placeholderTextColor="#94a3b8"
                     value={email}
                     onChangeText={setEmail}
+                    editable={!resetToken}
                     autoCapitalize="none"
                     keyboardType="email-address"
-                    className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
+                    className={`flex-1 ml-3 text-sm font-poppins ${
+                      resetToken ? "text-[#64748b]" : "text-[#0f172a]"
+                    }`}
                   />
                 </View>
               </View>
@@ -170,11 +193,11 @@ export default function ResetPasswordScreen() {
                     color="#94a3b8"
                   />
                   <TextInput
-                    placeholder="8 to 12 characters"
+                    placeholder="8 to 64 characters"
                     placeholderTextColor="#94a3b8"
                     value={newPassword}
                     onChangeText={setNewPassword}
-                    maxLength={12}
+                    maxLength={64}
                     secureTextEntry={!showNewPassword}
                     className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
                   />
@@ -207,7 +230,7 @@ export default function ResetPasswordScreen() {
                     placeholderTextColor="#94a3b8"
                     value={confirmPassword}
                     onChangeText={setConfirmPassword}
-                    maxLength={12}
+                    maxLength={64}
                     secureTextEntry={!showConfirmPassword}
                     className="flex-1 text-[#0f172a] ml-3 text-sm font-poppins"
                   />

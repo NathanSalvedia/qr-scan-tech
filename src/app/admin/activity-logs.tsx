@@ -1,7 +1,7 @@
 import { SidebarNavigation, useSidebarCollapse } from "@/components/sidebar-navigation";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -92,9 +92,62 @@ export default function ActivityLogsScreen() {
   }, []);
   const { isCollapsed: isSidebarCollapsed, toggleSidebar: toggleSidebarCollapse } = useSidebarCollapse();
 
-  // Inspector Modal State
+  // Inspector Modal State + On-demand Evidence Photo Cache
   const [selectedLogForDetails, setSelectedLogForDetails] =
     useState<AuditLogItem | null>(null);
+  const [loadedPhotoUri, setLoadedPhotoUri] = useState<string | null>(null);
+  const [loadingPhoto, setLoadingPhoto] = useState(false);
+  const photoCacheRef = useRef<Record<string, string | null>>({});
+  const activePhotoRequestRef = useRef<string | null>(null);
+
+  const handleOpenLogDetails = useCallback(async (item: AuditLogItem) => {
+    setSelectedLogForDetails(item);
+
+    if (item.evidencePhoto) {
+      activePhotoRequestRef.current = null;
+      setLoadedPhotoUri(item.evidencePhoto);
+      setLoadingPhoto(false);
+      return;
+    }
+
+    if (item.hasEvidencePhoto && item.scanRecordId) {
+      const scanId = item.scanRecordId;
+      if (scanId in photoCacheRef.current) {
+        activePhotoRequestRef.current = null;
+        setLoadedPhotoUri(photoCacheRef.current[scanId]);
+        setLoadingPhoto(false);
+        return;
+      }
+
+      activePhotoRequestRef.current = scanId;
+      setLoadedPhotoUri(null);
+      setLoadingPhoto(true);
+      try {
+        const res = await logsService.getScanPhoto(scanId);
+        const photoUri = res.success ? res.evidencePhoto || null : null;
+        photoCacheRef.current[scanId] = photoUri;
+        if (activePhotoRequestRef.current === scanId) {
+          setLoadedPhotoUri(photoUri);
+        }
+      } finally {
+        if (activePhotoRequestRef.current === scanId) {
+          setLoadingPhoto(false);
+        }
+      }
+      return;
+    }
+
+    activePhotoRequestRef.current = null;
+    setLoadedPhotoUri(null);
+    setLoadingPhoto(false);
+  }, []);
+
+  const handleCloseLogDetails = useCallback(() => {
+    activePhotoRequestRef.current = null;
+    setSelectedLogForDetails(null);
+    setLoadedPhotoUri(null);
+    setLoadingPhoto(false);
+  }, []);
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -242,8 +295,9 @@ export default function ActivityLogsScreen() {
 
   const scanCount = logs.filter((l) => l.category === "SCAN").length;
   const alarmCount = logs.filter((l) => l.category === "ALARM").length;
-  const updateCount = logs.filter(
-    (l) => l.category === "BOX_UPDATE" || l.category === "PORT_CHANGE",
+  const updateCount = logs.filter((l) => l.category === "BOX_UPDATE").length;
+  const portChangeCount = logs.filter(
+    (l) => l.category === "PORT_CHANGE",
   ).length;
   const printCount = logs.filter((l) => l.category === "PRINT").length;
   const userRegCount = logs.filter(
@@ -471,7 +525,7 @@ export default function ActivityLogsScreen() {
                   </View>
                   <View className="flex-row items-baseline space-x-2">
                     <Text className="text-3xl font-poppins-bold text-[#0f172a] mr-2">
-                      {userRegCount + printCount + updateCount}
+                      {userRegCount + printCount + updateCount + portChangeCount}
                     </Text>
                     <View className="bg-[#4d6029]/10 px-2.5 py-0.5 rounded-full border border-[#4d6029]/20">
                       <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
@@ -521,6 +575,7 @@ export default function ActivityLogsScreen() {
                   { id: "ALARM", label: `🚨 Alarms (${alarmCount})` },
                   { id: "USER_REGISTER", label: `👤 Registrations (${userRegCount})` },
                   { id: "BOX_UPDATE", label: `📦 Updates (${updateCount})` },
+                  { id: "PORT_CHANGE", label: `🔌 Ports (${portChangeCount})` },
                   { id: "PRINT", label: `🖨️ Prints (${printCount})` },
                 ].map((filter) => (
                   <TouchableOpacity
@@ -765,7 +820,7 @@ export default function ActivityLogsScreen() {
                                   {item.targetBoxCode}
                                 </Text>
                               </View>
-                              {item.evidencePhoto && (
+                              {(item.hasEvidencePhoto || item.evidencePhoto) && (
                                 <View className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 flex-row items-center">
                                   <Ionicons name="camera" size={10} color="#d97706" />
                                   <Text className="text-[9px] font-poppins-bold text-amber-800 ml-1">
@@ -801,7 +856,7 @@ export default function ActivityLogsScreen() {
                           {/* 6. Actions */}
                           <View className="w-[90px] min-w-[90px] flex-row items-center justify-end">
                             <TouchableOpacity
-                              onPress={() => setSelectedLogForDetails(item)}
+                              onPress={() => handleOpenLogDetails(item)}
                               className="bg-slate-900 hover:bg-slate-800 px-2.5 py-1.5 rounded-lg flex-row items-center shadow-xs"
                             >
                               <Ionicons
@@ -922,7 +977,7 @@ export default function ActivityLogsScreen() {
           visible={!!selectedLogForDetails}
           transparent
           animationType="fade"
-          onRequestClose={() => setSelectedLogForDetails(null)}
+          onRequestClose={handleCloseLogDetails}
         >
           <View className="flex-1 bg-black/60 items-center justify-center p-4">
             <View className="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] shadow-2xl border border-slate-100 overflow-hidden flex-col">
@@ -947,7 +1002,7 @@ export default function ActivityLogsScreen() {
                 </View>
 
                 <TouchableOpacity
-                  onPress={() => setSelectedLogForDetails(null)}
+                  onPress={handleCloseLogDetails}
                   className="w-8 h-8 rounded-full bg-white border border-slate-200 items-center justify-center shadow-xs"
                 >
                   <Ionicons name="close" size={18} color="#475569" />
@@ -1118,8 +1173,9 @@ export default function ActivityLogsScreen() {
                     </View>
                   )}
 
-                {/* Attached Photo Evidence */}
-                {selectedLogForDetails.evidencePhoto && (
+                {/* Attached Photo Evidence (Loaded On-Demand) */}
+                {(selectedLogForDetails.hasEvidencePhoto ||
+                  selectedLogForDetails.evidencePhoto) && (
                   <View className="mb-4 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
                     <View className="flex-row items-center justify-between mb-2.5">
                       <View className="flex-row items-center">
@@ -1134,13 +1190,33 @@ export default function ActivityLogsScreen() {
                         </Text>
                       </View>
                     </View>
-                    <View className="rounded-xl overflow-hidden bg-slate-900 border border-slate-200">
-                      <Image
-                        source={{ uri: selectedLogForDetails.evidencePhoto }}
-                        style={{ width: "100%", height: 220 }}
-                        resizeMode="contain"
-                      />
-                    </View>
+                    {loadingPhoto ? (
+                      <View className="rounded-xl bg-slate-100 border border-slate-200 h-[220px] items-center justify-center">
+                        <ActivityIndicator size="small" color="#4d6029" />
+                        <Text className="text-[11px] font-poppins-medium text-slate-500 mt-2">
+                          Loading photo evidence...
+                        </Text>
+                      </View>
+                    ) : loadedPhotoUri ? (
+                      <View className="rounded-xl overflow-hidden bg-slate-900 border border-slate-200">
+                        <Image
+                          source={{ uri: loadedPhotoUri }}
+                          style={{ width: "100%", height: 220 }}
+                          resizeMode="contain"
+                        />
+                      </View>
+                    ) : (
+                      <View className="rounded-xl bg-slate-100 border border-slate-200 py-8 items-center justify-center">
+                        <Ionicons
+                          name="image-outline"
+                          size={22}
+                          color="#94a3b8"
+                        />
+                        <Text className="text-[11px] font-poppins text-slate-500 mt-1.5">
+                          Photo evidence could not be loaded.
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 )}
 
@@ -1194,7 +1270,7 @@ export default function ActivityLogsScreen() {
               {/* Footer */}
               <View className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex-row items-center justify-end">
                 <TouchableOpacity
-                  onPress={() => setSelectedLogForDetails(null)}
+                  onPress={handleCloseLogDetails}
                   className="px-5 py-2.5 bg-slate-900 rounded-xl"
                 >
                   <Text className="text-xs font-poppins-bold text-white">

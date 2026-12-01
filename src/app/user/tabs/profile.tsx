@@ -1,4 +1,3 @@
-import { UserBottomNavigation } from "@/components/user-bottom-navigation";
 import { authService } from "@/services/auth";
 import { useAuth } from "@/services/auth-state";
 import { boxService } from "@/services/boxes";
@@ -51,7 +50,7 @@ export default function UserProfileScreen() {
   const roleLabel = useMemo(() => {
     return user?.role?.toLowerCase() === "admin"
       ? "Network Administrator"
-      : "Users";
+      : "Field Technician";
   }, [user]);
 
   // Scanner Preferences (Persisted in AsyncStorage)
@@ -154,7 +153,7 @@ export default function UserProfileScreen() {
   const appVersion = Constants.expoConfig?.version || "1.2.0";
 
   return (
-    <SafeAreaView className="flex-1 bg-[#f8fafc]">
+    <SafeAreaView edges={["top", "left", "right"]} className="flex-1 bg-[#f8fafc]">
       <StatusBar style="dark" />
 
       {/* Main Container */}
@@ -249,7 +248,7 @@ export default function UserProfileScreen() {
                 />
               </View>
 
-              {/* Auto Flashlight in Dark */}
+              {/* Always Enable Flashlight on Scanner */}
               <View className="p-4 flex-row items-center justify-between border-b border-slate-100">
                 <View className="flex-row items-center flex-1 pr-3">
                   <View className="w-8 h-8 rounded-xl bg-slate-100 items-center justify-center mr-3">
@@ -261,10 +260,10 @@ export default function UserProfileScreen() {
                   </View>
                   <View className="flex-1">
                     <Text className="text-xs font-poppins-bold text-[#0f172a]">
-                      Auto Flashlight in Dark
+                      Always Enable Flashlight on Scanner
                     </Text>
                     <Text className="text-[10px] font-poppins-medium text-[#64748b] mt-0.5">
-                      Enable torch automatically in dark enclosures
+                      Turn on the camera torch whenever the QR scanner opens
                     </Text>
                   </View>
                 </View>
@@ -437,7 +436,7 @@ export default function UserProfileScreen() {
           {/* Footer Metadata */}
           <View className="items-center justify-center pt-3">
             <Text className="text-[9px] font-poppins-medium text-[#cbd5e1] mt-0.5">
-              ScanOps· Version {appVersion}
+              ScanOps · Version {appVersion}
             </Text>
           </View>
         </ScrollView>
@@ -489,9 +488,6 @@ export default function UserProfileScreen() {
           </View>
         </View>
       </Modal>
-
-      {/* Steady Bottom Navigation Bar */}
-      <UserBottomNavigation activeRoute="/user/profile" />
     </SafeAreaView>
   );
 }

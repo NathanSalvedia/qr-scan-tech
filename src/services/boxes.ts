@@ -62,7 +62,38 @@ export interface BoxesApiResponse {
   box?: any;
   client?: any;
   message?: string;
+  status?: number;
+  isNetworkError?: boolean;
 }
+
+const isTransientStatus = (status: number) =>
+  status === 502 || status === 503 || status === 504;
+
+const parseJsonResponse = async (
+  res: Response,
+  fallbackMessage: string
+): Promise<BoxesApiResponse> => {
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    return {
+      ...(data && typeof data === 'object' ? data : {}),
+      success: false,
+      status: res.status,
+      isNetworkError: isTransientStatus(res.status),
+      message: data?.message || fallbackMessage,
+    };
+  }
+
+  return data && typeof data === 'object'
+    ? { ...data, status: res.status, isNetworkError: false }
+    : { success: true, status: res.status, isNetworkError: false };
+};
 
 const getAuthHeaders = async () => {
   await authState.ensureHydrated();
@@ -79,9 +110,13 @@ export const boxService = {
     try {
       const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes`, { headers });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to fetch boxes.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to fetch boxes.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to fetch boxes.',
+      };
     }
   },
 
@@ -90,45 +125,51 @@ export const boxService = {
     try {
       const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/${id}`, { headers });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to fetch box.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to fetch box.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to fetch box.',
+      };
     }
   },
 
   // 3. Create Box
   create: async (payload: any): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
         body: JSON.stringify(payload),
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to create box.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to create box.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to create box.',
+      };
     }
   },
 
   // 4. Update Box
   update: async (id: string, payload: any): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/${id}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
         body: JSON.stringify(payload),
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to update box.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to update box.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to update box.',
+      };
     }
   },
 
@@ -146,18 +187,19 @@ export const boxService = {
     }
   ): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/${boxId}/clients`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
         body: JSON.stringify(client),
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to assign client.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to assign client.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to assign client.',
+      };
     }
   },
 
@@ -168,52 +210,55 @@ export const boxService = {
     signalDbm: string
   ): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/${boxId}/clients/${port}/signal`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
         body: JSON.stringify({ signalDbm }),
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to update optical signal level.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to update optical signal level.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to update optical signal level.',
+      };
     }
   },
 
   // 6. Toggle Client Status
   toggleClientStatus: async (boxId: string, port: string): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/${boxId}/clients/${port}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to toggle client status.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to toggle client status.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to toggle client status.',
+      };
     }
   },
 
   // 7. Remove Client from Port
   removeClient: async (boxId: string, port: string): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/${boxId}/clients/${port}`, {
         method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to remove client.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to remove client.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to remove client.',
+      };
     }
   },
 

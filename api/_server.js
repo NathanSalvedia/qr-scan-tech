@@ -580,10 +580,10 @@ var require_supports_color = __commonJS({
         return 3;
       }
       if ("TERM_PROGRAM" in env) {
-        const version3 = parseInt((env.TERM_PROGRAM_VERSION || "").split(".")[0], 10);
+        const version4 = parseInt((env.TERM_PROGRAM_VERSION || "").split(".")[0], 10);
         switch (env.TERM_PROGRAM) {
           case "iTerm.app":
-            return version3 >= 3 ? 3 : 2;
+            return version4 >= 3 ? 3 : 2;
           case "Apple_Terminal":
             return 2;
         }
@@ -2295,9 +2295,9 @@ var require_utf7 = __commonJS({
       this.base64Accum = "";
     }
     var base64Regex = /[A-Za-z0-9\/+]/;
-    var base64Chars = [];
+    var base64Chars2 = [];
     for (i2 = 0; i2 < 256; i2++) {
-      base64Chars[i2] = base64Regex.test(String.fromCharCode(i2));
+      base64Chars2[i2] = base64Regex.test(String.fromCharCode(i2));
     }
     var i2;
     var plusChar = "+".charCodeAt(0);
@@ -2316,7 +2316,7 @@ var require_utf7 = __commonJS({
             inBase64 = true;
           }
         } else {
-          if (!base64Chars[buf[i3]]) {
+          if (!base64Chars2[buf[i3]]) {
             if (i3 == lastI && buf[i3] == minusChar) {
               res += "+";
             } else {
@@ -2427,7 +2427,7 @@ var require_utf7 = __commonJS({
       this.inBase64 = false;
       this.base64Accum = "";
     }
-    var base64IMAPChars = base64Chars.slice();
+    var base64IMAPChars = base64Chars2.slice();
     base64IMAPChars[",".charCodeAt(0)] = true;
     Utf7IMAPDecoder.prototype.write = function(buf) {
       var res = "";
@@ -5323,7 +5323,7 @@ var require_lib = __commonJS({
       }
       return encoder2;
     };
-    module2.exports.getDecoder = function getDecoder(encoding, options) {
+    module2.exports.getDecoder = function getDecoder2(encoding, options) {
       var codec = module2.exports.getCodec(encoding);
       var decoder2 = new codec.decoder(options, codec);
       if (codec.bomAware && !(options && options.stripBOM === false)) {
@@ -5413,7 +5413,7 @@ var require_raw_body = __commonJS({
     var unpipe = require_unpipe();
     module2.exports = getRawBody;
     var ICONV_ENCODING_MESSAGE_REGEXP = /^Encoding not recognized: /;
-    function getDecoder(encoding) {
+    function getDecoder2(encoding) {
       if (!encoding) return null;
       try {
         return iconv.getDecoder(encoding);
@@ -5492,7 +5492,7 @@ var require_raw_body = __commonJS({
       var received = 0;
       var decoder2;
       try {
-        decoder2 = getDecoder(encoding);
+        decoder2 = getDecoder2(encoding);
       } catch (err) {
         return done(err);
       }
@@ -17714,7 +17714,7 @@ var require_utils2 = __commonJS({
         return acc;
       }, target);
     };
-    var decode3 = function(str, defaultDecoder, charset) {
+    var decode3 = function(str, defaultDecoder2, charset) {
       var strWithoutPlus = str.replace(/\+/g, " ");
       if (charset === "iso-8859-1") {
         return strWithoutPlus.replace(/%[0-9a-f]{2}/gi, unescape);
@@ -18640,8 +18640,8 @@ var require_escape_html = __commonJS({
   "node_modules/escape-html/index.js"(exports2, module2) {
     "use strict";
     var matchHtmlRegExp = /["'&<>]/;
-    module2.exports = escapeHtml;
-    function escapeHtml(string) {
+    module2.exports = escapeHtml2;
+    function escapeHtml2(string) {
       var str = "" + string;
       var match = matchHtmlRegExp.exec(str);
       if (!match) {
@@ -19018,13 +19018,13 @@ var require_finalhandler = __commonJS({
     "use strict";
     var debug = require_src()("finalhandler");
     var encodeUrl = require_encodeurl();
-    var escapeHtml = require_escape_html();
+    var escapeHtml2 = require_escape_html();
     var onFinished = require_on_finished2();
     var parseUrl = require_parseurl();
     var statuses = require_statuses2();
     var isFinished = onFinished.isFinished;
     function createHtmlDocument(message2) {
-      var body = escapeHtml(message2).replaceAll("\n", "<br>").replaceAll("  ", " &nbsp;");
+      var body = escapeHtml2(message2).replaceAll("\n", "<br>").replaceAll("  ", " &nbsp;");
       return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Error</title>\n</head>\n<body>\n<pre>' + body + "</pre>\n</body>\n</html>\n";
     }
     module2.exports = finalhandler;
@@ -19191,7 +19191,7 @@ var require_view = __commonJS({
       }
       return path8;
     };
-    View2.prototype.render = function render(options, callback) {
+    View2.prototype.render = function render2(options, callback) {
       var sync = true;
       debug('render "%s"', this.path);
       this.engine(this.path, options, function onRender() {
@@ -19342,14 +19342,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports2, module2) {
     "use strict";
     module2.exports = etag;
-    var crypto9 = require("crypto");
+    var crypto10 = require("crypto");
     var Stats = require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash2 = crypto9.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash2 = crypto10.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash2 + '"';
     }
@@ -21675,7 +21675,7 @@ var require_application = __commonJS({
       }
       return this;
     };
-    app2.render = function render(name2, options, callback) {
+    app2.render = function render2(name2, options, callback) {
       var cache2 = this.cache;
       var done = callback;
       var engines = this.engines;
@@ -22764,17 +22764,17 @@ var require_content_disposition = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports2) {
-    var crypto9 = require("crypto");
+    var crypto10 = require("crypto");
     exports2.sign = function(val, secret) {
       if ("string" != typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto9.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto10.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports2.unsign = function(input, secret) {
       if ("string" != typeof input) throw new TypeError("Signed cookie string must be provided.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
       var tentativeValue = input.slice(0, input.lastIndexOf(".")), expectedInput = exports2.sign(tentativeValue, secret), expectedBuffer = Buffer.from(expectedInput), inputBuffer = Buffer.from(input);
-      return expectedBuffer.length === inputBuffer.length && crypto9.timingSafeEqual(expectedBuffer, inputBuffer) ? tentativeValue : false;
+      return expectedBuffer.length === inputBuffer.length && crypto10.timingSafeEqual(expectedBuffer, inputBuffer) ? tentativeValue : false;
     };
   }
 });
@@ -22952,7 +22952,7 @@ var require_send = __commonJS({
     var createError = require_http_errors();
     var debug = require_src()("send");
     var encodeUrl = require_encodeurl();
-    var escapeHtml = require_escape_html();
+    var escapeHtml2 = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
     var fs6 = require("fs");
@@ -23005,7 +23005,7 @@ var require_send = __commonJS({
       }
       var res = this.res;
       var msg = statuses.message[status] || String(status);
-      var doc = createHtmlDocument("Error", escapeHtml(msg));
+      var doc = createHtmlDocument("Error", escapeHtml2(msg));
       clearHeaders(res);
       if (err && err.headers) {
         setHeaders(res, err.headers);
@@ -23105,7 +23105,7 @@ var require_send = __commonJS({
         return;
       }
       var loc = encodeUrl(collapseLeadingSlashes(this.path + "/"));
-      var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml(loc));
+      var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml2(loc));
       res.statusCode = 301;
       res.setHeader("Content-Type", "text/html; charset=UTF-8");
       res.setHeader("Content-Length", Buffer.byteLength(doc));
@@ -23509,7 +23509,7 @@ var require_response = __commonJS({
     var createError = require_http_errors();
     var deprecate3 = require_depd()("express");
     var encodeUrl = require_encodeurl();
-    var escapeHtml = require_escape_html();
+    var escapeHtml2 = require_escape_html();
     var http4 = require("node:http");
     var onFinished = require_on_finished2();
     var mime = require_mime_types();
@@ -23848,7 +23848,7 @@ var require_response = __commonJS({
           body = statuses.message[status] + ". Redirecting to " + address;
         },
         html: function() {
-          var u = escapeHtml(address);
+          var u = escapeHtml2(address);
           body = "<p>" + statuses.message[status] + ". Redirecting to " + u + "</p>";
         },
         default: function() {
@@ -23867,7 +23867,7 @@ var require_response = __commonJS({
       vary(this, field);
       return this;
     };
-    res.render = function render(view, options, callback) {
+    res.render = function render2(view, options, callback) {
       var app2 = this.req.app;
       var done = callback;
       var opts = options || {};
@@ -23976,7 +23976,7 @@ var require_serve_static = __commonJS({
   "node_modules/express/node_modules/serve-static/index.js"(exports2, module2) {
     "use strict";
     var encodeUrl = require_encodeurl();
-    var escapeHtml = require_escape_html();
+    var escapeHtml2 = require_escape_html();
     var parseUrl = require_parseurl();
     var resolve3 = require("path").resolve;
     var send = require_send();
@@ -24062,7 +24062,7 @@ var require_serve_static = __commonJS({
         originalUrl.path = null;
         originalUrl.pathname = collapseLeadingSlashes(originalUrl.pathname + "/");
         var loc = encodeUrl(url.format(originalUrl));
-        var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml(loc));
+        var doc = createHtmlDocument("Redirecting", "Redirecting to " + escapeHtml2(loc));
         res.statusCode = 301;
         res.setHeader("Content-Type", "text/html; charset=UTF-8");
         res.setHeader("Content-Length", Buffer.byteLength(doc));
@@ -24407,7 +24407,7 @@ var require_main = __commonJS({
     var fs6 = require("fs");
     var path7 = require("path");
     var os3 = require("os");
-    var crypto9 = require("crypto");
+    var crypto10 = require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -24651,7 +24651,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto9.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto10.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error2) {
@@ -25900,7 +25900,7 @@ var require_utils5 = __commonJS({
     };
     var webCrypto = nodeCrypto2.webcrypto || globalThis.crypto;
     var subtleCrypto = webCrypto.subtle;
-    var textEncoder = new TextEncoder();
+    var textEncoder2 = new TextEncoder();
     function randomBytes2(length) {
       return webCrypto.getRandomValues(Buffer.alloc(length));
     }
@@ -25908,7 +25908,7 @@ var require_utils5 = __commonJS({
       try {
         return nodeCrypto2.createHash("md5").update(string, "utf-8").digest("hex");
       } catch (e2) {
-        const data = typeof string === "string" ? textEncoder.encode(string) : string;
+        const data = typeof string === "string" ? textEncoder2.encode(string) : string;
         const hash2 = await subtleCrypto.digest("MD5", data);
         return Array.from(new Uint8Array(hash2)).map((b) => b.toString(16).padStart(2, "0")).join("");
       }
@@ -25926,10 +25926,10 @@ var require_utils5 = __commonJS({
     }
     async function hmacSha256(keyBuffer, msg) {
       const key = await subtleCrypto.importKey("raw", keyBuffer, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-      return await subtleCrypto.sign("HMAC", key, textEncoder.encode(msg));
+      return await subtleCrypto.sign("HMAC", key, textEncoder2.encode(msg));
     }
     async function deriveKey2(password, salt, iterations) {
-      const key = await subtleCrypto.importKey("raw", textEncoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+      const key = await subtleCrypto.importKey("raw", textEncoder2.encode(password), "PBKDF2", false, ["deriveBits"]);
       const params = { name: "PBKDF2", hash: "SHA-256", salt, iterations };
       return await subtleCrypto.deriveBits(params, key, 32 * 8, ["deriveBits"]);
     }
@@ -26053,7 +26053,7 @@ var require_cert_signatures = __commonJS({
 var require_sasl = __commonJS({
   "node_modules/pg/lib/crypto/sasl.js"(exports2, module2) {
     "use strict";
-    var crypto9 = require_utils5();
+    var crypto10 = require_utils5();
     var { signatureAlgorithmHashFromCertificate } = require_cert_signatures();
     function saslprep(password) {
       const nonAsciiSpace = /[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g;
@@ -26071,7 +26071,7 @@ var require_sasl = __commonJS({
       if (mechanism === "SCRAM-SHA-256-PLUS" && typeof stream.getPeerCertificate !== "function") {
         throw new Error("SASL: Mechanism SCRAM-SHA-256-PLUS requires a certificate");
       }
-      const clientNonce = crypto9.randomBytes(18).toString("base64");
+      const clientNonce = crypto10.randomBytes(18).toString("base64");
       const gs2Header = mechanism === "SCRAM-SHA-256-PLUS" ? "p=tls-server-end-point" : stream ? "y" : "n";
       return {
         mechanism,
@@ -26113,20 +26113,20 @@ var require_sasl = __commonJS({
         const peerCert = stream.getPeerCertificate().raw;
         let hashName = signatureAlgorithmHashFromCertificate(peerCert);
         if (hashName === "MD5" || hashName === "SHA-1") hashName = "SHA-256";
-        const certHash = await crypto9.hashByName(hashName, peerCert);
+        const certHash = await crypto10.hashByName(hashName, peerCert);
         const bindingData = Buffer.concat([Buffer.from("p=tls-server-end-point,,"), Buffer.from(certHash)]);
         channelBinding = bindingData.toString("base64");
       }
       const clientFinalMessageWithoutProof = "c=" + channelBinding + ",r=" + sv.nonce;
       const authMessage = clientFirstMessageBare + "," + serverFirstMessage + "," + clientFinalMessageWithoutProof;
       const saltBytes = Buffer.from(sv.salt, "base64");
-      const saltedPassword = await crypto9.deriveKey(saslprep(password), saltBytes, sv.iteration);
-      const clientKey = await crypto9.hmacSha256(saltedPassword, "Client Key");
-      const storedKey = await crypto9.sha256(clientKey);
-      const clientSignature = await crypto9.hmacSha256(storedKey, authMessage);
+      const saltedPassword = await crypto10.deriveKey(saslprep(password), saltBytes, sv.iteration);
+      const clientKey = await crypto10.hmacSha256(saltedPassword, "Client Key");
+      const storedKey = await crypto10.sha256(clientKey);
+      const clientSignature = await crypto10.hmacSha256(storedKey, authMessage);
       const clientProof = xorBuffers(Buffer.from(clientKey), Buffer.from(clientSignature)).toString("base64");
-      const serverKey = await crypto9.hmacSha256(saltedPassword, "Server Key");
-      const serverSignatureBytes = await crypto9.hmacSha256(serverKey, authMessage);
+      const serverKey = await crypto10.hmacSha256(saltedPassword, "Server Key");
+      const serverSignatureBytes = await crypto10.hmacSha256(serverKey, authMessage);
       session.message = "SASLResponse";
       session.serverSignature = Buffer.from(serverSignatureBytes).toString("base64");
       session.response = clientFinalMessageWithoutProof + ",p=" + clientProof;
@@ -28365,7 +28365,7 @@ var require_client = __commonJS({
     var Query2 = require_query();
     var defaults2 = require_defaults();
     var Connection2 = require_connection();
-    var crypto9 = require_utils5();
+    var crypto10 = require_utils5();
     var activeQueryDeprecationNotice = nodeUtils.deprecate(
       () => {
       },
@@ -28620,7 +28620,7 @@ var require_client = __commonJS({
       _handleAuthMD5Password(msg) {
         this._getPassword(async () => {
           try {
-            const hashedPassword = await crypto9.postgresMd5PasswordHash(this.user, this.password, msg.salt);
+            const hashedPassword = await crypto10.postgresMd5PasswordHash(this.user, this.password, msg.salt);
             this.connection.password(hashedPassword);
           } catch (e2) {
             this.emit("error", e2);
@@ -30339,14 +30339,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports2, module2) {
     var Buffer4 = require_safe_buffer().Buffer;
-    var crypto9 = require("crypto");
+    var crypto10 = require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util3 = require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto9.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto10.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -30436,17 +30436,17 @@ var require_jwa = __commonJS({
       return function sign2(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac2 = crypto9.createHmac("sha" + bits, secret);
+        var hmac2 = crypto10.createHmac("sha" + bits, secret);
         var sig2 = (hmac2.update(thing), hmac2.digest("base64"));
         return fromBase64(sig2);
       };
     }
     var bufferEqual;
-    var timingSafeEqual2 = "timingSafeEqual" in crypto9 ? function timingSafeEqual3(a, b) {
+    var timingSafeEqual2 = "timingSafeEqual" in crypto10 ? function timingSafeEqual3(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto9.timingSafeEqual(a, b);
+      return crypto10.timingSafeEqual(a, b);
     } : function timingSafeEqual3(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -30463,7 +30463,7 @@ var require_jwa = __commonJS({
       return function sign2(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto9.createSign("RSA-SHA" + bits);
+        var signer = crypto10.createSign("RSA-SHA" + bits);
         var sig2 = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig2);
       };
@@ -30473,7 +30473,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto9.createVerify("RSA-SHA" + bits);
+        var verifier = crypto10.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -30482,11 +30482,11 @@ var require_jwa = __commonJS({
       return function sign2(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto9.createSign("RSA-SHA" + bits);
+        var signer = crypto10.createSign("RSA-SHA" + bits);
         var sig2 = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto9.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto9.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto10.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto10.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig2);
       };
@@ -30496,12 +30496,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto9.createVerify("RSA-SHA" + bits);
+        var verifier = crypto10.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto9.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto9.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto10.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto10.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -31093,31 +31093,31 @@ var require_semver = __commonJS({
       return true;
     };
     var SemVer = class _SemVer {
-      constructor(version3, options) {
+      constructor(version4, options) {
         options = parseOptions(options);
-        if (version3 instanceof _SemVer) {
-          if (version3.loose === !!options.loose && version3.includePrerelease === !!options.includePrerelease) {
-            return version3;
+        if (version4 instanceof _SemVer) {
+          if (version4.loose === !!options.loose && version4.includePrerelease === !!options.includePrerelease) {
+            return version4;
           } else {
-            version3 = version3.version;
+            version4 = version4.version;
           }
-        } else if (typeof version3 !== "string") {
-          throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version3}".`);
+        } else if (typeof version4 !== "string") {
+          throw new TypeError(`Invalid version. Must be a string. Got type "${typeof version4}".`);
         }
-        if (version3.length > MAX_LENGTH) {
+        if (version4.length > MAX_LENGTH) {
           throw new TypeError(
             `version is longer than ${MAX_LENGTH} characters`
           );
         }
-        debug("SemVer", version3, options);
+        debug("SemVer", version4, options);
         this.options = options;
         this.loose = !!options.loose;
         this.includePrerelease = !!options.includePrerelease;
-        const m2 = version3.trim().match(options.loose ? re[t2.LOOSE] : re[t2.FULL]);
+        const m2 = version4.trim().match(options.loose ? re[t2.LOOSE] : re[t2.FULL]);
         if (!m2) {
-          throw new TypeError(`Invalid Version: ${version3}`);
+          throw new TypeError(`Invalid Version: ${version4}`);
         }
-        this.raw = version3;
+        this.raw = version4;
         this.major = +m2[1];
         this.minor = +m2[2];
         this.patch = +m2[3];
@@ -31368,12 +31368,12 @@ var require_parse2 = __commonJS({
   "node_modules/jsonwebtoken/node_modules/semver/functions/parse.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var parse2 = (version3, options, throwErrors = false) => {
-      if (version3 instanceof SemVer) {
-        return version3;
+    var parse2 = (version4, options, throwErrors = false) => {
+      if (version4 instanceof SemVer) {
+        return version4;
       }
       try {
-        return new SemVer(version3, options);
+        return new SemVer(version4, options);
       } catch (er) {
         if (!throwErrors) {
           return null;
@@ -31390,8 +31390,8 @@ var require_valid = __commonJS({
   "node_modules/jsonwebtoken/node_modules/semver/functions/valid.js"(exports2, module2) {
     "use strict";
     var parse2 = require_parse2();
-    var valid = (version3, options) => {
-      const v = parse2(version3, options);
+    var valid = (version4, options) => {
+      const v = parse2(version4, options);
       return v ? v.version : null;
     };
     module2.exports = valid;
@@ -31403,8 +31403,8 @@ var require_clean = __commonJS({
   "node_modules/jsonwebtoken/node_modules/semver/functions/clean.js"(exports2, module2) {
     "use strict";
     var parse2 = require_parse2();
-    var clean = (version3, options) => {
-      const s2 = parse2(version3.trim().replace(/^[=v]+/, ""), options);
+    var clean = (version4, options) => {
+      const s2 = parse2(version4.trim().replace(/^[=v]+/, ""), options);
       return s2 ? s2.version : null;
     };
     module2.exports = clean;
@@ -31416,7 +31416,7 @@ var require_inc = __commonJS({
   "node_modules/jsonwebtoken/node_modules/semver/functions/inc.js"(exports2, module2) {
     "use strict";
     var SemVer = require_semver();
-    var inc = (version3, release, options, identifier, identifierBase) => {
+    var inc = (version4, release, options, identifier, identifierBase) => {
       if (typeof options === "string") {
         identifierBase = identifier;
         identifier = options;
@@ -31424,7 +31424,7 @@ var require_inc = __commonJS({
       }
       try {
         return new SemVer(
-          version3 instanceof SemVer ? version3.version : version3,
+          version4 instanceof SemVer ? version4.version : version4,
           options
         ).inc(release, identifier, identifierBase).version;
       } catch (er) {
@@ -31514,8 +31514,8 @@ var require_prerelease = __commonJS({
   "node_modules/jsonwebtoken/node_modules/semver/functions/prerelease.js"(exports2, module2) {
     "use strict";
     var parse2 = require_parse2();
-    var prerelease = (version3, options) => {
-      const parsed = parse2(version3, options);
+    var prerelease = (version4, options) => {
+      const parsed = parse2(version4, options);
       return parsed && parsed.prerelease.length ? parsed.prerelease : null;
     };
     module2.exports = prerelease;
@@ -31703,24 +31703,24 @@ var require_coerce = __commonJS({
     var SemVer = require_semver();
     var parse2 = require_parse2();
     var { safeRe: re, t: t2 } = require_re();
-    var coerce = (version3, options) => {
-      if (version3 instanceof SemVer) {
-        return version3;
+    var coerce = (version4, options) => {
+      if (version4 instanceof SemVer) {
+        return version4;
       }
-      if (typeof version3 === "number") {
-        version3 = String(version3);
+      if (typeof version4 === "number") {
+        version4 = String(version4);
       }
-      if (typeof version3 !== "string") {
+      if (typeof version4 !== "string") {
         return null;
       }
       options = options || {};
       let match = null;
       if (!options.rtl) {
-        match = version3.match(options.includePrerelease ? re[t2.COERCEFULL] : re[t2.COERCE]);
+        match = version4.match(options.includePrerelease ? re[t2.COERCEFULL] : re[t2.COERCE]);
       } else {
         const coerceRtlRegex = options.includePrerelease ? re[t2.COERCERTLFULL] : re[t2.COERCERTL];
         let next;
-        while ((next = coerceRtlRegex.exec(version3)) && (!match || match.index + match[0].length !== version3.length)) {
+        while ((next = coerceRtlRegex.exec(version4)) && (!match || match.index + match[0].length !== version4.length)) {
           if (!match || next.index + next[0].length !== match.index + match[0].length) {
             match = next;
           }
@@ -31749,32 +31749,32 @@ var require_truncate = __commonJS({
     var parse2 = require_parse2();
     var constants = require_constants();
     var SemVer = require_semver();
-    var truncate = (version3, truncation, options) => {
+    var truncate = (version4, truncation, options) => {
       if (!constants.RELEASE_TYPES.includes(truncation)) {
         return null;
       }
-      const clonedVersion = cloneInputVersion(version3, options);
+      const clonedVersion = cloneInputVersion(version4, options);
       return clonedVersion && doTruncation(clonedVersion, truncation);
     };
-    var cloneInputVersion = (version3, options) => {
-      const versionStringToParse = version3 instanceof SemVer ? version3.version : version3;
+    var cloneInputVersion = (version4, options) => {
+      const versionStringToParse = version4 instanceof SemVer ? version4.version : version4;
       return parse2(versionStringToParse, options);
     };
-    var doTruncation = (version3, truncation) => {
+    var doTruncation = (version4, truncation) => {
       if (isPrerelease(truncation)) {
-        return version3.version;
+        return version4.version;
       }
-      version3.prerelease = [];
+      version4.prerelease = [];
       switch (truncation) {
         case "major":
-          version3.minor = 0;
-          version3.patch = 0;
+          version4.minor = 0;
+          version4.patch = 0;
           break;
         case "minor":
-          version3.patch = 0;
+          version4.patch = 0;
           break;
       }
-      return version3.format();
+      return version4.format();
     };
     var isPrerelease = (type) => {
       return type.startsWith("pre");
@@ -31946,19 +31946,19 @@ var require_range2 = __commonJS({
         });
       }
       // if ANY of the sets match ALL of its comparators, then pass
-      test(version3) {
-        if (!version3) {
+      test(version4) {
+        if (!version4) {
           return false;
         }
-        if (typeof version3 === "string") {
+        if (typeof version4 === "string") {
           try {
-            version3 = new SemVer(version3, this.options);
+            version4 = new SemVer(version4, this.options);
           } catch (er) {
             return false;
           }
         }
         for (let i2 = 0; i2 < this.set.length; i2++) {
-          if (testSet(this.set[i2], version3, this.options)) {
+          if (testSet(this.set[i2], version4, this.options)) {
             return true;
           }
         }
@@ -32180,13 +32180,13 @@ var require_range2 = __commonJS({
       }
       return `${from} ${to}`.trim();
     };
-    var testSet = (set, version3, options) => {
+    var testSet = (set, version4, options) => {
       for (let i2 = 0; i2 < set.length; i2++) {
-        if (!set[i2].test(version3)) {
+        if (!set[i2].test(version4)) {
           return false;
         }
       }
-      if (version3.prerelease.length && !options.includePrerelease) {
+      if (version4.prerelease.length && !options.includePrerelease) {
         for (let i2 = 0; i2 < set.length; i2++) {
           debug(set[i2].semver);
           if (set[i2].semver === Comparator.ANY) {
@@ -32194,7 +32194,7 @@ var require_range2 = __commonJS({
           }
           if (set[i2].semver.prerelease.length > 0) {
             const allowed = set[i2].semver;
-            if (allowed.major === version3.major && allowed.minor === version3.minor && allowed.patch === version3.patch) {
+            if (allowed.major === version4.major && allowed.minor === version4.minor && allowed.patch === version4.patch) {
               return true;
             }
           }
@@ -32255,19 +32255,19 @@ var require_comparator = __commonJS({
       toString() {
         return this.value;
       }
-      test(version3) {
-        debug("Comparator.test", version3, this.options.loose);
-        if (this.semver === ANY || version3 === ANY) {
+      test(version4) {
+        debug("Comparator.test", version4, this.options.loose);
+        if (this.semver === ANY || version4 === ANY) {
           return true;
         }
-        if (typeof version3 === "string") {
+        if (typeof version4 === "string") {
           try {
-            version3 = new SemVer(version3, this.options);
+            version4 = new SemVer(version4, this.options);
           } catch (er) {
             return false;
           }
         }
-        return cmp(version3, this.operator, this.semver, this.options);
+        return cmp(version4, this.operator, this.semver, this.options);
       }
       intersects(comp, options) {
         if (!(comp instanceof _Comparator)) {
@@ -32324,13 +32324,13 @@ var require_satisfies = __commonJS({
   "node_modules/jsonwebtoken/node_modules/semver/functions/satisfies.js"(exports2, module2) {
     "use strict";
     var Range = require_range2();
-    var satisfies = (version3, range, options) => {
+    var satisfies = (version4, range, options) => {
       try {
         range = new Range(range, options);
       } catch (er) {
         return false;
       }
-      return range.test(version3);
+      return range.test(version4);
     };
     module2.exports = satisfies;
   }
@@ -32492,8 +32492,8 @@ var require_outside = __commonJS({
     var lt2 = require_lt();
     var lte2 = require_lte();
     var gte2 = require_gte();
-    var outside = (version3, range, hilo, options) => {
-      version3 = new SemVer(version3, options);
+    var outside = (version4, range, hilo, options) => {
+      version4 = new SemVer(version4, options);
       range = new Range(range, options);
       let gtfn, ltefn, ltfn, comp, ecomp;
       switch (hilo) {
@@ -32514,7 +32514,7 @@ var require_outside = __commonJS({
         default:
           throw new TypeError('Must provide a hilo val of "<" or ">"');
       }
-      if (satisfies(version3, range, options)) {
+      if (satisfies(version4, range, options)) {
         return false;
       }
       for (let i2 = 0; i2 < range.set.length; ++i2) {
@@ -32536,9 +32536,9 @@ var require_outside = __commonJS({
         if (high.operator === comp || high.operator === ecomp) {
           return false;
         }
-        if ((!low.operator || low.operator === comp) && ltefn(version3, low.semver)) {
+        if ((!low.operator || low.operator === comp) && ltefn(version4, low.semver)) {
           return false;
-        } else if (low.operator === ecomp && ltfn(version3, low.semver)) {
+        } else if (low.operator === ecomp && ltfn(version4, low.semver)) {
           return false;
         }
       }
@@ -32553,7 +32553,7 @@ var require_gtr = __commonJS({
   "node_modules/jsonwebtoken/node_modules/semver/ranges/gtr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
-    var gtr = (version3, range, options) => outside(version3, range, ">", options);
+    var gtr = (version4, range, options) => outside(version4, range, ">", options);
     module2.exports = gtr;
   }
 });
@@ -32563,7 +32563,7 @@ var require_ltr = __commonJS({
   "node_modules/jsonwebtoken/node_modules/semver/ranges/ltr.js"(exports2, module2) {
     "use strict";
     var outside = require_outside();
-    var ltr = (version3, range, options) => outside(version3, range, "<", options);
+    var ltr = (version4, range, options) => outside(version4, range, "<", options);
     module2.exports = ltr;
   }
 });
@@ -32593,12 +32593,12 @@ var require_simplify = __commonJS({
       let first = null;
       let prev = null;
       const v = versions.sort((a, b) => compare2(a, b, options));
-      for (const version3 of v) {
-        const included = satisfies(version3, range, options);
+      for (const version4 of v) {
+        const included = satisfies(version4, range, options);
         if (included) {
-          prev = version3;
+          prev = version4;
           if (!first) {
-            first = version3;
+            first = version4;
           }
         } else {
           if (prev) {
@@ -33844,6 +33844,794 @@ var require_jsonwebtoken = __commonJS({
   }
 });
 
+// node_modules/@stablelib/base64/lib/base64.js
+var require_base64 = __commonJS({
+  "node_modules/@stablelib/base64/lib/base64.js"(exports2) {
+    "use strict";
+    var __extends = exports2 && exports2.__extends || /* @__PURE__ */ (function() {
+      var extendStatics = function(d, b) {
+        extendStatics = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(d2, b2) {
+          d2.__proto__ = b2;
+        } || function(d2, b2) {
+          for (var p in b2) if (b2.hasOwnProperty(p)) d2[p] = b2[p];
+        };
+        return extendStatics(d, b);
+      };
+      return function(d, b) {
+        extendStatics(d, b);
+        function __() {
+          this.constructor = d;
+        }
+        d.prototype = b === null ? Object.create(b) : (__.prototype = b.prototype, new __());
+      };
+    })();
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var INVALID_BYTE = 256;
+    var Coder = (
+      /** @class */
+      (function() {
+        function Coder2(_paddingCharacter) {
+          if (_paddingCharacter === void 0) {
+            _paddingCharacter = "=";
+          }
+          this._paddingCharacter = _paddingCharacter;
+        }
+        Coder2.prototype.encodedLength = function(length) {
+          if (!this._paddingCharacter) {
+            return (length * 8 + 5) / 6 | 0;
+          }
+          return (length + 2) / 3 * 4 | 0;
+        };
+        Coder2.prototype.encode = function(data) {
+          var out = "";
+          var i2 = 0;
+          for (; i2 < data.length - 2; i2 += 3) {
+            var c = data[i2] << 16 | data[i2 + 1] << 8 | data[i2 + 2];
+            out += this._encodeByte(c >>> 3 * 6 & 63);
+            out += this._encodeByte(c >>> 2 * 6 & 63);
+            out += this._encodeByte(c >>> 1 * 6 & 63);
+            out += this._encodeByte(c >>> 0 * 6 & 63);
+          }
+          var left = data.length - i2;
+          if (left > 0) {
+            var c = data[i2] << 16 | (left === 2 ? data[i2 + 1] << 8 : 0);
+            out += this._encodeByte(c >>> 3 * 6 & 63);
+            out += this._encodeByte(c >>> 2 * 6 & 63);
+            if (left === 2) {
+              out += this._encodeByte(c >>> 1 * 6 & 63);
+            } else {
+              out += this._paddingCharacter || "";
+            }
+            out += this._paddingCharacter || "";
+          }
+          return out;
+        };
+        Coder2.prototype.maxDecodedLength = function(length) {
+          if (!this._paddingCharacter) {
+            return (length * 6 + 7) / 8 | 0;
+          }
+          return length / 4 * 3 | 0;
+        };
+        Coder2.prototype.decodedLength = function(s2) {
+          return this.maxDecodedLength(s2.length - this._getPaddingLength(s2));
+        };
+        Coder2.prototype.decode = function(s2) {
+          if (s2.length === 0) {
+            return new Uint8Array(0);
+          }
+          var paddingLength = this._getPaddingLength(s2);
+          var length = s2.length - paddingLength;
+          var out = new Uint8Array(this.maxDecodedLength(length));
+          var op = 0;
+          var i2 = 0;
+          var haveBad = 0;
+          var v0 = 0, v1 = 0, v2 = 0, v3 = 0;
+          for (; i2 < length - 4; i2 += 4) {
+            v0 = this._decodeChar(s2.charCodeAt(i2 + 0));
+            v1 = this._decodeChar(s2.charCodeAt(i2 + 1));
+            v2 = this._decodeChar(s2.charCodeAt(i2 + 2));
+            v3 = this._decodeChar(s2.charCodeAt(i2 + 3));
+            out[op++] = v0 << 2 | v1 >>> 4;
+            out[op++] = v1 << 4 | v2 >>> 2;
+            out[op++] = v2 << 6 | v3;
+            haveBad |= v0 & INVALID_BYTE;
+            haveBad |= v1 & INVALID_BYTE;
+            haveBad |= v2 & INVALID_BYTE;
+            haveBad |= v3 & INVALID_BYTE;
+          }
+          if (i2 < length - 1) {
+            v0 = this._decodeChar(s2.charCodeAt(i2));
+            v1 = this._decodeChar(s2.charCodeAt(i2 + 1));
+            out[op++] = v0 << 2 | v1 >>> 4;
+            haveBad |= v0 & INVALID_BYTE;
+            haveBad |= v1 & INVALID_BYTE;
+          }
+          if (i2 < length - 2) {
+            v2 = this._decodeChar(s2.charCodeAt(i2 + 2));
+            out[op++] = v1 << 4 | v2 >>> 2;
+            haveBad |= v2 & INVALID_BYTE;
+          }
+          if (i2 < length - 3) {
+            v3 = this._decodeChar(s2.charCodeAt(i2 + 3));
+            out[op++] = v2 << 6 | v3;
+            haveBad |= v3 & INVALID_BYTE;
+          }
+          if (haveBad !== 0) {
+            throw new Error("Base64Coder: incorrect characters for decoding");
+          }
+          return out;
+        };
+        Coder2.prototype._encodeByte = function(b) {
+          var result = b;
+          result += 65;
+          result += 25 - b >>> 8 & 0 - 65 - 26 + 97;
+          result += 51 - b >>> 8 & 26 - 97 - 52 + 48;
+          result += 61 - b >>> 8 & 52 - 48 - 62 + 43;
+          result += 62 - b >>> 8 & 62 - 43 - 63 + 47;
+          return String.fromCharCode(result);
+        };
+        Coder2.prototype._decodeChar = function(c) {
+          var result = INVALID_BYTE;
+          result += (42 - c & c - 44) >>> 8 & -INVALID_BYTE + c - 43 + 62;
+          result += (46 - c & c - 48) >>> 8 & -INVALID_BYTE + c - 47 + 63;
+          result += (47 - c & c - 58) >>> 8 & -INVALID_BYTE + c - 48 + 52;
+          result += (64 - c & c - 91) >>> 8 & -INVALID_BYTE + c - 65 + 0;
+          result += (96 - c & c - 123) >>> 8 & -INVALID_BYTE + c - 97 + 26;
+          return result;
+        };
+        Coder2.prototype._getPaddingLength = function(s2) {
+          var paddingLength = 0;
+          if (this._paddingCharacter) {
+            for (var i2 = s2.length - 1; i2 >= 0; i2--) {
+              if (s2[i2] !== this._paddingCharacter) {
+                break;
+              }
+              paddingLength++;
+            }
+            if (s2.length < 4 || paddingLength > 2) {
+              throw new Error("Base64Coder: incorrect padding");
+            }
+          }
+          return paddingLength;
+        };
+        return Coder2;
+      })()
+    );
+    exports2.Coder = Coder;
+    var stdCoder = new Coder();
+    function encode6(data) {
+      return stdCoder.encode(data);
+    }
+    exports2.encode = encode6;
+    function decode3(s2) {
+      return stdCoder.decode(s2);
+    }
+    exports2.decode = decode3;
+    var URLSafeCoder = (
+      /** @class */
+      (function(_super) {
+        __extends(URLSafeCoder2, _super);
+        function URLSafeCoder2() {
+          return _super !== null && _super.apply(this, arguments) || this;
+        }
+        URLSafeCoder2.prototype._encodeByte = function(b) {
+          var result = b;
+          result += 65;
+          result += 25 - b >>> 8 & 0 - 65 - 26 + 97;
+          result += 51 - b >>> 8 & 26 - 97 - 52 + 48;
+          result += 61 - b >>> 8 & 52 - 48 - 62 + 45;
+          result += 62 - b >>> 8 & 62 - 45 - 63 + 95;
+          return String.fromCharCode(result);
+        };
+        URLSafeCoder2.prototype._decodeChar = function(c) {
+          var result = INVALID_BYTE;
+          result += (44 - c & c - 46) >>> 8 & -INVALID_BYTE + c - 45 + 62;
+          result += (94 - c & c - 96) >>> 8 & -INVALID_BYTE + c - 95 + 63;
+          result += (47 - c & c - 58) >>> 8 & -INVALID_BYTE + c - 48 + 52;
+          result += (64 - c & c - 91) >>> 8 & -INVALID_BYTE + c - 65 + 0;
+          result += (96 - c & c - 123) >>> 8 & -INVALID_BYTE + c - 97 + 26;
+          return result;
+        };
+        return URLSafeCoder2;
+      })(Coder)
+    );
+    exports2.URLSafeCoder = URLSafeCoder;
+    var urlSafeCoder = new URLSafeCoder();
+    function encodeURLSafe(data) {
+      return urlSafeCoder.encode(data);
+    }
+    exports2.encodeURLSafe = encodeURLSafe;
+    function decodeURLSafe(s2) {
+      return urlSafeCoder.decode(s2);
+    }
+    exports2.decodeURLSafe = decodeURLSafe;
+    exports2.encodedLength = function(length) {
+      return stdCoder.encodedLength(length);
+    };
+    exports2.maxDecodedLength = function(length) {
+      return stdCoder.maxDecodedLength(length);
+    };
+    exports2.decodedLength = function(s2) {
+      return stdCoder.decodedLength(s2);
+    };
+  }
+});
+
+// node_modules/fast-sha256/sha256.js
+var require_sha256 = __commonJS({
+  "node_modules/fast-sha256/sha256.js"(exports2, module2) {
+    (function(root, factory) {
+      var exports3 = {};
+      factory(exports3);
+      var sha256 = exports3["default"];
+      for (var k in exports3) {
+        sha256[k] = exports3[k];
+      }
+      if (typeof module2 === "object" && typeof module2.exports === "object") {
+        module2.exports = sha256;
+      } else if (typeof define === "function" && define.amd) {
+        define(function() {
+          return sha256;
+        });
+      } else {
+        root.sha256 = sha256;
+      }
+    })(exports2, function(exports3) {
+      "use strict";
+      exports3.__esModule = true;
+      exports3.digestLength = 32;
+      exports3.blockSize = 64;
+      var K = new Uint32Array([
+        1116352408,
+        1899447441,
+        3049323471,
+        3921009573,
+        961987163,
+        1508970993,
+        2453635748,
+        2870763221,
+        3624381080,
+        310598401,
+        607225278,
+        1426881987,
+        1925078388,
+        2162078206,
+        2614888103,
+        3248222580,
+        3835390401,
+        4022224774,
+        264347078,
+        604807628,
+        770255983,
+        1249150122,
+        1555081692,
+        1996064986,
+        2554220882,
+        2821834349,
+        2952996808,
+        3210313671,
+        3336571891,
+        3584528711,
+        113926993,
+        338241895,
+        666307205,
+        773529912,
+        1294757372,
+        1396182291,
+        1695183700,
+        1986661051,
+        2177026350,
+        2456956037,
+        2730485921,
+        2820302411,
+        3259730800,
+        3345764771,
+        3516065817,
+        3600352804,
+        4094571909,
+        275423344,
+        430227734,
+        506948616,
+        659060556,
+        883997877,
+        958139571,
+        1322822218,
+        1537002063,
+        1747873779,
+        1955562222,
+        2024104815,
+        2227730452,
+        2361852424,
+        2428436474,
+        2756734187,
+        3204031479,
+        3329325298
+      ]);
+      function hashBlocks(w, v, p, pos, len) {
+        var a, b, c, d, e2, f3, g, h2, u, i2, j, t1, t2;
+        while (len >= 64) {
+          a = v[0];
+          b = v[1];
+          c = v[2];
+          d = v[3];
+          e2 = v[4];
+          f3 = v[5];
+          g = v[6];
+          h2 = v[7];
+          for (i2 = 0; i2 < 16; i2++) {
+            j = pos + i2 * 4;
+            w[i2] = (p[j] & 255) << 24 | (p[j + 1] & 255) << 16 | (p[j + 2] & 255) << 8 | p[j + 3] & 255;
+          }
+          for (i2 = 16; i2 < 64; i2++) {
+            u = w[i2 - 2];
+            t1 = (u >>> 17 | u << 32 - 17) ^ (u >>> 19 | u << 32 - 19) ^ u >>> 10;
+            u = w[i2 - 15];
+            t2 = (u >>> 7 | u << 32 - 7) ^ (u >>> 18 | u << 32 - 18) ^ u >>> 3;
+            w[i2] = (t1 + w[i2 - 7] | 0) + (t2 + w[i2 - 16] | 0);
+          }
+          for (i2 = 0; i2 < 64; i2++) {
+            t1 = (((e2 >>> 6 | e2 << 32 - 6) ^ (e2 >>> 11 | e2 << 32 - 11) ^ (e2 >>> 25 | e2 << 32 - 25)) + (e2 & f3 ^ ~e2 & g) | 0) + (h2 + (K[i2] + w[i2] | 0) | 0) | 0;
+            t2 = ((a >>> 2 | a << 32 - 2) ^ (a >>> 13 | a << 32 - 13) ^ (a >>> 22 | a << 32 - 22)) + (a & b ^ a & c ^ b & c) | 0;
+            h2 = g;
+            g = f3;
+            f3 = e2;
+            e2 = d + t1 | 0;
+            d = c;
+            c = b;
+            b = a;
+            a = t1 + t2 | 0;
+          }
+          v[0] += a;
+          v[1] += b;
+          v[2] += c;
+          v[3] += d;
+          v[4] += e2;
+          v[5] += f3;
+          v[6] += g;
+          v[7] += h2;
+          pos += 64;
+          len -= 64;
+        }
+        return pos;
+      }
+      var Hash = (
+        /** @class */
+        (function() {
+          function Hash2() {
+            this.digestLength = exports3.digestLength;
+            this.blockSize = exports3.blockSize;
+            this.state = new Int32Array(8);
+            this.temp = new Int32Array(64);
+            this.buffer = new Uint8Array(128);
+            this.bufferLength = 0;
+            this.bytesHashed = 0;
+            this.finished = false;
+            this.reset();
+          }
+          Hash2.prototype.reset = function() {
+            this.state[0] = 1779033703;
+            this.state[1] = 3144134277;
+            this.state[2] = 1013904242;
+            this.state[3] = 2773480762;
+            this.state[4] = 1359893119;
+            this.state[5] = 2600822924;
+            this.state[6] = 528734635;
+            this.state[7] = 1541459225;
+            this.bufferLength = 0;
+            this.bytesHashed = 0;
+            this.finished = false;
+            return this;
+          };
+          Hash2.prototype.clean = function() {
+            for (var i2 = 0; i2 < this.buffer.length; i2++) {
+              this.buffer[i2] = 0;
+            }
+            for (var i2 = 0; i2 < this.temp.length; i2++) {
+              this.temp[i2] = 0;
+            }
+            this.reset();
+          };
+          Hash2.prototype.update = function(data, dataLength) {
+            if (dataLength === void 0) {
+              dataLength = data.length;
+            }
+            if (this.finished) {
+              throw new Error("SHA256: can't update because hash was finished.");
+            }
+            var dataPos = 0;
+            this.bytesHashed += dataLength;
+            if (this.bufferLength > 0) {
+              while (this.bufferLength < 64 && dataLength > 0) {
+                this.buffer[this.bufferLength++] = data[dataPos++];
+                dataLength--;
+              }
+              if (this.bufferLength === 64) {
+                hashBlocks(this.temp, this.state, this.buffer, 0, 64);
+                this.bufferLength = 0;
+              }
+            }
+            if (dataLength >= 64) {
+              dataPos = hashBlocks(this.temp, this.state, data, dataPos, dataLength);
+              dataLength %= 64;
+            }
+            while (dataLength > 0) {
+              this.buffer[this.bufferLength++] = data[dataPos++];
+              dataLength--;
+            }
+            return this;
+          };
+          Hash2.prototype.finish = function(out) {
+            if (!this.finished) {
+              var bytesHashed = this.bytesHashed;
+              var left = this.bufferLength;
+              var bitLenHi = bytesHashed / 536870912 | 0;
+              var bitLenLo = bytesHashed << 3;
+              var padLength = bytesHashed % 64 < 56 ? 64 : 128;
+              this.buffer[left] = 128;
+              for (var i2 = left + 1; i2 < padLength - 8; i2++) {
+                this.buffer[i2] = 0;
+              }
+              this.buffer[padLength - 8] = bitLenHi >>> 24 & 255;
+              this.buffer[padLength - 7] = bitLenHi >>> 16 & 255;
+              this.buffer[padLength - 6] = bitLenHi >>> 8 & 255;
+              this.buffer[padLength - 5] = bitLenHi >>> 0 & 255;
+              this.buffer[padLength - 4] = bitLenLo >>> 24 & 255;
+              this.buffer[padLength - 3] = bitLenLo >>> 16 & 255;
+              this.buffer[padLength - 2] = bitLenLo >>> 8 & 255;
+              this.buffer[padLength - 1] = bitLenLo >>> 0 & 255;
+              hashBlocks(this.temp, this.state, this.buffer, 0, padLength);
+              this.finished = true;
+            }
+            for (var i2 = 0; i2 < 8; i2++) {
+              out[i2 * 4 + 0] = this.state[i2] >>> 24 & 255;
+              out[i2 * 4 + 1] = this.state[i2] >>> 16 & 255;
+              out[i2 * 4 + 2] = this.state[i2] >>> 8 & 255;
+              out[i2 * 4 + 3] = this.state[i2] >>> 0 & 255;
+            }
+            return this;
+          };
+          Hash2.prototype.digest = function() {
+            var out = new Uint8Array(this.digestLength);
+            this.finish(out);
+            return out;
+          };
+          Hash2.prototype._saveState = function(out) {
+            for (var i2 = 0; i2 < this.state.length; i2++) {
+              out[i2] = this.state[i2];
+            }
+          };
+          Hash2.prototype._restoreState = function(from, bytesHashed) {
+            for (var i2 = 0; i2 < this.state.length; i2++) {
+              this.state[i2] = from[i2];
+            }
+            this.bytesHashed = bytesHashed;
+            this.finished = false;
+            this.bufferLength = 0;
+          };
+          return Hash2;
+        })()
+      );
+      exports3.Hash = Hash;
+      var HMAC = (
+        /** @class */
+        (function() {
+          function HMAC2(key) {
+            this.inner = new Hash();
+            this.outer = new Hash();
+            this.blockSize = this.inner.blockSize;
+            this.digestLength = this.inner.digestLength;
+            var pad = new Uint8Array(this.blockSize);
+            if (key.length > this.blockSize) {
+              new Hash().update(key).finish(pad).clean();
+            } else {
+              for (var i2 = 0; i2 < key.length; i2++) {
+                pad[i2] = key[i2];
+              }
+            }
+            for (var i2 = 0; i2 < pad.length; i2++) {
+              pad[i2] ^= 54;
+            }
+            this.inner.update(pad);
+            for (var i2 = 0; i2 < pad.length; i2++) {
+              pad[i2] ^= 54 ^ 92;
+            }
+            this.outer.update(pad);
+            this.istate = new Uint32Array(8);
+            this.ostate = new Uint32Array(8);
+            this.inner._saveState(this.istate);
+            this.outer._saveState(this.ostate);
+            for (var i2 = 0; i2 < pad.length; i2++) {
+              pad[i2] = 0;
+            }
+          }
+          HMAC2.prototype.reset = function() {
+            this.inner._restoreState(this.istate, this.inner.blockSize);
+            this.outer._restoreState(this.ostate, this.outer.blockSize);
+            return this;
+          };
+          HMAC2.prototype.clean = function() {
+            for (var i2 = 0; i2 < this.istate.length; i2++) {
+              this.ostate[i2] = this.istate[i2] = 0;
+            }
+            this.inner.clean();
+            this.outer.clean();
+          };
+          HMAC2.prototype.update = function(data) {
+            this.inner.update(data);
+            return this;
+          };
+          HMAC2.prototype.finish = function(out) {
+            if (this.outer.finished) {
+              this.outer.finish(out);
+            } else {
+              this.inner.finish(out);
+              this.outer.update(out, this.digestLength).finish(out);
+            }
+            return this;
+          };
+          HMAC2.prototype.digest = function() {
+            var out = new Uint8Array(this.digestLength);
+            this.finish(out);
+            return out;
+          };
+          return HMAC2;
+        })()
+      );
+      exports3.HMAC = HMAC;
+      function hash2(data) {
+        var h2 = new Hash().update(data);
+        var digest2 = h2.digest();
+        h2.clean();
+        return digest2;
+      }
+      exports3.hash = hash2;
+      exports3["default"] = hash2;
+      function hmac2(key, data) {
+        var h2 = new HMAC(key).update(data);
+        var digest2 = h2.digest();
+        h2.clean();
+        return digest2;
+      }
+      exports3.hmac = hmac2;
+      function fillBuffer(buffer, hmac3, info, counter) {
+        var num = counter[0];
+        if (num === 0) {
+          throw new Error("hkdf: cannot expand more");
+        }
+        hmac3.reset();
+        if (num > 1) {
+          hmac3.update(buffer);
+        }
+        if (info) {
+          hmac3.update(info);
+        }
+        hmac3.update(counter);
+        hmac3.finish(buffer);
+        counter[0]++;
+      }
+      var hkdfSalt = new Uint8Array(exports3.digestLength);
+      function hkdf(key, salt, info, length) {
+        if (salt === void 0) {
+          salt = hkdfSalt;
+        }
+        if (length === void 0) {
+          length = 32;
+        }
+        var counter = new Uint8Array([1]);
+        var okm = hmac2(salt, key);
+        var hmac_ = new HMAC(okm);
+        var buffer = new Uint8Array(hmac_.digestLength);
+        var bufpos = buffer.length;
+        var out = new Uint8Array(length);
+        for (var i2 = 0; i2 < length; i2++) {
+          if (bufpos === buffer.length) {
+            fillBuffer(buffer, hmac_, info, counter);
+            bufpos = 0;
+          }
+          out[i2] = buffer[bufpos++];
+        }
+        hmac_.clean();
+        buffer.fill(0);
+        counter.fill(0);
+        return out;
+      }
+      exports3.hkdf = hkdf;
+      function pbkdf2(password, salt, iterations, dkLen) {
+        var prf = new HMAC(password);
+        var len = prf.digestLength;
+        var ctr = new Uint8Array(4);
+        var t2 = new Uint8Array(len);
+        var u = new Uint8Array(len);
+        var dk = new Uint8Array(dkLen);
+        for (var i2 = 0; i2 * len < dkLen; i2++) {
+          var c = i2 + 1;
+          ctr[0] = c >>> 24 & 255;
+          ctr[1] = c >>> 16 & 255;
+          ctr[2] = c >>> 8 & 255;
+          ctr[3] = c >>> 0 & 255;
+          prf.reset();
+          prf.update(salt);
+          prf.update(ctr);
+          prf.finish(u);
+          for (var j = 0; j < len; j++) {
+            t2[j] = u[j];
+          }
+          for (var j = 2; j <= iterations; j++) {
+            prf.reset();
+            prf.update(u).finish(u);
+            for (var k = 0; k < len; k++) {
+              t2[k] ^= u[k];
+            }
+          }
+          for (var j = 0; j < len && i2 * len + j < dkLen; j++) {
+            dk[i2 * len + j] = t2[j];
+          }
+        }
+        for (var i2 = 0; i2 < len; i2++) {
+          t2[i2] = u[i2] = 0;
+        }
+        for (var i2 = 0; i2 < 4; i2++) {
+          ctr[i2] = 0;
+        }
+        prf.clean();
+        return dk;
+      }
+      exports3.pbkdf2 = pbkdf2;
+    });
+  }
+});
+
+// node_modules/standardwebhooks/dist/timing_safe_equal.js
+var require_timing_safe_equal = __commonJS({
+  "node_modules/standardwebhooks/dist/timing_safe_equal.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.timingSafeEqual = timingSafeEqual2;
+    function assert(expr, msg = "") {
+      if (!expr) {
+        throw new Error(msg);
+      }
+    }
+    function timingSafeEqual2(a, b) {
+      if (a.byteLength !== b.byteLength) {
+        return false;
+      }
+      if (!(a instanceof DataView)) {
+        a = new DataView(ArrayBuffer.isView(a) ? a.buffer : a);
+      }
+      if (!(b instanceof DataView)) {
+        b = new DataView(ArrayBuffer.isView(b) ? b.buffer : b);
+      }
+      assert(a instanceof DataView);
+      assert(b instanceof DataView);
+      const length = a.byteLength;
+      let out = 0;
+      let i2 = -1;
+      while (++i2 < length) {
+        out |= a.getUint8(i2) ^ b.getUint8(i2);
+      }
+      return out === 0;
+    }
+  }
+});
+
+// node_modules/standardwebhooks/dist/index.js
+var require_dist4 = __commonJS({
+  "node_modules/standardwebhooks/dist/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.Webhook = exports2.WebhookVerificationError = void 0;
+    var base64 = require_base64();
+    var sha256 = require_sha256();
+    var timing_safe_equal_1 = require_timing_safe_equal();
+    var WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60;
+    var ExtendableError = class _ExtendableError extends Error {
+      constructor(message2) {
+        super(message2);
+        Object.setPrototypeOf(this, _ExtendableError.prototype);
+        this.name = "ExtendableError";
+        this.stack = new Error(message2).stack;
+      }
+    };
+    var WebhookVerificationError = class _WebhookVerificationError extends ExtendableError {
+      constructor(message2) {
+        super(message2);
+        Object.setPrototypeOf(this, _WebhookVerificationError.prototype);
+        this.name = "WebhookVerificationError";
+      }
+    };
+    exports2.WebhookVerificationError = WebhookVerificationError;
+    var Webhook2 = class _Webhook {
+      constructor(secret, options) {
+        if ((options === null || options === void 0 ? void 0 : options.format) === "raw") {
+          if (secret instanceof Uint8Array) {
+            this.key = secret;
+          } else {
+            this.key = Uint8Array.from(secret, (c) => c.charCodeAt(0));
+          }
+        } else {
+          if (typeof secret !== "string") {
+            throw new Error("Expected secret to be of type string");
+          }
+          if (secret.startsWith(_Webhook.prefix)) {
+            secret = secret.substring(_Webhook.prefix.length);
+          }
+          this.key = base64.decode(secret);
+        }
+        if (this.key.length === 0) {
+          throw new Error("Secret can't be empty.");
+        }
+      }
+      verify(payload, headers, options) {
+        var _a;
+        const jsonParse = (_a = options === null || options === void 0 ? void 0 : options.jsonParse) !== null && _a !== void 0 ? _a : true;
+        const normalizedHeaders = {};
+        for (const key of Object.keys(headers)) {
+          normalizedHeaders[key.toLowerCase()] = headers[key];
+        }
+        const msgId = normalizedHeaders["webhook-id"];
+        const msgSignature = normalizedHeaders["webhook-signature"];
+        const msgTimestamp = normalizedHeaders["webhook-timestamp"];
+        if (!msgSignature || !msgId || !msgTimestamp) {
+          throw new WebhookVerificationError("Missing required headers");
+        }
+        const timestamp2 = this.verifyTimestamp(msgTimestamp);
+        const computedSignature = this.sign(msgId, timestamp2, payload);
+        const expectedSignature = computedSignature.split(",")[1];
+        const passedSignatures = msgSignature.split(" ");
+        const encoder2 = new globalThis.TextEncoder();
+        for (const versionedSignature of passedSignatures) {
+          const [version4, signature] = versionedSignature.split(",");
+          if (version4 !== "v1") {
+            continue;
+          }
+          if ((0, timing_safe_equal_1.timingSafeEqual)(encoder2.encode(signature), encoder2.encode(expectedSignature))) {
+            const payloadString = payload.toString();
+            if (payloadString === "") {
+              return void 0;
+            }
+            if (jsonParse) {
+              return JSON.parse(payloadString);
+            } else {
+              return void 0;
+            }
+          }
+        }
+        throw new WebhookVerificationError("No matching signature found");
+      }
+      sign(msgId, timestamp2, payload) {
+        if (typeof payload === "string") {
+        } else if (payload.constructor.name === "Buffer") {
+          payload = payload.toString();
+        } else {
+          throw new Error("Expected payload to be of type string or Buffer.");
+        }
+        const encoder2 = new TextEncoder();
+        const timestampNumber = Math.floor(timestamp2.getTime() / 1e3);
+        const toSign = encoder2.encode(`${msgId}.${timestampNumber}.${payload}`);
+        const expectedSignature = base64.encode(sha256.hmac(this.key, toSign));
+        return `v1,${expectedSignature}`;
+      }
+      verifyTimestamp(timestampHeader) {
+        const now = Math.floor(Date.now() / 1e3);
+        const timestamp2 = parseInt(timestampHeader, 10);
+        if (Number.isNaN(timestamp2)) {
+          throw new WebhookVerificationError("Invalid Signature Headers");
+        }
+        if (now - timestamp2 > WEBHOOK_TOLERANCE_IN_SECONDS) {
+          throw new WebhookVerificationError("Message timestamp too old");
+        }
+        if (timestamp2 > now + WEBHOOK_TOLERANCE_IN_SECONDS) {
+          throw new WebhookVerificationError("Message timestamp too new");
+        }
+        return new Date(timestamp2 * 1e3);
+      }
+    };
+    exports2.Webhook = Webhook2;
+    Webhook2.prefix = "whsec_";
+  }
+});
+
 // node_modules/extend/index.js
 var require_extend = __commonJS({
   "node_modules/extend/index.js"(exports2, module2) {
@@ -34485,7 +35273,7 @@ var require_helpers = __commonJS({
 });
 
 // node_modules/agent-base/dist/index.js
-var require_dist4 = __commonJS({
+var require_dist5 = __commonJS({
   "node_modules/agent-base/dist/index.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m2, k, k2) {
@@ -34737,7 +35525,7 @@ var require_parse_proxy_response = __commonJS({
 });
 
 // node_modules/https-proxy-agent/dist/index.js
-var require_dist5 = __commonJS({
+var require_dist6 = __commonJS({
   "node_modules/https-proxy-agent/dist/index.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m2, k, k2) {
@@ -34776,7 +35564,7 @@ var require_dist5 = __commonJS({
     var tls3 = __importStar(require("tls"));
     var assert_1 = __importDefault(require("assert"));
     var debug_1 = __importDefault(require_src());
-    var agent_base_1 = require_dist4();
+    var agent_base_1 = require_dist5();
     var url_1 = require("url");
     var parse_proxy_response_1 = require_parse_proxy_response();
     var debug = (0, debug_1.default)("https-proxy-agent");
@@ -41807,7 +42595,7 @@ Content-Type: ${partContentType}\r
        * @returns A proxy agent
        */
       static async #getProxyAgent() {
-        this.#proxyAgent ||= (await Promise.resolve().then(() => __toESM(require_dist5()))).HttpsProxyAgent;
+        this.#proxyAgent ||= (await Promise.resolve().then(() => __toESM(require_dist6()))).HttpsProxyAgent;
         return this.#proxyAgent;
       }
       static async #getFetch() {
@@ -44605,22 +45393,22 @@ var require_crypto2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.NodeCrypto = void 0;
-    var crypto9 = require("crypto");
+    var crypto10 = require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto9.createHash("sha256").update(str).digest("base64");
+        return crypto10.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto9.randomBytes(count).toString("base64");
+        return crypto10.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto9.createVerify("RSA-SHA256");
+        const verifier = crypto10.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto9.createSign("RSA-SHA256");
+        const signer = crypto10.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -44638,7 +45426,7 @@ var require_crypto2 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto9.createHash("sha256").update(str).digest("hex");
+        return crypto10.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -44650,7 +45438,7 @@ var require_crypto2 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer(key);
-        return toArrayBuffer(crypto9.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto10.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports2.NodeCrypto = NodeCrypto;
@@ -45341,10 +46129,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto9 = (0, crypto_1.createCrypto)();
-        const randomString = crypto9.randomBytesBase64(96);
+        const crypto10 = (0, crypto_1.createCrypto)();
+        const randomString = crypto10.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto9.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto10.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -45785,7 +46573,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt3, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto9 = (0, crypto_1.createCrypto)();
+        const crypto10 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -45798,7 +46586,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto9.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto10.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -45809,7 +46597,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto9.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto10.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -45826,7 +46614,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto9.verify(cert2, signed, signature);
+        const verified = await crypto10.verify(cert2, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt3);
         }
@@ -46410,9 +47198,9 @@ var require_revokeToken = __commonJS({
     exports2.revokeToken = revokeToken;
     var GOOGLE_REVOKE_TOKEN_URL = "https://oauth2.googleapis.com/revoke?token=";
     var DEFAULT_RETRY_VALUE = true;
-    async function revokeToken(accessToken, transporter2) {
+    async function revokeToken(accessToken, transporter) {
       const url = GOOGLE_REVOKE_TOKEN_URL + accessToken;
-      return await transporter2.request({
+      return await transporter.request({
         url,
         retry: DEFAULT_RETRY_VALUE
       });
@@ -48396,14 +49184,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports2.AwsRequestSigner = AwsRequestSigner;
-    async function sign2(crypto9, key, msg) {
-      return await crypto9.signWithHmacSha256(key, msg);
+    async function sign2(crypto10, key, msg) {
+      return await crypto10.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto9, key, dateStamp, region, serviceName) {
-      const kDate = await sign2(crypto9, `AWS4${key}`, dateStamp);
-      const kRegion = await sign2(crypto9, kDate, region);
-      const kService = await sign2(crypto9, kRegion, serviceName);
-      const kSigning = await sign2(crypto9, kService, "aws4_request");
+    async function getSigningKey(crypto10, key, dateStamp, region, serviceName) {
+      const kDate = await sign2(crypto10, `AWS4${key}`, dateStamp);
+      const kRegion = await sign2(crypto10, kDate, region);
+      const kService = await sign2(crypto10, kRegion, serviceName);
+      const kSigning = await sign2(crypto10, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -48543,7 +49331,7 @@ var require_defaultawssecuritycredentialssupplier = __commonJS({
        * @param transporter The transporter to use for requests.
        * @return A promise that resolves with the IMDSv2 Session Token.
        */
-      async #getImdsV2SessionToken(transporter2) {
+      async #getImdsV2SessionToken(transporter) {
         const opts = {
           ...this.additionalGaxiosOptions,
           url: this.imdsV2SessionTokenUrl,
@@ -48552,7 +49340,7 @@ var require_defaultawssecuritycredentialssupplier = __commonJS({
           headers: { "x-aws-ec2-metadata-token-ttl-seconds": "300" }
         };
         authclient_1.AuthClient.setMethodName(opts, "#getImdsV2SessionToken");
-        const response = await transporter2.request(opts);
+        const response = await transporter.request(opts);
         return response.data;
       }
       /**
@@ -48561,7 +49349,7 @@ var require_defaultawssecuritycredentialssupplier = __commonJS({
        * @return A promise that resolves with the assigned role to the current
        *   AWS VM. This is needed for calling the security-credentials endpoint.
        */
-      async #getAwsRoleName(headers, transporter2) {
+      async #getAwsRoleName(headers, transporter) {
         if (!this.securityCredentialsUrl) {
           throw new Error('Unable to determine AWS role name due to missing "options.credential_source.url"');
         }
@@ -48573,7 +49361,7 @@ var require_defaultawssecuritycredentialssupplier = __commonJS({
           headers
         };
         authclient_1.AuthClient.setMethodName(opts, "#getAwsRoleName");
-        const response = await transporter2.request(opts);
+        const response = await transporter.request(opts);
         return response.data;
       }
       /**
@@ -48585,7 +49373,7 @@ var require_defaultawssecuritycredentialssupplier = __commonJS({
        * @return A promise that resolves with the temporary AWS credentials
        *   needed for creating the GetCallerIdentity signed request.
        */
-      async #retrieveAwsSecurityCredentials(roleName, headers, transporter2) {
+      async #retrieveAwsSecurityCredentials(roleName, headers, transporter) {
         const opts = {
           ...this.additionalGaxiosOptions,
           url: `${this.securityCredentialsUrl}/${roleName}`,
@@ -48593,7 +49381,7 @@ var require_defaultawssecuritycredentialssupplier = __commonJS({
           responseType: "json"
         };
         authclient_1.AuthClient.setMethodName(opts, "#retrieveAwsSecurityCredentials");
-        const response = await transporter2.request(opts);
+        const response = await transporter.request(opts);
         return response.data;
       }
       get #regionFromEnv() {
@@ -49369,7 +50157,7 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GdchClient = exports2.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto9 = require("crypto");
+    var crypto10 = require("crypto");
     var fs6 = require("fs");
     var https3 = require("https");
     var oauth2client_1 = require_oauth2client();
@@ -49560,7 +50348,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto9.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto10.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -50423,24 +51211,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto9 = (0, crypto_1.createCrypto)();
+        const crypto10 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign2 = await crypto9.sign(client.key, data);
+          const sign2 = await crypto10.sign(client.key, data);
           return sign2;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto9, creds.client_email, data, endpoint);
+        return this.signBlob(crypto10, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto9, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto10, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto9.encodeBase64StringUtf8(data)
+            payload: crypto10.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -51779,8 +52567,8 @@ var require_utils6 = __commonJS({
     var sdkVersion;
     function getSdkVersion() {
       if (!sdkVersion) {
-        const { version: version3 } = require_package3();
-        sdkVersion = version3;
+        const { version: version4 } = require_package3();
+        sdkVersion = version4;
       }
       return sdkVersion;
     }
@@ -53653,7 +54441,7 @@ var require_decodeText = __commonJS({
       ["utf-8", utf8Decoder],
       ["utf8", utf8Decoder]
     ]);
-    function getDecoder(charset) {
+    function getDecoder2(charset) {
       let lc;
       while (true) {
         switch (charset) {
@@ -53756,7 +54544,7 @@ var require_decodeText = __commonJS({
     };
     function decodeText(text2, sourceEncoding, destEncoding) {
       if (text2) {
-        return getDecoder(destEncoding)(text2, sourceEncoding);
+        return getDecoder2(destEncoding)(text2, sourceEncoding);
       }
       return text2;
     }
@@ -58083,9 +58871,9 @@ var require_auth_api_request = __commonJS({
        * @param emulatorHost - Optional emulator host captured at init time.
        * @constructor
        */
-      constructor(app2, version3 = "v1", emHost) {
+      constructor(app2, version4 = "v1", emHost) {
         this.app = app2;
-        this.version = version3;
+        this.version = version4;
         if (emHost) {
           this.urlFormat = utils.formatString(FIREBASE_AUTH_EMULATOR_BASE_URL_FORMAT, {
             host: emHost
@@ -58136,10 +58924,10 @@ var require_auth_api_request = __commonJS({
        * @param emHost - Optional emulator host captured at init time.
        * @constructor
        */
-      constructor(app2, version3, tenantId, emHost) {
-        super(app2, version3, emHost);
+      constructor(app2, version4, tenantId, emHost) {
+        super(app2, version4, emHost);
         this.app = app2;
-        this.version = version3;
+        this.version = version4;
         this.tenantId = tenantId;
         if (emHost) {
           this.urlFormat = utils.formatString(FIREBASE_AUTH_EMULATOR_TENANT_URL_FORMAT, {
@@ -59626,8 +60414,8 @@ var require_crypto_signer = __commonJS({
        * @inheritDoc
        */
       sign(buffer) {
-        const crypto9 = require("node:crypto");
-        const sign2 = crypto9.createSign("RSA-SHA256");
+        const crypto10 = require("node:crypto");
+        const sign2 = crypto10.createSign("RSA-SHA256");
         sign2.update(buffer);
         return Promise.resolve(sign2.sign(this.credential.privateKey));
       }
@@ -59977,7 +60765,7 @@ function encodeBase642(input, url = false) {
   const encoded = btoa(arr.join(""));
   return url ? encoded.replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_") : encoded;
 }
-function decodeBase642(encoded, url = false) {
+function decodeBase643(encoded, url = false) {
   if (Uint8Array.fromBase64)
     return Uint8Array.fromBase64(encoded, { alphabet: url ? "base64url" : "base64" });
   if (url) {
@@ -60130,7 +60918,7 @@ __export(base64url_exports, {
 });
 function decode2(input) {
   try {
-    return decodeBase642(typeof input == "string" ? input : decoder.decode(input), true);
+    return decodeBase643(typeof input == "string" ? input : decoder.decode(input), true);
   } catch (cause) {
     throw new TypeError(invalid, { cause });
   }
@@ -62173,7 +62961,7 @@ ${newlined}
         algorithm = entry.subtle;
       return crypto.subtle.importKey(keyFormat, keyData, algorithm, extractable ?? isPublic, entry.usages[isPublic ? 0 : 1]);
     };
-    processPEMData = (pem, pattern) => decodeBase642(pem.replace(pattern, ""));
+    processPEMData = (pem, pattern) => decodeBase643(pem.replace(pattern, ""));
     fromPKCS8 = (pem, alg, options) => {
       const keyData = processPEMData(pem, /(?:-----(?:BEGIN|END) PRIVATE KEY-----|\s)/g);
       return genericImport("pkcs8", keyData, alg, options);
@@ -67804,6 +68592,7 @@ var import_path4 = __toESM(require("path"));
 
 // server/src/routes/auth.ts
 var import_express = __toESM(require_express2());
+var import_crypto2 = __toESM(require("crypto"));
 
 // node_modules/pg/esm/index.mjs
 var import_lib = __toESM(require_lib5(), 1);
@@ -74898,6 +75687,7 @@ var scanAuditLogs = pgTable("scan_audit_logs", {
   scanType: varchar("scan_type", { length: 50 }).default("CAMERA_QR").notNull(),
   padlockVerified: boolean("padlock_verified").default(true).notNull(),
   auditNotes: text("audit_notes"),
+  evidencePhoto: text("evidence_photo"),
   boxStatusAtScan: varchar("box_status_at_scan", { length: 50 }).notNull(),
   scanLatitude: numeric("scan_latitude"),
   scanLongitude: numeric("scan_longitude"),
@@ -74953,6 +75743,277 @@ pool.on("error", (err) => {
   console.warn("[DB Pool] Idle client connection error (recycled):", err.message);
 });
 var db = drizzle(pool, { schema: schema_exports });
+var localConnectionString = !process.env.VERCEL ? process.env.LOCAL_DATABASE_URL : void 0;
+var localPool = localConnectionString ? new Pool({
+  connectionString: localConnectionString,
+  max: 5,
+  idleTimeoutMillis: 1e4,
+  connectionTimeoutMillis: 5e3,
+  ssl: false
+}) : null;
+if (localPool) {
+  localPool.on("error", (err) => {
+    console.warn("[Local DB Pool] Connection warning:", err.message);
+  });
+}
+var localDb = localPool ? drizzle(localPool, { schema: schema_exports }) : null;
+async function withDbRetry(fn, retries = 2) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((r2) => setTimeout(r2, 150 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError;
+}
+var isSyncingLocal = false;
+async function syncNeonToLocal(verbose = false) {
+  if (!localDb || isSyncingLocal) return false;
+  isSyncingLocal = true;
+  try {
+    await localDb.execute(sql`
+      DO $$ BEGIN
+        CREATE TYPE user_role AS ENUM ('user', 'admin');
+      EXCEPTION
+        WHEN duplicate_object THEN null;
+      END $$;
+
+      CREATE TABLE IF NOT EXISTS users (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        first_name VARCHAR(100) NOT NULL,
+        last_name VARCHAR(100) NOT NULL,
+        email VARCHAR(255) NOT NULL UNIQUE,
+        phone_number VARCHAR(20),
+        password_hash TEXT NOT NULL,
+        role user_role NOT NULL DEFAULT 'user',
+        is_active BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS otps (
+        id SERIAL PRIMARY KEY,
+        email VARCHAR(255) NOT NULL,
+        otp_code VARCHAR(6) NOT NULL,
+        mode VARCHAR(50) NOT NULL DEFAULT 'verification',
+        is_used BOOLEAN NOT NULL DEFAULT false,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        expires_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS zones (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name VARCHAR(100) NOT NULL,
+        city VARCHAR(100),
+        description TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS distribution_boxes (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        code VARCHAR(30) NOT NULL UNIQUE,
+        category VARCHAR(20) NOT NULL DEFAULT 'SUB_BOX',
+        parent_box_id UUID,
+        site_name VARCHAR(150) NOT NULL,
+        address TEXT NOT NULL,
+        mounting_type VARCHAR(40) NOT NULL DEFAULT 'Utility Pole',
+        latitude NUMERIC NOT NULL,
+        longitude NUMERIC NOT NULL,
+        total_ports INTEGER NOT NULL DEFAULT 24,
+        status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+        qr_token VARCHAR(120) NOT NULL,
+        notes TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS client_connections (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        box_id UUID NOT NULL,
+        port_number INTEGER NOT NULL,
+        account_number VARCHAR(100) NOT NULL,
+        customer_name VARCHAR(150) NOT NULL,
+        client_type VARCHAR(50) DEFAULT 'RESIDENTIAL',
+        service_plan VARCHAR(100),
+        signal_dbm VARCHAR(50),
+        status VARCHAR(50) NOT NULL DEFAULT 'CONNECTED',
+        connected_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS equipment_catalog (
+        id VARCHAR(50) PRIMARY KEY,
+        name VARCHAR(150) NOT NULL,
+        category VARCHAR(50),
+        equipment_type VARCHAR(50),
+        specifications TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS box_equipment (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        box_id UUID NOT NULL,
+        catalog_id VARCHAR(100),
+        status VARCHAR(50) DEFAULT 'OPERATIONAL',
+        installed_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS qr_dispatches (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        box_id UUID NOT NULL,
+        dispatched_by UUID NOT NULL,
+        batch_number VARCHAR(60),
+        sticker_size VARCHAR(30) DEFAULT '50x50mm Door Placard',
+        tag_status VARCHAR(20) NOT NULL DEFAULT 'PENDING_AFFIX',
+        printed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        affixed_at TIMESTAMPTZ
+      );
+
+      CREATE TABLE IF NOT EXISTS scan_audit_logs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        box_id UUID NOT NULL,
+        technician_id UUID NOT NULL,
+        scan_type VARCHAR(50) NOT NULL DEFAULT 'CAMERA_QR',
+        padlock_verified BOOLEAN NOT NULL DEFAULT true,
+        audit_notes TEXT,
+        evidence_photo TEXT,
+        box_status_at_scan VARCHAR(50) NOT NULL,
+        scan_latitude NUMERIC,
+        scan_longitude NUMERIC,
+        distance_meters INTEGER,
+        location_verified BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS system_settings (
+        id VARCHAR(50) PRIMARY KEY DEFAULT 'default',
+        company_name VARCHAR(150) NOT NULL DEFAULT 'MultiFactors Network Infrastructure',
+        branch_name VARCHAR(150) NOT NULL DEFAULT 'Iligan City Operations',
+        office_address TEXT NOT NULL DEFAULT 'Aguinaldo St, Poblacion, Iligan City, 9200',
+        hotline VARCHAR(50) NOT NULL DEFAULT '(063) 221-4400',
+        mobile_dispatch VARCHAR(50) NOT NULL DEFAULT '+63 917 800 9000',
+        placard_header VARCHAR(150) NOT NULL DEFAULT 'MULTIFACTORS · ILIGAN',
+        paper_format VARCHAR(100) NOT NULL DEFAULT 'A4 Bondpaper (2 Placards / Sheet)',
+        auto_fill_duplicate BOOLEAN NOT NULL DEFAULT true,
+        token_prefix VARCHAR(50) NOT NULL DEFAULT 'ScanOps-Box-',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS subscribers (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        account_number VARCHAR(10) NOT NULL UNIQUE,
+        customer_name VARCHAR(150) NOT NULL,
+        subscriber_type VARCHAR(50) NOT NULL DEFAULT 'Residential',
+        service_plan VARCHAR(100) NOT NULL,
+        contact_number VARCHAR(30),
+        email VARCHAR(255),
+        address TEXT,
+        status VARCHAR(50) NOT NULL DEFAULT 'PENDING_PROVISIONING',
+        assigned_box_id UUID,
+        assigned_port VARCHAR(20),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS evidence_photo TEXT;
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS scan_latitude NUMERIC;
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS scan_longitude NUMERIC;
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS distance_meters INTEGER;
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS location_verified BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE client_connections ADD COLUMN IF NOT EXISTS client_type VARCHAR(50) DEFAULT 'RESIDENTIAL';
+      ALTER TABLE client_connections ADD COLUMN IF NOT EXISTS signal_dbm VARCHAR(50);
+    `);
+    const [
+      neonUsers,
+      neonZones,
+      neonCatalog,
+      neonBoxes,
+      neonClients,
+      neonBoxEquip,
+      neonDispatches,
+      neonScanLogs,
+      neonSettings,
+      neonSubscribers
+    ] = await withDbRetry(
+      () => Promise.all([
+        db.select().from(users),
+        db.select().from(zones),
+        db.select().from(equipmentCatalog),
+        db.select().from(distributionBoxes),
+        db.select().from(clientConnections),
+        db.select().from(boxEquipment),
+        db.select().from(qrDispatches),
+        db.select().from(scanAuditLogs),
+        db.select().from(systemSettings),
+        db.select().from(subscribers)
+      ])
+    );
+    const validUserIds = new Set(neonUsers.map((u) => u.id));
+    const validCatalogIds = new Set(neonCatalog.map((c) => c.id));
+    const validBoxIds = new Set(neonBoxes.map((b) => b.id));
+    const sanitizedBoxes = neonBoxes.map((b) => ({
+      ...b,
+      parentBoxId: b.parentBoxId && validBoxIds.has(b.parentBoxId) ? b.parentBoxId : null
+    })).sort((a, b) => (a.parentBoxId ? 1 : 0) - (b.parentBoxId ? 1 : 0));
+    const validClients = neonClients.filter((c) => validBoxIds.has(c.boxId));
+    const validBoxEquip = neonBoxEquip.filter(
+      (e2) => validBoxIds.has(e2.boxId) && (!e2.catalogId || validCatalogIds.has(e2.catalogId))
+    );
+    const validDispatches = neonDispatches.filter(
+      (d) => validBoxIds.has(d.boxId) && validUserIds.has(d.dispatchedBy)
+    );
+    const validScanLogs = neonScanLogs.filter(
+      (l) => validBoxIds.has(l.boxId) && validUserIds.has(l.technicianId)
+    );
+    const sanitizedSubscribers = neonSubscribers.map((s2) => ({
+      ...s2,
+      assignedBoxId: s2.assignedBoxId && validBoxIds.has(s2.assignedBoxId) ? s2.assignedBoxId : null
+    }));
+    await localDb.transaction(async (tx) => {
+      await tx.execute(sql`
+        TRUNCATE TABLE
+          scan_audit_logs,
+          qr_dispatches,
+          client_connections,
+          box_equipment,
+          equipment_catalog,
+          distribution_boxes,
+          subscribers,
+          zones,
+          system_settings,
+          users
+        RESTART IDENTITY CASCADE;
+      `);
+      if (neonUsers.length > 0) await tx.insert(users).values(neonUsers);
+      if (neonZones.length > 0) await tx.insert(zones).values(neonZones);
+      if (neonCatalog.length > 0) await tx.insert(equipmentCatalog).values(neonCatalog);
+      if (sanitizedBoxes.length > 0) await tx.insert(distributionBoxes).values(sanitizedBoxes);
+      if (validClients.length > 0) await tx.insert(clientConnections).values(validClients);
+      if (validBoxEquip.length > 0) await tx.insert(boxEquipment).values(validBoxEquip);
+      if (validDispatches.length > 0) await tx.insert(qrDispatches).values(validDispatches);
+      if (validScanLogs.length > 0) await tx.insert(scanAuditLogs).values(validScanLogs);
+      if (neonSettings.length > 0) await tx.insert(systemSettings).values(neonSettings);
+      if (sanitizedSubscribers.length > 0) await tx.insert(subscribers).values(sanitizedSubscribers);
+    });
+    if (verbose) {
+      console.log(
+        `\u{1F504} [DB Mirror] Synced Neon -> Local (qr_scan_tech): ${sanitizedBoxes.length} boxes, ${validClients.length} clients, ${sanitizedSubscribers.length} subscribers, ${neonUsers.length} users.`
+      );
+    }
+    return true;
+  } catch (err) {
+    if (verbose) {
+      console.warn("\u26A0\uFE0F [DB Mirror] Could not sync to local PostgreSQL:", err.message);
+    }
+    return false;
+  } finally {
+    isSyncingLocal = false;
+  }
+}
 
 // node_modules/bcryptjs/index.js
 var import_crypto = __toESM(require("crypto"), 1);
@@ -83999,7 +85060,7 @@ var import_node_dns2 = __toESM(require("node:dns"), 1);
 var import_node_crypto5 = __toESM(require("node:crypto"), 1);
 var DEFAULT_MAX_RECIPIENTS = 1e5;
 var Mail = class extends import_node_events.EventEmitter {
-  constructor(transporter2, options, defaults2) {
+  constructor(transporter, options, defaults2) {
     super();
     this.options = options || {};
     this._defaults = defaults2 || {};
@@ -84013,7 +85074,7 @@ var Mail = class extends import_node_events.EventEmitter {
     };
     this.meta = /* @__PURE__ */ new Map();
     this.dkim = this.options.dkim ? new dkim_default(this.options.dkim) : false;
-    this.transporter = transporter2;
+    this.transporter = transporter;
     this.transporter.mailer = this;
     this.logger = getLogger(this.options, {
       component: this.options.component || "mail"
@@ -88453,28 +89514,28 @@ var ETHEREAL_WEB = (process.env.ETHEREAL_WEB || "https://ethereal.email").replac
 var ETHEREAL_API_KEY = (process.env.ETHEREAL_API_KEY || "").replace(/\s*/g, "") || null;
 var ETHEREAL_CACHE = ["true", "yes", "y", "1"].includes((process.env.ETHEREAL_CACHE || "yes").toString().trim().toLowerCase());
 var testAccount = false;
-function createTransport(transporter2, defaults2) {
+function createTransport(transporter, defaults2) {
   let options;
   if (
     // provided transporter is a configuration object, not transporter plugin
-    typeof transporter2 === "object" && typeof transporter2.send !== "function" || // provided transporter looks like a connection url
-    typeof transporter2 === "string" && /^(smtps?|direct):/i.test(transporter2)
+    typeof transporter === "object" && typeof transporter.send !== "function" || // provided transporter looks like a connection url
+    typeof transporter === "string" && /^(smtps?|direct):/i.test(transporter)
   ) {
-    const urlConfig = typeof transporter2 === "string" ? transporter2 : transporter2.url;
+    const urlConfig = typeof transporter === "string" ? transporter : transporter.url;
     if (urlConfig) {
       const parsed = parseConnectionUrl(urlConfig);
-      options = typeof transporter2 === "object" ? assign(false, copyOwnKeys({}, transporter2, (key) => key === "url"), parsed) : parsed;
+      options = typeof transporter === "object" ? assign(false, copyOwnKeys({}, transporter, (key) => key === "url"), parsed) : parsed;
     } else {
-      options = transporter2;
+      options = transporter;
     }
     if (options.pool) {
-      transporter2 = new smtp_pool_default(options);
+      transporter = new smtp_pool_default(options);
     } else if (options.sendmail) {
-      transporter2 = new sendmail_transport_default(options);
+      transporter = new sendmail_transport_default(options);
     } else if (options.streamTransport) {
-      transporter2 = new stream_transport_default(options);
+      transporter = new stream_transport_default(options);
     } else if (options.jsonTransport) {
-      transporter2 = new json_transport_default(options);
+      transporter = new json_transport_default(options);
     } else if (options.SES) {
       const ses = options.SES;
       if (ses.ses && ses.aws) {
@@ -88482,12 +89543,12 @@ function createTransport(transporter2, defaults2) {
         error2.code = ECONFIG;
         throw error2;
       }
-      transporter2 = new ses_transport_default(options);
+      transporter = new ses_transport_default(options);
     } else {
-      transporter2 = new smtp_transport_default(options);
+      transporter = new smtp_transport_default(options);
     }
   }
-  return new mailer_default(transporter2, options, defaults2);
+  return new mailer_default(transporter, options, defaults2);
 }
 function createTestAccount(apiUrl, callback) {
   let promise;
@@ -88579,21 +89640,5590 @@ var nodemailer = {
 };
 var nodemailer_default = nodemailer;
 
+// node_modules/postal-mime/src/decode-strings.js
+var textEncoder = new TextEncoder();
+var base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+var base64Lookup = new Uint8Array(256);
+for (let i2 = 0; i2 < base64Chars.length; i2++) {
+  base64Lookup[base64Chars.charCodeAt(i2)] = i2;
+}
+function decodeBase642(base64) {
+  let bufferLength = Math.ceil(base64.length / 4) * 3;
+  const len = base64.length;
+  let p = 0;
+  if (base64.length % 4 === 3) {
+    bufferLength--;
+  } else if (base64.length % 4 === 2) {
+    bufferLength -= 2;
+  } else if (base64[base64.length - 1] === "=") {
+    bufferLength--;
+    if (base64[base64.length - 2] === "=") {
+      bufferLength--;
+    }
+  }
+  const arrayBuffer = new ArrayBuffer(bufferLength);
+  const bytes = new Uint8Array(arrayBuffer);
+  for (let i2 = 0; i2 < len; i2 += 4) {
+    let encoded1 = base64Lookup[base64.charCodeAt(i2)];
+    let encoded2 = base64Lookup[base64.charCodeAt(i2 + 1)];
+    let encoded3 = base64Lookup[base64.charCodeAt(i2 + 2)];
+    let encoded4 = base64Lookup[base64.charCodeAt(i2 + 3)];
+    bytes[p++] = encoded1 << 2 | encoded2 >> 4;
+    bytes[p++] = (encoded2 & 15) << 4 | encoded3 >> 2;
+    bytes[p++] = (encoded3 & 3) << 6 | encoded4 & 63;
+  }
+  return arrayBuffer;
+}
+var charsetAliases = /* @__PURE__ */ new Map([
+  ["iso-8859-8-i", "iso-8859-8"],
+  ["iso-8859-8-e", "iso-8859-8"]
+]);
+function getDecoder(charset) {
+  charset = (charset || "utf8").trim().toLowerCase();
+  charset = charsetAliases.get(charset) || charset;
+  let decoder2;
+  try {
+    decoder2 = new TextDecoder(charset);
+  } catch (err) {
+    decoder2 = new TextDecoder("windows-1252");
+  }
+  return decoder2;
+}
+async function blobToArrayBuffer(blob) {
+  if ("arrayBuffer" in blob) {
+    return await blob.arrayBuffer();
+  }
+  const fr = new FileReader();
+  return new Promise((resolve3, reject) => {
+    fr.onload = function(e2) {
+      resolve3(e2.target.result);
+    };
+    fr.onerror = function(e2) {
+      reject(fr.error);
+    };
+    fr.readAsArrayBuffer(blob);
+  });
+}
+function getHex(c) {
+  if (c >= 48 && c <= 57 || c >= 97 && c <= 102 || c >= 65 && c <= 70) {
+    return String.fromCharCode(c);
+  }
+  return false;
+}
+function decodeWord(charset, encoding, str) {
+  let splitPos = charset.indexOf("*");
+  if (splitPos >= 0) {
+    charset = charset.substr(0, splitPos);
+  }
+  encoding = encoding.toUpperCase();
+  let byteStr;
+  if (encoding === "Q") {
+    str = str.replace(/=\s+([0-9a-fA-F])/g, "=$1").replace(/[_\s]/g, " ");
+    let buf = textEncoder.encode(str);
+    let encodedBytes = [];
+    for (let i2 = 0, len = buf.length; i2 < len; i2++) {
+      let c = buf[i2];
+      if (i2 <= len - 2 && c === 61) {
+        let c1 = getHex(buf[i2 + 1]);
+        let c2 = getHex(buf[i2 + 2]);
+        if (c1 && c2) {
+          let c3 = parseInt(c1 + c2, 16);
+          encodedBytes.push(c3);
+          i2 += 2;
+          continue;
+        }
+      }
+      encodedBytes.push(c);
+    }
+    byteStr = new ArrayBuffer(encodedBytes.length);
+    let dataView = new DataView(byteStr);
+    for (let i2 = 0, len = encodedBytes.length; i2 < len; i2++) {
+      dataView.setUint8(i2, encodedBytes[i2]);
+    }
+  } else if (encoding === "B") {
+    byteStr = decodeBase642(str.replace(/[^a-zA-Z0-9\+\/=]+/g, ""));
+  } else {
+    byteStr = textEncoder.encode(str);
+  }
+  return getDecoder(charset).decode(byteStr);
+}
+function decodeWords(str) {
+  let joinString = true;
+  let done = false;
+  while (!done) {
+    let result = (str || "").toString().replace(
+      /(=\?([^?]+)\?[Bb]\?([^?]*)\?=)\s*(?==\?([^?]+)\?[Bb]\?[^?]*\?=)/g,
+      (match, left, chLeft, encodedLeftStr, chRight) => {
+        if (!joinString) {
+          return match;
+        }
+        if (chLeft === chRight && encodedLeftStr.length % 4 === 0 && !/=$/.test(encodedLeftStr)) {
+          return left + "__\0JOIN\0__";
+        }
+        return match;
+      }
+    ).replace(
+      /(=\?([^?]+)\?[Qq]\?[^?]*\?=)\s*(?==\?([^?]+)\?[Qq]\?[^?]*\?=)/g,
+      (match, left, chLeft, chRight) => {
+        if (!joinString) {
+          return match;
+        }
+        if (chLeft === chRight) {
+          return left + "__\0JOIN\0__";
+        }
+        return match;
+      }
+    ).replace(/(\?=)?__\x00JOIN\x00__(=\?([^?]+)\?[QqBb]\?)?/g, "").replace(/(=\?[^?]+\?[QqBb]\?[^?]*\?=)\s+(?==\?[^?]+\?[QqBb]\?[^?]*\?=)/g, "$1").replace(
+      /=\?([\w_\-*]+)\?([QqBb])\?([^?]*)\?=/g,
+      (m2, charset, encoding, text2) => decodeWord(charset, encoding, text2)
+    );
+    if (joinString && result.indexOf("\uFFFD") >= 0) {
+      joinString = false;
+    } else {
+      return result;
+    }
+  }
+}
+function decodeURIComponentWithCharset(encodedStr, charset) {
+  charset = charset || "utf-8";
+  let encodedBytes = [];
+  for (let i2 = 0; i2 < encodedStr.length; i2++) {
+    let c = encodedStr.charAt(i2);
+    if (c === "%" && /^[a-f0-9]{2}/i.test(encodedStr.substr(i2 + 1, 2))) {
+      let byte = encodedStr.substr(i2 + 1, 2);
+      i2 += 2;
+      encodedBytes.push(parseInt(byte, 16));
+    } else if (c.charCodeAt(0) > 126) {
+      c = textEncoder.encode(c);
+      for (let j = 0; j < c.length; j++) {
+        encodedBytes.push(c[j]);
+      }
+    } else {
+      encodedBytes.push(c.charCodeAt(0));
+    }
+  }
+  const byteStr = new ArrayBuffer(encodedBytes.length);
+  const dataView = new DataView(byteStr);
+  for (let i2 = 0, len = encodedBytes.length; i2 < len; i2++) {
+    dataView.setUint8(i2, encodedBytes[i2]);
+  }
+  return getDecoder(charset).decode(byteStr);
+}
+function decodeParameterValueContinuations(header) {
+  let paramKeys = /* @__PURE__ */ new Map();
+  Object.keys(header.params).forEach((key) => {
+    let match = key.match(/\*((\d+)\*?)?$/);
+    if (!match) {
+      return;
+    }
+    let actualKey = key.substr(0, match.index).toLowerCase();
+    let nr = Number(match[2]) || 0;
+    let paramVal;
+    if (!paramKeys.has(actualKey)) {
+      paramVal = {
+        charset: false,
+        values: []
+      };
+      paramKeys.set(actualKey, paramVal);
+    } else {
+      paramVal = paramKeys.get(actualKey);
+    }
+    let value = header.params[key];
+    if (nr === 0 && match[0].charAt(match[0].length - 1) === "*" && (match = value.match(/^([^']*)'[^']*'(.*)$/))) {
+      paramVal.charset = match[1] || "utf-8";
+      value = match[2];
+    }
+    paramVal.values.push({ nr, value });
+    delete header.params[key];
+  });
+  paramKeys.forEach((paramVal, key) => {
+    header.params[key] = decodeURIComponentWithCharset(
+      paramVal.values.sort((a, b) => a.nr - b.nr).map((a) => a.value).join(""),
+      paramVal.charset
+    );
+  });
+}
+
+// node_modules/postal-mime/src/pass-through-decoder.js
+var PassThroughDecoder = class {
+  constructor() {
+    this.chunks = [];
+  }
+  update(line2) {
+    this.chunks.push(line2);
+    this.chunks.push("\n");
+  }
+  finalize() {
+    return blobToArrayBuffer(new Blob(this.chunks, { type: "application/octet-stream" }));
+  }
+};
+
+// node_modules/postal-mime/src/base64-decoder.js
+var Base64Decoder = class {
+  constructor(opts) {
+    opts = opts || {};
+    this.decoder = opts.decoder || new TextDecoder();
+    this.maxChunkSize = 100 * 1024;
+    this.chunks = [];
+    this.remainder = "";
+  }
+  update(buffer) {
+    let str = this.decoder.decode(buffer);
+    str = str.replace(/[^a-zA-Z0-9+\/]+/g, "");
+    this.remainder += str;
+    if (this.remainder.length >= this.maxChunkSize) {
+      let allowedBytes = Math.floor(this.remainder.length / 4) * 4;
+      let base64Str;
+      if (allowedBytes === this.remainder.length) {
+        base64Str = this.remainder;
+        this.remainder = "";
+      } else {
+        base64Str = this.remainder.substr(0, allowedBytes);
+        this.remainder = this.remainder.substr(allowedBytes);
+      }
+      if (base64Str.length) {
+        this.chunks.push(decodeBase642(base64Str));
+      }
+    }
+  }
+  finalize() {
+    if (this.remainder && !/^=+$/.test(this.remainder)) {
+      this.chunks.push(decodeBase642(this.remainder));
+    }
+    return blobToArrayBuffer(new Blob(this.chunks, { type: "application/octet-stream" }));
+  }
+};
+
+// node_modules/postal-mime/src/qp-decoder.js
+var VALID_QP_REGEX = /^=[a-f0-9]{2}$/i;
+var QP_SPLIT_REGEX = /(?==[a-f0-9]{2})/i;
+var SOFT_LINE_BREAK_REGEX = /=\r?\n/g;
+var PARTIAL_QP_ENDING_REGEX = /=[a-fA-F0-9]?$/;
+var QPDecoder = class {
+  constructor(opts) {
+    opts = opts || {};
+    this.decoder = opts.decoder || new TextDecoder();
+    this.maxChunkSize = 100 * 1024;
+    this.remainder = "";
+    this.chunks = [];
+  }
+  decodeQPBytes(encodedBytes) {
+    let buf = new ArrayBuffer(encodedBytes.length);
+    let dataView = new DataView(buf);
+    for (let i2 = 0, len = encodedBytes.length; i2 < len; i2++) {
+      dataView.setUint8(i2, parseInt(encodedBytes[i2], 16));
+    }
+    return buf;
+  }
+  decodeChunks(str) {
+    str = str.replace(SOFT_LINE_BREAK_REGEX, "");
+    let list = str.split(QP_SPLIT_REGEX);
+    let encodedBytes = [];
+    for (let part of list) {
+      if (part.charAt(0) !== "=") {
+        if (encodedBytes.length) {
+          this.chunks.push(this.decodeQPBytes(encodedBytes));
+          encodedBytes = [];
+        }
+        this.chunks.push(part);
+        continue;
+      }
+      if (part.length === 3) {
+        if (VALID_QP_REGEX.test(part)) {
+          encodedBytes.push(part.substr(1));
+        } else {
+          if (encodedBytes.length) {
+            this.chunks.push(this.decodeQPBytes(encodedBytes));
+            encodedBytes = [];
+          }
+          this.chunks.push(part);
+        }
+        continue;
+      }
+      if (part.length > 3) {
+        const firstThree = part.substr(0, 3);
+        if (VALID_QP_REGEX.test(firstThree)) {
+          encodedBytes.push(part.substr(1, 2));
+          this.chunks.push(this.decodeQPBytes(encodedBytes));
+          encodedBytes = [];
+          part = part.substr(3);
+          this.chunks.push(part);
+        } else {
+          if (encodedBytes.length) {
+            this.chunks.push(this.decodeQPBytes(encodedBytes));
+            encodedBytes = [];
+          }
+          this.chunks.push(part);
+        }
+      }
+    }
+    if (encodedBytes.length) {
+      this.chunks.push(this.decodeQPBytes(encodedBytes));
+    }
+  }
+  update(buffer) {
+    let str = this.decoder.decode(buffer) + "\n";
+    str = this.remainder + str;
+    if (str.length < this.maxChunkSize) {
+      this.remainder = str;
+      return;
+    }
+    this.remainder = "";
+    let partialEnding = str.match(PARTIAL_QP_ENDING_REGEX);
+    if (partialEnding) {
+      if (partialEnding.index === 0) {
+        this.remainder = str;
+        return;
+      }
+      this.remainder = str.substr(partialEnding.index);
+      str = str.substr(0, partialEnding.index);
+    }
+    this.decodeChunks(str);
+  }
+  finalize() {
+    if (this.remainder.length) {
+      this.decodeChunks(this.remainder);
+      this.remainder = "";
+    }
+    return blobToArrayBuffer(new Blob(this.chunks, { type: "application/octet-stream" }));
+  }
+};
+
+// node_modules/postal-mime/src/mime-node.js
+var defaultDecoder = getDecoder();
+var MimeNode2 = class {
+  constructor(options) {
+    this.options = options || {};
+    this.postalMime = this.options.postalMime;
+    this.root = !!this.options.parentNode;
+    this.childNodes = [];
+    if (this.options.parentNode) {
+      this.parentNode = this.options.parentNode;
+      this.depth = this.parentNode.depth + 1;
+      if (this.depth > this.options.maxNestingDepth) {
+        throw new Error(`Maximum MIME nesting depth of ${this.options.maxNestingDepth} levels exceeded`);
+      }
+      this.options.parentNode.childNodes.push(this);
+    } else {
+      this.depth = 0;
+    }
+    this.state = "header";
+    this.headerLines = [];
+    this.headerSize = 0;
+    const parentMultipartType = this.options.parentMultipartType || null;
+    const defaultContentType = parentMultipartType === "digest" ? "message/rfc822" : "text/plain";
+    this.contentType = {
+      value: defaultContentType,
+      default: true
+    };
+    this.contentTransferEncoding = {
+      value: "8bit"
+    };
+    this.contentDisposition = {
+      value: ""
+    };
+    this.headers = [];
+    this.contentDecoder = false;
+  }
+  setupContentDecoder(transferEncoding) {
+    if (/base64/i.test(transferEncoding)) {
+      this.contentDecoder = new Base64Decoder();
+    } else if (/quoted-printable/i.test(transferEncoding)) {
+      this.contentDecoder = new QPDecoder({ decoder: getDecoder(this.contentType.parsed.params.charset) });
+    } else {
+      this.contentDecoder = new PassThroughDecoder();
+    }
+  }
+  async finalize() {
+    if (this.state === "finished") {
+      return;
+    }
+    if (this.state === "header") {
+      this.processHeaders();
+    }
+    let boundaries = this.postalMime.boundaries;
+    for (let i2 = boundaries.length - 1; i2 >= 0; i2--) {
+      let boundary = boundaries[i2];
+      if (boundary.node === this) {
+        boundaries.splice(i2, 1);
+        break;
+      }
+    }
+    await this.finalizeChildNodes();
+    this.content = this.contentDecoder ? await this.contentDecoder.finalize() : null;
+    this.contentDecoder = false;
+    this.state = "finished";
+  }
+  async finalizeChildNodes() {
+    for (let childNode of this.childNodes) {
+      await childNode.finalize();
+    }
+  }
+  // Strip RFC 822 comments (parenthesized text) from structured header values
+  stripComments(str) {
+    let result = "";
+    let depth = 0;
+    let escaped = false;
+    let inQuote = false;
+    for (let i2 = 0; i2 < str.length; i2++) {
+      const chr = str.charAt(i2);
+      if (escaped) {
+        if (depth === 0) {
+          result += chr;
+        }
+        escaped = false;
+        continue;
+      }
+      if (chr === "\\") {
+        escaped = true;
+        if (depth === 0) {
+          result += chr;
+        }
+        continue;
+      }
+      if (chr === '"' && depth === 0) {
+        inQuote = !inQuote;
+        result += chr;
+        continue;
+      }
+      if (!inQuote) {
+        if (chr === "(") {
+          depth++;
+          continue;
+        }
+        if (chr === ")" && depth > 0) {
+          depth--;
+          continue;
+        }
+      }
+      if (depth === 0) {
+        result += chr;
+      }
+    }
+    return result;
+  }
+  parseStructuredHeader(str) {
+    str = this.stripComments(str);
+    let response = {
+      value: false,
+      params: {}
+    };
+    let key = false;
+    let value = "";
+    let stage = "value";
+    let quote = false;
+    let escaped = false;
+    let chr;
+    for (let i2 = 0, len = str.length; i2 < len; i2++) {
+      chr = str.charAt(i2);
+      switch (stage) {
+        case "key":
+          if (chr === "=") {
+            key = value.trim().toLowerCase();
+            stage = "value";
+            value = "";
+            break;
+          }
+          value += chr;
+          break;
+        case "value":
+          if (escaped) {
+            value += chr;
+          } else if (chr === "\\") {
+            escaped = true;
+            continue;
+          } else if (quote && chr === quote) {
+            quote = false;
+          } else if (!quote && chr === '"') {
+            quote = chr;
+          } else if (!quote && chr === ";") {
+            if (key === false) {
+              response.value = value.trim();
+            } else {
+              response.params[key] = value.trim();
+            }
+            stage = "key";
+            value = "";
+          } else {
+            value += chr;
+          }
+          escaped = false;
+          break;
+      }
+    }
+    value = value.trim();
+    if (stage === "value") {
+      if (key === false) {
+        response.value = value;
+      } else {
+        response.params[key] = value;
+      }
+    } else if (value) {
+      response.params[value.toLowerCase()] = "";
+    }
+    if (response.value) {
+      response.value = response.value.toLowerCase();
+    }
+    decodeParameterValueContinuations(response);
+    return response;
+  }
+  decodeFlowedText(str, delSp) {
+    return str.split(/\r?\n/).reduce((previousValue, currentValue) => {
+      if (previousValue.endsWith(" ") && previousValue !== "-- " && !previousValue.endsWith("\n-- ")) {
+        if (delSp) {
+          return previousValue.slice(0, -1) + currentValue;
+        } else {
+          return previousValue + currentValue;
+        }
+      } else {
+        return previousValue + "\n" + currentValue;
+      }
+    }).replace(/^ /gm, "");
+  }
+  getTextContent() {
+    if (!this.content) {
+      return "";
+    }
+    let str = getDecoder(this.contentType.parsed.params.charset).decode(this.content);
+    if (/^flowed$/i.test(this.contentType.parsed.params.format)) {
+      str = this.decodeFlowedText(str, /^yes$/i.test(this.contentType.parsed.params.delsp));
+    }
+    return str;
+  }
+  processHeaders() {
+    for (let i2 = this.headerLines.length - 1; i2 >= 0; i2--) {
+      let line2 = this.headerLines[i2];
+      if (i2 && /^\s/.test(line2)) {
+        this.headerLines[i2 - 1] += "\n" + line2;
+        this.headerLines.splice(i2, 1);
+      }
+    }
+    this.rawHeaderLines = [];
+    for (let i2 = this.headerLines.length - 1; i2 >= 0; i2--) {
+      let rawLine = this.headerLines[i2];
+      let sep = rawLine.indexOf(":");
+      let rawKey2 = sep < 0 ? rawLine.trim() : rawLine.substr(0, sep).trim();
+      this.rawHeaderLines.push({
+        key: rawKey2.toLowerCase(),
+        line: rawLine
+      });
+      let normalizedLine = rawLine.replace(/\s+/g, " ");
+      sep = normalizedLine.indexOf(":");
+      let key = sep < 0 ? normalizedLine.trim() : normalizedLine.substr(0, sep).trim();
+      let value = sep < 0 ? "" : normalizedLine.substr(sep + 1).trim();
+      this.headers.push({ key: key.toLowerCase(), originalKey: key, value });
+      switch (key.toLowerCase()) {
+        case "content-type":
+          if (this.contentType.default) {
+            this.contentType = { value, parsed: {} };
+          }
+          break;
+        case "content-transfer-encoding":
+          this.contentTransferEncoding = { value, parsed: {} };
+          break;
+        case "content-disposition":
+          this.contentDisposition = { value, parsed: {} };
+          break;
+        case "content-id":
+          this.contentId = value;
+          break;
+        case "content-description":
+          this.contentDescription = value;
+          break;
+      }
+    }
+    this.contentType.parsed = this.parseStructuredHeader(this.contentType.value);
+    this.contentType.multipart = /^multipart\//i.test(this.contentType.parsed.value) ? this.contentType.parsed.value.substr(this.contentType.parsed.value.indexOf("/") + 1) : false;
+    if (this.contentType.multipart && this.contentType.parsed.params.boundary) {
+      this.postalMime.boundaries.push({
+        value: textEncoder.encode(this.contentType.parsed.params.boundary),
+        node: this
+      });
+    }
+    this.contentDisposition.parsed = this.parseStructuredHeader(this.contentDisposition.value);
+    this.contentTransferEncoding.encoding = this.contentTransferEncoding.value.toLowerCase().split(/[^\w-]/).shift();
+    this.setupContentDecoder(this.contentTransferEncoding.encoding);
+  }
+  feed(line2) {
+    switch (this.state) {
+      case "header":
+        if (!line2.length) {
+          this.state = "body";
+          return this.processHeaders();
+        }
+        this.headerSize += line2.length;
+        if (this.headerSize > this.options.maxHeadersSize) {
+          let error2 = new Error(`Maximum header size of ${this.options.maxHeadersSize} bytes exceeded`);
+          throw error2;
+        }
+        this.headerLines.push(defaultDecoder.decode(line2));
+        break;
+      case "body": {
+        this.contentDecoder.update(line2);
+      }
+    }
+  }
+};
+
+// node_modules/postal-mime/src/html-entities.js
+var htmlEntities = {
+  "&AElig": "\xC6",
+  "&AElig;": "\xC6",
+  "&AMP": "&",
+  "&AMP;": "&",
+  "&Aacute": "\xC1",
+  "&Aacute;": "\xC1",
+  "&Abreve;": "\u0102",
+  "&Acirc": "\xC2",
+  "&Acirc;": "\xC2",
+  "&Acy;": "\u0410",
+  "&Afr;": "\u{1D504}",
+  "&Agrave": "\xC0",
+  "&Agrave;": "\xC0",
+  "&Alpha;": "\u0391",
+  "&Amacr;": "\u0100",
+  "&And;": "\u2A53",
+  "&Aogon;": "\u0104",
+  "&Aopf;": "\u{1D538}",
+  "&ApplyFunction;": "\u2061",
+  "&Aring": "\xC5",
+  "&Aring;": "\xC5",
+  "&Ascr;": "\u{1D49C}",
+  "&Assign;": "\u2254",
+  "&Atilde": "\xC3",
+  "&Atilde;": "\xC3",
+  "&Auml": "\xC4",
+  "&Auml;": "\xC4",
+  "&Backslash;": "\u2216",
+  "&Barv;": "\u2AE7",
+  "&Barwed;": "\u2306",
+  "&Bcy;": "\u0411",
+  "&Because;": "\u2235",
+  "&Bernoullis;": "\u212C",
+  "&Beta;": "\u0392",
+  "&Bfr;": "\u{1D505}",
+  "&Bopf;": "\u{1D539}",
+  "&Breve;": "\u02D8",
+  "&Bscr;": "\u212C",
+  "&Bumpeq;": "\u224E",
+  "&CHcy;": "\u0427",
+  "&COPY": "\xA9",
+  "&COPY;": "\xA9",
+  "&Cacute;": "\u0106",
+  "&Cap;": "\u22D2",
+  "&CapitalDifferentialD;": "\u2145",
+  "&Cayleys;": "\u212D",
+  "&Ccaron;": "\u010C",
+  "&Ccedil": "\xC7",
+  "&Ccedil;": "\xC7",
+  "&Ccirc;": "\u0108",
+  "&Cconint;": "\u2230",
+  "&Cdot;": "\u010A",
+  "&Cedilla;": "\xB8",
+  "&CenterDot;": "\xB7",
+  "&Cfr;": "\u212D",
+  "&Chi;": "\u03A7",
+  "&CircleDot;": "\u2299",
+  "&CircleMinus;": "\u2296",
+  "&CirclePlus;": "\u2295",
+  "&CircleTimes;": "\u2297",
+  "&ClockwiseContourIntegral;": "\u2232",
+  "&CloseCurlyDoubleQuote;": "\u201D",
+  "&CloseCurlyQuote;": "\u2019",
+  "&Colon;": "\u2237",
+  "&Colone;": "\u2A74",
+  "&Congruent;": "\u2261",
+  "&Conint;": "\u222F",
+  "&ContourIntegral;": "\u222E",
+  "&Copf;": "\u2102",
+  "&Coproduct;": "\u2210",
+  "&CounterClockwiseContourIntegral;": "\u2233",
+  "&Cross;": "\u2A2F",
+  "&Cscr;": "\u{1D49E}",
+  "&Cup;": "\u22D3",
+  "&CupCap;": "\u224D",
+  "&DD;": "\u2145",
+  "&DDotrahd;": "\u2911",
+  "&DJcy;": "\u0402",
+  "&DScy;": "\u0405",
+  "&DZcy;": "\u040F",
+  "&Dagger;": "\u2021",
+  "&Darr;": "\u21A1",
+  "&Dashv;": "\u2AE4",
+  "&Dcaron;": "\u010E",
+  "&Dcy;": "\u0414",
+  "&Del;": "\u2207",
+  "&Delta;": "\u0394",
+  "&Dfr;": "\u{1D507}",
+  "&DiacriticalAcute;": "\xB4",
+  "&DiacriticalDot;": "\u02D9",
+  "&DiacriticalDoubleAcute;": "\u02DD",
+  "&DiacriticalGrave;": "`",
+  "&DiacriticalTilde;": "\u02DC",
+  "&Diamond;": "\u22C4",
+  "&DifferentialD;": "\u2146",
+  "&Dopf;": "\u{1D53B}",
+  "&Dot;": "\xA8",
+  "&DotDot;": "\u20DC",
+  "&DotEqual;": "\u2250",
+  "&DoubleContourIntegral;": "\u222F",
+  "&DoubleDot;": "\xA8",
+  "&DoubleDownArrow;": "\u21D3",
+  "&DoubleLeftArrow;": "\u21D0",
+  "&DoubleLeftRightArrow;": "\u21D4",
+  "&DoubleLeftTee;": "\u2AE4",
+  "&DoubleLongLeftArrow;": "\u27F8",
+  "&DoubleLongLeftRightArrow;": "\u27FA",
+  "&DoubleLongRightArrow;": "\u27F9",
+  "&DoubleRightArrow;": "\u21D2",
+  "&DoubleRightTee;": "\u22A8",
+  "&DoubleUpArrow;": "\u21D1",
+  "&DoubleUpDownArrow;": "\u21D5",
+  "&DoubleVerticalBar;": "\u2225",
+  "&DownArrow;": "\u2193",
+  "&DownArrowBar;": "\u2913",
+  "&DownArrowUpArrow;": "\u21F5",
+  "&DownBreve;": "\u0311",
+  "&DownLeftRightVector;": "\u2950",
+  "&DownLeftTeeVector;": "\u295E",
+  "&DownLeftVector;": "\u21BD",
+  "&DownLeftVectorBar;": "\u2956",
+  "&DownRightTeeVector;": "\u295F",
+  "&DownRightVector;": "\u21C1",
+  "&DownRightVectorBar;": "\u2957",
+  "&DownTee;": "\u22A4",
+  "&DownTeeArrow;": "\u21A7",
+  "&Downarrow;": "\u21D3",
+  "&Dscr;": "\u{1D49F}",
+  "&Dstrok;": "\u0110",
+  "&ENG;": "\u014A",
+  "&ETH": "\xD0",
+  "&ETH;": "\xD0",
+  "&Eacute": "\xC9",
+  "&Eacute;": "\xC9",
+  "&Ecaron;": "\u011A",
+  "&Ecirc": "\xCA",
+  "&Ecirc;": "\xCA",
+  "&Ecy;": "\u042D",
+  "&Edot;": "\u0116",
+  "&Efr;": "\u{1D508}",
+  "&Egrave": "\xC8",
+  "&Egrave;": "\xC8",
+  "&Element;": "\u2208",
+  "&Emacr;": "\u0112",
+  "&EmptySmallSquare;": "\u25FB",
+  "&EmptyVerySmallSquare;": "\u25AB",
+  "&Eogon;": "\u0118",
+  "&Eopf;": "\u{1D53C}",
+  "&Epsilon;": "\u0395",
+  "&Equal;": "\u2A75",
+  "&EqualTilde;": "\u2242",
+  "&Equilibrium;": "\u21CC",
+  "&Escr;": "\u2130",
+  "&Esim;": "\u2A73",
+  "&Eta;": "\u0397",
+  "&Euml": "\xCB",
+  "&Euml;": "\xCB",
+  "&Exists;": "\u2203",
+  "&ExponentialE;": "\u2147",
+  "&Fcy;": "\u0424",
+  "&Ffr;": "\u{1D509}",
+  "&FilledSmallSquare;": "\u25FC",
+  "&FilledVerySmallSquare;": "\u25AA",
+  "&Fopf;": "\u{1D53D}",
+  "&ForAll;": "\u2200",
+  "&Fouriertrf;": "\u2131",
+  "&Fscr;": "\u2131",
+  "&GJcy;": "\u0403",
+  "&GT": ">",
+  "&GT;": ">",
+  "&Gamma;": "\u0393",
+  "&Gammad;": "\u03DC",
+  "&Gbreve;": "\u011E",
+  "&Gcedil;": "\u0122",
+  "&Gcirc;": "\u011C",
+  "&Gcy;": "\u0413",
+  "&Gdot;": "\u0120",
+  "&Gfr;": "\u{1D50A}",
+  "&Gg;": "\u22D9",
+  "&Gopf;": "\u{1D53E}",
+  "&GreaterEqual;": "\u2265",
+  "&GreaterEqualLess;": "\u22DB",
+  "&GreaterFullEqual;": "\u2267",
+  "&GreaterGreater;": "\u2AA2",
+  "&GreaterLess;": "\u2277",
+  "&GreaterSlantEqual;": "\u2A7E",
+  "&GreaterTilde;": "\u2273",
+  "&Gscr;": "\u{1D4A2}",
+  "&Gt;": "\u226B",
+  "&HARDcy;": "\u042A",
+  "&Hacek;": "\u02C7",
+  "&Hat;": "^",
+  "&Hcirc;": "\u0124",
+  "&Hfr;": "\u210C",
+  "&HilbertSpace;": "\u210B",
+  "&Hopf;": "\u210D",
+  "&HorizontalLine;": "\u2500",
+  "&Hscr;": "\u210B",
+  "&Hstrok;": "\u0126",
+  "&HumpDownHump;": "\u224E",
+  "&HumpEqual;": "\u224F",
+  "&IEcy;": "\u0415",
+  "&IJlig;": "\u0132",
+  "&IOcy;": "\u0401",
+  "&Iacute": "\xCD",
+  "&Iacute;": "\xCD",
+  "&Icirc": "\xCE",
+  "&Icirc;": "\xCE",
+  "&Icy;": "\u0418",
+  "&Idot;": "\u0130",
+  "&Ifr;": "\u2111",
+  "&Igrave": "\xCC",
+  "&Igrave;": "\xCC",
+  "&Im;": "\u2111",
+  "&Imacr;": "\u012A",
+  "&ImaginaryI;": "\u2148",
+  "&Implies;": "\u21D2",
+  "&Int;": "\u222C",
+  "&Integral;": "\u222B",
+  "&Intersection;": "\u22C2",
+  "&InvisibleComma;": "\u2063",
+  "&InvisibleTimes;": "\u2062",
+  "&Iogon;": "\u012E",
+  "&Iopf;": "\u{1D540}",
+  "&Iota;": "\u0399",
+  "&Iscr;": "\u2110",
+  "&Itilde;": "\u0128",
+  "&Iukcy;": "\u0406",
+  "&Iuml": "\xCF",
+  "&Iuml;": "\xCF",
+  "&Jcirc;": "\u0134",
+  "&Jcy;": "\u0419",
+  "&Jfr;": "\u{1D50D}",
+  "&Jopf;": "\u{1D541}",
+  "&Jscr;": "\u{1D4A5}",
+  "&Jsercy;": "\u0408",
+  "&Jukcy;": "\u0404",
+  "&KHcy;": "\u0425",
+  "&KJcy;": "\u040C",
+  "&Kappa;": "\u039A",
+  "&Kcedil;": "\u0136",
+  "&Kcy;": "\u041A",
+  "&Kfr;": "\u{1D50E}",
+  "&Kopf;": "\u{1D542}",
+  "&Kscr;": "\u{1D4A6}",
+  "&LJcy;": "\u0409",
+  "&LT": "<",
+  "&LT;": "<",
+  "&Lacute;": "\u0139",
+  "&Lambda;": "\u039B",
+  "&Lang;": "\u27EA",
+  "&Laplacetrf;": "\u2112",
+  "&Larr;": "\u219E",
+  "&Lcaron;": "\u013D",
+  "&Lcedil;": "\u013B",
+  "&Lcy;": "\u041B",
+  "&LeftAngleBracket;": "\u27E8",
+  "&LeftArrow;": "\u2190",
+  "&LeftArrowBar;": "\u21E4",
+  "&LeftArrowRightArrow;": "\u21C6",
+  "&LeftCeiling;": "\u2308",
+  "&LeftDoubleBracket;": "\u27E6",
+  "&LeftDownTeeVector;": "\u2961",
+  "&LeftDownVector;": "\u21C3",
+  "&LeftDownVectorBar;": "\u2959",
+  "&LeftFloor;": "\u230A",
+  "&LeftRightArrow;": "\u2194",
+  "&LeftRightVector;": "\u294E",
+  "&LeftTee;": "\u22A3",
+  "&LeftTeeArrow;": "\u21A4",
+  "&LeftTeeVector;": "\u295A",
+  "&LeftTriangle;": "\u22B2",
+  "&LeftTriangleBar;": "\u29CF",
+  "&LeftTriangleEqual;": "\u22B4",
+  "&LeftUpDownVector;": "\u2951",
+  "&LeftUpTeeVector;": "\u2960",
+  "&LeftUpVector;": "\u21BF",
+  "&LeftUpVectorBar;": "\u2958",
+  "&LeftVector;": "\u21BC",
+  "&LeftVectorBar;": "\u2952",
+  "&Leftarrow;": "\u21D0",
+  "&Leftrightarrow;": "\u21D4",
+  "&LessEqualGreater;": "\u22DA",
+  "&LessFullEqual;": "\u2266",
+  "&LessGreater;": "\u2276",
+  "&LessLess;": "\u2AA1",
+  "&LessSlantEqual;": "\u2A7D",
+  "&LessTilde;": "\u2272",
+  "&Lfr;": "\u{1D50F}",
+  "&Ll;": "\u22D8",
+  "&Lleftarrow;": "\u21DA",
+  "&Lmidot;": "\u013F",
+  "&LongLeftArrow;": "\u27F5",
+  "&LongLeftRightArrow;": "\u27F7",
+  "&LongRightArrow;": "\u27F6",
+  "&Longleftarrow;": "\u27F8",
+  "&Longleftrightarrow;": "\u27FA",
+  "&Longrightarrow;": "\u27F9",
+  "&Lopf;": "\u{1D543}",
+  "&LowerLeftArrow;": "\u2199",
+  "&LowerRightArrow;": "\u2198",
+  "&Lscr;": "\u2112",
+  "&Lsh;": "\u21B0",
+  "&Lstrok;": "\u0141",
+  "&Lt;": "\u226A",
+  "&Map;": "\u2905",
+  "&Mcy;": "\u041C",
+  "&MediumSpace;": "\u205F",
+  "&Mellintrf;": "\u2133",
+  "&Mfr;": "\u{1D510}",
+  "&MinusPlus;": "\u2213",
+  "&Mopf;": "\u{1D544}",
+  "&Mscr;": "\u2133",
+  "&Mu;": "\u039C",
+  "&NJcy;": "\u040A",
+  "&Nacute;": "\u0143",
+  "&Ncaron;": "\u0147",
+  "&Ncedil;": "\u0145",
+  "&Ncy;": "\u041D",
+  "&NegativeMediumSpace;": "\u200B",
+  "&NegativeThickSpace;": "\u200B",
+  "&NegativeThinSpace;": "\u200B",
+  "&NegativeVeryThinSpace;": "\u200B",
+  "&NestedGreaterGreater;": "\u226B",
+  "&NestedLessLess;": "\u226A",
+  "&NewLine;": "\n",
+  "&Nfr;": "\u{1D511}",
+  "&NoBreak;": "\u2060",
+  "&NonBreakingSpace;": "\xA0",
+  "&Nopf;": "\u2115",
+  "&Not;": "\u2AEC",
+  "&NotCongruent;": "\u2262",
+  "&NotCupCap;": "\u226D",
+  "&NotDoubleVerticalBar;": "\u2226",
+  "&NotElement;": "\u2209",
+  "&NotEqual;": "\u2260",
+  "&NotEqualTilde;": "\u2242\u0338",
+  "&NotExists;": "\u2204",
+  "&NotGreater;": "\u226F",
+  "&NotGreaterEqual;": "\u2271",
+  "&NotGreaterFullEqual;": "\u2267\u0338",
+  "&NotGreaterGreater;": "\u226B\u0338",
+  "&NotGreaterLess;": "\u2279",
+  "&NotGreaterSlantEqual;": "\u2A7E\u0338",
+  "&NotGreaterTilde;": "\u2275",
+  "&NotHumpDownHump;": "\u224E\u0338",
+  "&NotHumpEqual;": "\u224F\u0338",
+  "&NotLeftTriangle;": "\u22EA",
+  "&NotLeftTriangleBar;": "\u29CF\u0338",
+  "&NotLeftTriangleEqual;": "\u22EC",
+  "&NotLess;": "\u226E",
+  "&NotLessEqual;": "\u2270",
+  "&NotLessGreater;": "\u2278",
+  "&NotLessLess;": "\u226A\u0338",
+  "&NotLessSlantEqual;": "\u2A7D\u0338",
+  "&NotLessTilde;": "\u2274",
+  "&NotNestedGreaterGreater;": "\u2AA2\u0338",
+  "&NotNestedLessLess;": "\u2AA1\u0338",
+  "&NotPrecedes;": "\u2280",
+  "&NotPrecedesEqual;": "\u2AAF\u0338",
+  "&NotPrecedesSlantEqual;": "\u22E0",
+  "&NotReverseElement;": "\u220C",
+  "&NotRightTriangle;": "\u22EB",
+  "&NotRightTriangleBar;": "\u29D0\u0338",
+  "&NotRightTriangleEqual;": "\u22ED",
+  "&NotSquareSubset;": "\u228F\u0338",
+  "&NotSquareSubsetEqual;": "\u22E2",
+  "&NotSquareSuperset;": "\u2290\u0338",
+  "&NotSquareSupersetEqual;": "\u22E3",
+  "&NotSubset;": "\u2282\u20D2",
+  "&NotSubsetEqual;": "\u2288",
+  "&NotSucceeds;": "\u2281",
+  "&NotSucceedsEqual;": "\u2AB0\u0338",
+  "&NotSucceedsSlantEqual;": "\u22E1",
+  "&NotSucceedsTilde;": "\u227F\u0338",
+  "&NotSuperset;": "\u2283\u20D2",
+  "&NotSupersetEqual;": "\u2289",
+  "&NotTilde;": "\u2241",
+  "&NotTildeEqual;": "\u2244",
+  "&NotTildeFullEqual;": "\u2247",
+  "&NotTildeTilde;": "\u2249",
+  "&NotVerticalBar;": "\u2224",
+  "&Nscr;": "\u{1D4A9}",
+  "&Ntilde": "\xD1",
+  "&Ntilde;": "\xD1",
+  "&Nu;": "\u039D",
+  "&OElig;": "\u0152",
+  "&Oacute": "\xD3",
+  "&Oacute;": "\xD3",
+  "&Ocirc": "\xD4",
+  "&Ocirc;": "\xD4",
+  "&Ocy;": "\u041E",
+  "&Odblac;": "\u0150",
+  "&Ofr;": "\u{1D512}",
+  "&Ograve": "\xD2",
+  "&Ograve;": "\xD2",
+  "&Omacr;": "\u014C",
+  "&Omega;": "\u03A9",
+  "&Omicron;": "\u039F",
+  "&Oopf;": "\u{1D546}",
+  "&OpenCurlyDoubleQuote;": "\u201C",
+  "&OpenCurlyQuote;": "\u2018",
+  "&Or;": "\u2A54",
+  "&Oscr;": "\u{1D4AA}",
+  "&Oslash": "\xD8",
+  "&Oslash;": "\xD8",
+  "&Otilde": "\xD5",
+  "&Otilde;": "\xD5",
+  "&Otimes;": "\u2A37",
+  "&Ouml": "\xD6",
+  "&Ouml;": "\xD6",
+  "&OverBar;": "\u203E",
+  "&OverBrace;": "\u23DE",
+  "&OverBracket;": "\u23B4",
+  "&OverParenthesis;": "\u23DC",
+  "&PartialD;": "\u2202",
+  "&Pcy;": "\u041F",
+  "&Pfr;": "\u{1D513}",
+  "&Phi;": "\u03A6",
+  "&Pi;": "\u03A0",
+  "&PlusMinus;": "\xB1",
+  "&Poincareplane;": "\u210C",
+  "&Popf;": "\u2119",
+  "&Pr;": "\u2ABB",
+  "&Precedes;": "\u227A",
+  "&PrecedesEqual;": "\u2AAF",
+  "&PrecedesSlantEqual;": "\u227C",
+  "&PrecedesTilde;": "\u227E",
+  "&Prime;": "\u2033",
+  "&Product;": "\u220F",
+  "&Proportion;": "\u2237",
+  "&Proportional;": "\u221D",
+  "&Pscr;": "\u{1D4AB}",
+  "&Psi;": "\u03A8",
+  "&QUOT": '"',
+  "&QUOT;": '"',
+  "&Qfr;": "\u{1D514}",
+  "&Qopf;": "\u211A",
+  "&Qscr;": "\u{1D4AC}",
+  "&RBarr;": "\u2910",
+  "&REG": "\xAE",
+  "&REG;": "\xAE",
+  "&Racute;": "\u0154",
+  "&Rang;": "\u27EB",
+  "&Rarr;": "\u21A0",
+  "&Rarrtl;": "\u2916",
+  "&Rcaron;": "\u0158",
+  "&Rcedil;": "\u0156",
+  "&Rcy;": "\u0420",
+  "&Re;": "\u211C",
+  "&ReverseElement;": "\u220B",
+  "&ReverseEquilibrium;": "\u21CB",
+  "&ReverseUpEquilibrium;": "\u296F",
+  "&Rfr;": "\u211C",
+  "&Rho;": "\u03A1",
+  "&RightAngleBracket;": "\u27E9",
+  "&RightArrow;": "\u2192",
+  "&RightArrowBar;": "\u21E5",
+  "&RightArrowLeftArrow;": "\u21C4",
+  "&RightCeiling;": "\u2309",
+  "&RightDoubleBracket;": "\u27E7",
+  "&RightDownTeeVector;": "\u295D",
+  "&RightDownVector;": "\u21C2",
+  "&RightDownVectorBar;": "\u2955",
+  "&RightFloor;": "\u230B",
+  "&RightTee;": "\u22A2",
+  "&RightTeeArrow;": "\u21A6",
+  "&RightTeeVector;": "\u295B",
+  "&RightTriangle;": "\u22B3",
+  "&RightTriangleBar;": "\u29D0",
+  "&RightTriangleEqual;": "\u22B5",
+  "&RightUpDownVector;": "\u294F",
+  "&RightUpTeeVector;": "\u295C",
+  "&RightUpVector;": "\u21BE",
+  "&RightUpVectorBar;": "\u2954",
+  "&RightVector;": "\u21C0",
+  "&RightVectorBar;": "\u2953",
+  "&Rightarrow;": "\u21D2",
+  "&Ropf;": "\u211D",
+  "&RoundImplies;": "\u2970",
+  "&Rrightarrow;": "\u21DB",
+  "&Rscr;": "\u211B",
+  "&Rsh;": "\u21B1",
+  "&RuleDelayed;": "\u29F4",
+  "&SHCHcy;": "\u0429",
+  "&SHcy;": "\u0428",
+  "&SOFTcy;": "\u042C",
+  "&Sacute;": "\u015A",
+  "&Sc;": "\u2ABC",
+  "&Scaron;": "\u0160",
+  "&Scedil;": "\u015E",
+  "&Scirc;": "\u015C",
+  "&Scy;": "\u0421",
+  "&Sfr;": "\u{1D516}",
+  "&ShortDownArrow;": "\u2193",
+  "&ShortLeftArrow;": "\u2190",
+  "&ShortRightArrow;": "\u2192",
+  "&ShortUpArrow;": "\u2191",
+  "&Sigma;": "\u03A3",
+  "&SmallCircle;": "\u2218",
+  "&Sopf;": "\u{1D54A}",
+  "&Sqrt;": "\u221A",
+  "&Square;": "\u25A1",
+  "&SquareIntersection;": "\u2293",
+  "&SquareSubset;": "\u228F",
+  "&SquareSubsetEqual;": "\u2291",
+  "&SquareSuperset;": "\u2290",
+  "&SquareSupersetEqual;": "\u2292",
+  "&SquareUnion;": "\u2294",
+  "&Sscr;": "\u{1D4AE}",
+  "&Star;": "\u22C6",
+  "&Sub;": "\u22D0",
+  "&Subset;": "\u22D0",
+  "&SubsetEqual;": "\u2286",
+  "&Succeeds;": "\u227B",
+  "&SucceedsEqual;": "\u2AB0",
+  "&SucceedsSlantEqual;": "\u227D",
+  "&SucceedsTilde;": "\u227F",
+  "&SuchThat;": "\u220B",
+  "&Sum;": "\u2211",
+  "&Sup;": "\u22D1",
+  "&Superset;": "\u2283",
+  "&SupersetEqual;": "\u2287",
+  "&Supset;": "\u22D1",
+  "&THORN": "\xDE",
+  "&THORN;": "\xDE",
+  "&TRADE;": "\u2122",
+  "&TSHcy;": "\u040B",
+  "&TScy;": "\u0426",
+  "&Tab;": "	",
+  "&Tau;": "\u03A4",
+  "&Tcaron;": "\u0164",
+  "&Tcedil;": "\u0162",
+  "&Tcy;": "\u0422",
+  "&Tfr;": "\u{1D517}",
+  "&Therefore;": "\u2234",
+  "&Theta;": "\u0398",
+  "&ThickSpace;": "\u205F\u200A",
+  "&ThinSpace;": "\u2009",
+  "&Tilde;": "\u223C",
+  "&TildeEqual;": "\u2243",
+  "&TildeFullEqual;": "\u2245",
+  "&TildeTilde;": "\u2248",
+  "&Topf;": "\u{1D54B}",
+  "&TripleDot;": "\u20DB",
+  "&Tscr;": "\u{1D4AF}",
+  "&Tstrok;": "\u0166",
+  "&Uacute": "\xDA",
+  "&Uacute;": "\xDA",
+  "&Uarr;": "\u219F",
+  "&Uarrocir;": "\u2949",
+  "&Ubrcy;": "\u040E",
+  "&Ubreve;": "\u016C",
+  "&Ucirc": "\xDB",
+  "&Ucirc;": "\xDB",
+  "&Ucy;": "\u0423",
+  "&Udblac;": "\u0170",
+  "&Ufr;": "\u{1D518}",
+  "&Ugrave": "\xD9",
+  "&Ugrave;": "\xD9",
+  "&Umacr;": "\u016A",
+  "&UnderBar;": "_",
+  "&UnderBrace;": "\u23DF",
+  "&UnderBracket;": "\u23B5",
+  "&UnderParenthesis;": "\u23DD",
+  "&Union;": "\u22C3",
+  "&UnionPlus;": "\u228E",
+  "&Uogon;": "\u0172",
+  "&Uopf;": "\u{1D54C}",
+  "&UpArrow;": "\u2191",
+  "&UpArrowBar;": "\u2912",
+  "&UpArrowDownArrow;": "\u21C5",
+  "&UpDownArrow;": "\u2195",
+  "&UpEquilibrium;": "\u296E",
+  "&UpTee;": "\u22A5",
+  "&UpTeeArrow;": "\u21A5",
+  "&Uparrow;": "\u21D1",
+  "&Updownarrow;": "\u21D5",
+  "&UpperLeftArrow;": "\u2196",
+  "&UpperRightArrow;": "\u2197",
+  "&Upsi;": "\u03D2",
+  "&Upsilon;": "\u03A5",
+  "&Uring;": "\u016E",
+  "&Uscr;": "\u{1D4B0}",
+  "&Utilde;": "\u0168",
+  "&Uuml": "\xDC",
+  "&Uuml;": "\xDC",
+  "&VDash;": "\u22AB",
+  "&Vbar;": "\u2AEB",
+  "&Vcy;": "\u0412",
+  "&Vdash;": "\u22A9",
+  "&Vdashl;": "\u2AE6",
+  "&Vee;": "\u22C1",
+  "&Verbar;": "\u2016",
+  "&Vert;": "\u2016",
+  "&VerticalBar;": "\u2223",
+  "&VerticalLine;": "|",
+  "&VerticalSeparator;": "\u2758",
+  "&VerticalTilde;": "\u2240",
+  "&VeryThinSpace;": "\u200A",
+  "&Vfr;": "\u{1D519}",
+  "&Vopf;": "\u{1D54D}",
+  "&Vscr;": "\u{1D4B1}",
+  "&Vvdash;": "\u22AA",
+  "&Wcirc;": "\u0174",
+  "&Wedge;": "\u22C0",
+  "&Wfr;": "\u{1D51A}",
+  "&Wopf;": "\u{1D54E}",
+  "&Wscr;": "\u{1D4B2}",
+  "&Xfr;": "\u{1D51B}",
+  "&Xi;": "\u039E",
+  "&Xopf;": "\u{1D54F}",
+  "&Xscr;": "\u{1D4B3}",
+  "&YAcy;": "\u042F",
+  "&YIcy;": "\u0407",
+  "&YUcy;": "\u042E",
+  "&Yacute": "\xDD",
+  "&Yacute;": "\xDD",
+  "&Ycirc;": "\u0176",
+  "&Ycy;": "\u042B",
+  "&Yfr;": "\u{1D51C}",
+  "&Yopf;": "\u{1D550}",
+  "&Yscr;": "\u{1D4B4}",
+  "&Yuml;": "\u0178",
+  "&ZHcy;": "\u0416",
+  "&Zacute;": "\u0179",
+  "&Zcaron;": "\u017D",
+  "&Zcy;": "\u0417",
+  "&Zdot;": "\u017B",
+  "&ZeroWidthSpace;": "\u200B",
+  "&Zeta;": "\u0396",
+  "&Zfr;": "\u2128",
+  "&Zopf;": "\u2124",
+  "&Zscr;": "\u{1D4B5}",
+  "&aacute": "\xE1",
+  "&aacute;": "\xE1",
+  "&abreve;": "\u0103",
+  "&ac;": "\u223E",
+  "&acE;": "\u223E\u0333",
+  "&acd;": "\u223F",
+  "&acirc": "\xE2",
+  "&acirc;": "\xE2",
+  "&acute": "\xB4",
+  "&acute;": "\xB4",
+  "&acy;": "\u0430",
+  "&aelig": "\xE6",
+  "&aelig;": "\xE6",
+  "&af;": "\u2061",
+  "&afr;": "\u{1D51E}",
+  "&agrave": "\xE0",
+  "&agrave;": "\xE0",
+  "&alefsym;": "\u2135",
+  "&aleph;": "\u2135",
+  "&alpha;": "\u03B1",
+  "&amacr;": "\u0101",
+  "&amalg;": "\u2A3F",
+  "&amp": "&",
+  "&amp;": "&",
+  "&and;": "\u2227",
+  "&andand;": "\u2A55",
+  "&andd;": "\u2A5C",
+  "&andslope;": "\u2A58",
+  "&andv;": "\u2A5A",
+  "&ang;": "\u2220",
+  "&ange;": "\u29A4",
+  "&angle;": "\u2220",
+  "&angmsd;": "\u2221",
+  "&angmsdaa;": "\u29A8",
+  "&angmsdab;": "\u29A9",
+  "&angmsdac;": "\u29AA",
+  "&angmsdad;": "\u29AB",
+  "&angmsdae;": "\u29AC",
+  "&angmsdaf;": "\u29AD",
+  "&angmsdag;": "\u29AE",
+  "&angmsdah;": "\u29AF",
+  "&angrt;": "\u221F",
+  "&angrtvb;": "\u22BE",
+  "&angrtvbd;": "\u299D",
+  "&angsph;": "\u2222",
+  "&angst;": "\xC5",
+  "&angzarr;": "\u237C",
+  "&aogon;": "\u0105",
+  "&aopf;": "\u{1D552}",
+  "&ap;": "\u2248",
+  "&apE;": "\u2A70",
+  "&apacir;": "\u2A6F",
+  "&ape;": "\u224A",
+  "&apid;": "\u224B",
+  "&apos;": "'",
+  "&approx;": "\u2248",
+  "&approxeq;": "\u224A",
+  "&aring": "\xE5",
+  "&aring;": "\xE5",
+  "&ascr;": "\u{1D4B6}",
+  "&ast;": "*",
+  "&asymp;": "\u2248",
+  "&asympeq;": "\u224D",
+  "&atilde": "\xE3",
+  "&atilde;": "\xE3",
+  "&auml": "\xE4",
+  "&auml;": "\xE4",
+  "&awconint;": "\u2233",
+  "&awint;": "\u2A11",
+  "&bNot;": "\u2AED",
+  "&backcong;": "\u224C",
+  "&backepsilon;": "\u03F6",
+  "&backprime;": "\u2035",
+  "&backsim;": "\u223D",
+  "&backsimeq;": "\u22CD",
+  "&barvee;": "\u22BD",
+  "&barwed;": "\u2305",
+  "&barwedge;": "\u2305",
+  "&bbrk;": "\u23B5",
+  "&bbrktbrk;": "\u23B6",
+  "&bcong;": "\u224C",
+  "&bcy;": "\u0431",
+  "&bdquo;": "\u201E",
+  "&becaus;": "\u2235",
+  "&because;": "\u2235",
+  "&bemptyv;": "\u29B0",
+  "&bepsi;": "\u03F6",
+  "&bernou;": "\u212C",
+  "&beta;": "\u03B2",
+  "&beth;": "\u2136",
+  "&between;": "\u226C",
+  "&bfr;": "\u{1D51F}",
+  "&bigcap;": "\u22C2",
+  "&bigcirc;": "\u25EF",
+  "&bigcup;": "\u22C3",
+  "&bigodot;": "\u2A00",
+  "&bigoplus;": "\u2A01",
+  "&bigotimes;": "\u2A02",
+  "&bigsqcup;": "\u2A06",
+  "&bigstar;": "\u2605",
+  "&bigtriangledown;": "\u25BD",
+  "&bigtriangleup;": "\u25B3",
+  "&biguplus;": "\u2A04",
+  "&bigvee;": "\u22C1",
+  "&bigwedge;": "\u22C0",
+  "&bkarow;": "\u290D",
+  "&blacklozenge;": "\u29EB",
+  "&blacksquare;": "\u25AA",
+  "&blacktriangle;": "\u25B4",
+  "&blacktriangledown;": "\u25BE",
+  "&blacktriangleleft;": "\u25C2",
+  "&blacktriangleright;": "\u25B8",
+  "&blank;": "\u2423",
+  "&blk12;": "\u2592",
+  "&blk14;": "\u2591",
+  "&blk34;": "\u2593",
+  "&block;": "\u2588",
+  "&bne;": "=\u20E5",
+  "&bnequiv;": "\u2261\u20E5",
+  "&bnot;": "\u2310",
+  "&bopf;": "\u{1D553}",
+  "&bot;": "\u22A5",
+  "&bottom;": "\u22A5",
+  "&bowtie;": "\u22C8",
+  "&boxDL;": "\u2557",
+  "&boxDR;": "\u2554",
+  "&boxDl;": "\u2556",
+  "&boxDr;": "\u2553",
+  "&boxH;": "\u2550",
+  "&boxHD;": "\u2566",
+  "&boxHU;": "\u2569",
+  "&boxHd;": "\u2564",
+  "&boxHu;": "\u2567",
+  "&boxUL;": "\u255D",
+  "&boxUR;": "\u255A",
+  "&boxUl;": "\u255C",
+  "&boxUr;": "\u2559",
+  "&boxV;": "\u2551",
+  "&boxVH;": "\u256C",
+  "&boxVL;": "\u2563",
+  "&boxVR;": "\u2560",
+  "&boxVh;": "\u256B",
+  "&boxVl;": "\u2562",
+  "&boxVr;": "\u255F",
+  "&boxbox;": "\u29C9",
+  "&boxdL;": "\u2555",
+  "&boxdR;": "\u2552",
+  "&boxdl;": "\u2510",
+  "&boxdr;": "\u250C",
+  "&boxh;": "\u2500",
+  "&boxhD;": "\u2565",
+  "&boxhU;": "\u2568",
+  "&boxhd;": "\u252C",
+  "&boxhu;": "\u2534",
+  "&boxminus;": "\u229F",
+  "&boxplus;": "\u229E",
+  "&boxtimes;": "\u22A0",
+  "&boxuL;": "\u255B",
+  "&boxuR;": "\u2558",
+  "&boxul;": "\u2518",
+  "&boxur;": "\u2514",
+  "&boxv;": "\u2502",
+  "&boxvH;": "\u256A",
+  "&boxvL;": "\u2561",
+  "&boxvR;": "\u255E",
+  "&boxvh;": "\u253C",
+  "&boxvl;": "\u2524",
+  "&boxvr;": "\u251C",
+  "&bprime;": "\u2035",
+  "&breve;": "\u02D8",
+  "&brvbar": "\xA6",
+  "&brvbar;": "\xA6",
+  "&bscr;": "\u{1D4B7}",
+  "&bsemi;": "\u204F",
+  "&bsim;": "\u223D",
+  "&bsime;": "\u22CD",
+  "&bsol;": "\\",
+  "&bsolb;": "\u29C5",
+  "&bsolhsub;": "\u27C8",
+  "&bull;": "\u2022",
+  "&bullet;": "\u2022",
+  "&bump;": "\u224E",
+  "&bumpE;": "\u2AAE",
+  "&bumpe;": "\u224F",
+  "&bumpeq;": "\u224F",
+  "&cacute;": "\u0107",
+  "&cap;": "\u2229",
+  "&capand;": "\u2A44",
+  "&capbrcup;": "\u2A49",
+  "&capcap;": "\u2A4B",
+  "&capcup;": "\u2A47",
+  "&capdot;": "\u2A40",
+  "&caps;": "\u2229\uFE00",
+  "&caret;": "\u2041",
+  "&caron;": "\u02C7",
+  "&ccaps;": "\u2A4D",
+  "&ccaron;": "\u010D",
+  "&ccedil": "\xE7",
+  "&ccedil;": "\xE7",
+  "&ccirc;": "\u0109",
+  "&ccups;": "\u2A4C",
+  "&ccupssm;": "\u2A50",
+  "&cdot;": "\u010B",
+  "&cedil": "\xB8",
+  "&cedil;": "\xB8",
+  "&cemptyv;": "\u29B2",
+  "&cent": "\xA2",
+  "&cent;": "\xA2",
+  "&centerdot;": "\xB7",
+  "&cfr;": "\u{1D520}",
+  "&chcy;": "\u0447",
+  "&check;": "\u2713",
+  "&checkmark;": "\u2713",
+  "&chi;": "\u03C7",
+  "&cir;": "\u25CB",
+  "&cirE;": "\u29C3",
+  "&circ;": "\u02C6",
+  "&circeq;": "\u2257",
+  "&circlearrowleft;": "\u21BA",
+  "&circlearrowright;": "\u21BB",
+  "&circledR;": "\xAE",
+  "&circledS;": "\u24C8",
+  "&circledast;": "\u229B",
+  "&circledcirc;": "\u229A",
+  "&circleddash;": "\u229D",
+  "&cire;": "\u2257",
+  "&cirfnint;": "\u2A10",
+  "&cirmid;": "\u2AEF",
+  "&cirscir;": "\u29C2",
+  "&clubs;": "\u2663",
+  "&clubsuit;": "\u2663",
+  "&colon;": ":",
+  "&colone;": "\u2254",
+  "&coloneq;": "\u2254",
+  "&comma;": ",",
+  "&commat;": "@",
+  "&comp;": "\u2201",
+  "&compfn;": "\u2218",
+  "&complement;": "\u2201",
+  "&complexes;": "\u2102",
+  "&cong;": "\u2245",
+  "&congdot;": "\u2A6D",
+  "&conint;": "\u222E",
+  "&copf;": "\u{1D554}",
+  "&coprod;": "\u2210",
+  "&copy": "\xA9",
+  "&copy;": "\xA9",
+  "&copysr;": "\u2117",
+  "&crarr;": "\u21B5",
+  "&cross;": "\u2717",
+  "&cscr;": "\u{1D4B8}",
+  "&csub;": "\u2ACF",
+  "&csube;": "\u2AD1",
+  "&csup;": "\u2AD0",
+  "&csupe;": "\u2AD2",
+  "&ctdot;": "\u22EF",
+  "&cudarrl;": "\u2938",
+  "&cudarrr;": "\u2935",
+  "&cuepr;": "\u22DE",
+  "&cuesc;": "\u22DF",
+  "&cularr;": "\u21B6",
+  "&cularrp;": "\u293D",
+  "&cup;": "\u222A",
+  "&cupbrcap;": "\u2A48",
+  "&cupcap;": "\u2A46",
+  "&cupcup;": "\u2A4A",
+  "&cupdot;": "\u228D",
+  "&cupor;": "\u2A45",
+  "&cups;": "\u222A\uFE00",
+  "&curarr;": "\u21B7",
+  "&curarrm;": "\u293C",
+  "&curlyeqprec;": "\u22DE",
+  "&curlyeqsucc;": "\u22DF",
+  "&curlyvee;": "\u22CE",
+  "&curlywedge;": "\u22CF",
+  "&curren": "\xA4",
+  "&curren;": "\xA4",
+  "&curvearrowleft;": "\u21B6",
+  "&curvearrowright;": "\u21B7",
+  "&cuvee;": "\u22CE",
+  "&cuwed;": "\u22CF",
+  "&cwconint;": "\u2232",
+  "&cwint;": "\u2231",
+  "&cylcty;": "\u232D",
+  "&dArr;": "\u21D3",
+  "&dHar;": "\u2965",
+  "&dagger;": "\u2020",
+  "&daleth;": "\u2138",
+  "&darr;": "\u2193",
+  "&dash;": "\u2010",
+  "&dashv;": "\u22A3",
+  "&dbkarow;": "\u290F",
+  "&dblac;": "\u02DD",
+  "&dcaron;": "\u010F",
+  "&dcy;": "\u0434",
+  "&dd;": "\u2146",
+  "&ddagger;": "\u2021",
+  "&ddarr;": "\u21CA",
+  "&ddotseq;": "\u2A77",
+  "&deg": "\xB0",
+  "&deg;": "\xB0",
+  "&delta;": "\u03B4",
+  "&demptyv;": "\u29B1",
+  "&dfisht;": "\u297F",
+  "&dfr;": "\u{1D521}",
+  "&dharl;": "\u21C3",
+  "&dharr;": "\u21C2",
+  "&diam;": "\u22C4",
+  "&diamond;": "\u22C4",
+  "&diamondsuit;": "\u2666",
+  "&diams;": "\u2666",
+  "&die;": "\xA8",
+  "&digamma;": "\u03DD",
+  "&disin;": "\u22F2",
+  "&div;": "\xF7",
+  "&divide": "\xF7",
+  "&divide;": "\xF7",
+  "&divideontimes;": "\u22C7",
+  "&divonx;": "\u22C7",
+  "&djcy;": "\u0452",
+  "&dlcorn;": "\u231E",
+  "&dlcrop;": "\u230D",
+  "&dollar;": "$",
+  "&dopf;": "\u{1D555}",
+  "&dot;": "\u02D9",
+  "&doteq;": "\u2250",
+  "&doteqdot;": "\u2251",
+  "&dotminus;": "\u2238",
+  "&dotplus;": "\u2214",
+  "&dotsquare;": "\u22A1",
+  "&doublebarwedge;": "\u2306",
+  "&downarrow;": "\u2193",
+  "&downdownarrows;": "\u21CA",
+  "&downharpoonleft;": "\u21C3",
+  "&downharpoonright;": "\u21C2",
+  "&drbkarow;": "\u2910",
+  "&drcorn;": "\u231F",
+  "&drcrop;": "\u230C",
+  "&dscr;": "\u{1D4B9}",
+  "&dscy;": "\u0455",
+  "&dsol;": "\u29F6",
+  "&dstrok;": "\u0111",
+  "&dtdot;": "\u22F1",
+  "&dtri;": "\u25BF",
+  "&dtrif;": "\u25BE",
+  "&duarr;": "\u21F5",
+  "&duhar;": "\u296F",
+  "&dwangle;": "\u29A6",
+  "&dzcy;": "\u045F",
+  "&dzigrarr;": "\u27FF",
+  "&eDDot;": "\u2A77",
+  "&eDot;": "\u2251",
+  "&eacute": "\xE9",
+  "&eacute;": "\xE9",
+  "&easter;": "\u2A6E",
+  "&ecaron;": "\u011B",
+  "&ecir;": "\u2256",
+  "&ecirc": "\xEA",
+  "&ecirc;": "\xEA",
+  "&ecolon;": "\u2255",
+  "&ecy;": "\u044D",
+  "&edot;": "\u0117",
+  "&ee;": "\u2147",
+  "&efDot;": "\u2252",
+  "&efr;": "\u{1D522}",
+  "&eg;": "\u2A9A",
+  "&egrave": "\xE8",
+  "&egrave;": "\xE8",
+  "&egs;": "\u2A96",
+  "&egsdot;": "\u2A98",
+  "&el;": "\u2A99",
+  "&elinters;": "\u23E7",
+  "&ell;": "\u2113",
+  "&els;": "\u2A95",
+  "&elsdot;": "\u2A97",
+  "&emacr;": "\u0113",
+  "&empty;": "\u2205",
+  "&emptyset;": "\u2205",
+  "&emptyv;": "\u2205",
+  "&emsp13;": "\u2004",
+  "&emsp14;": "\u2005",
+  "&emsp;": "\u2003",
+  "&eng;": "\u014B",
+  "&ensp;": "\u2002",
+  "&eogon;": "\u0119",
+  "&eopf;": "\u{1D556}",
+  "&epar;": "\u22D5",
+  "&eparsl;": "\u29E3",
+  "&eplus;": "\u2A71",
+  "&epsi;": "\u03B5",
+  "&epsilon;": "\u03B5",
+  "&epsiv;": "\u03F5",
+  "&eqcirc;": "\u2256",
+  "&eqcolon;": "\u2255",
+  "&eqsim;": "\u2242",
+  "&eqslantgtr;": "\u2A96",
+  "&eqslantless;": "\u2A95",
+  "&equals;": "=",
+  "&equest;": "\u225F",
+  "&equiv;": "\u2261",
+  "&equivDD;": "\u2A78",
+  "&eqvparsl;": "\u29E5",
+  "&erDot;": "\u2253",
+  "&erarr;": "\u2971",
+  "&escr;": "\u212F",
+  "&esdot;": "\u2250",
+  "&esim;": "\u2242",
+  "&eta;": "\u03B7",
+  "&eth": "\xF0",
+  "&eth;": "\xF0",
+  "&euml": "\xEB",
+  "&euml;": "\xEB",
+  "&euro;": "\u20AC",
+  "&excl;": "!",
+  "&exist;": "\u2203",
+  "&expectation;": "\u2130",
+  "&exponentiale;": "\u2147",
+  "&fallingdotseq;": "\u2252",
+  "&fcy;": "\u0444",
+  "&female;": "\u2640",
+  "&ffilig;": "\uFB03",
+  "&fflig;": "\uFB00",
+  "&ffllig;": "\uFB04",
+  "&ffr;": "\u{1D523}",
+  "&filig;": "\uFB01",
+  "&fjlig;": "fj",
+  "&flat;": "\u266D",
+  "&fllig;": "\uFB02",
+  "&fltns;": "\u25B1",
+  "&fnof;": "\u0192",
+  "&fopf;": "\u{1D557}",
+  "&forall;": "\u2200",
+  "&fork;": "\u22D4",
+  "&forkv;": "\u2AD9",
+  "&fpartint;": "\u2A0D",
+  "&frac12": "\xBD",
+  "&frac12;": "\xBD",
+  "&frac13;": "\u2153",
+  "&frac14": "\xBC",
+  "&frac14;": "\xBC",
+  "&frac15;": "\u2155",
+  "&frac16;": "\u2159",
+  "&frac18;": "\u215B",
+  "&frac23;": "\u2154",
+  "&frac25;": "\u2156",
+  "&frac34": "\xBE",
+  "&frac34;": "\xBE",
+  "&frac35;": "\u2157",
+  "&frac38;": "\u215C",
+  "&frac45;": "\u2158",
+  "&frac56;": "\u215A",
+  "&frac58;": "\u215D",
+  "&frac78;": "\u215E",
+  "&frasl;": "\u2044",
+  "&frown;": "\u2322",
+  "&fscr;": "\u{1D4BB}",
+  "&gE;": "\u2267",
+  "&gEl;": "\u2A8C",
+  "&gacute;": "\u01F5",
+  "&gamma;": "\u03B3",
+  "&gammad;": "\u03DD",
+  "&gap;": "\u2A86",
+  "&gbreve;": "\u011F",
+  "&gcirc;": "\u011D",
+  "&gcy;": "\u0433",
+  "&gdot;": "\u0121",
+  "&ge;": "\u2265",
+  "&gel;": "\u22DB",
+  "&geq;": "\u2265",
+  "&geqq;": "\u2267",
+  "&geqslant;": "\u2A7E",
+  "&ges;": "\u2A7E",
+  "&gescc;": "\u2AA9",
+  "&gesdot;": "\u2A80",
+  "&gesdoto;": "\u2A82",
+  "&gesdotol;": "\u2A84",
+  "&gesl;": "\u22DB\uFE00",
+  "&gesles;": "\u2A94",
+  "&gfr;": "\u{1D524}",
+  "&gg;": "\u226B",
+  "&ggg;": "\u22D9",
+  "&gimel;": "\u2137",
+  "&gjcy;": "\u0453",
+  "&gl;": "\u2277",
+  "&glE;": "\u2A92",
+  "&gla;": "\u2AA5",
+  "&glj;": "\u2AA4",
+  "&gnE;": "\u2269",
+  "&gnap;": "\u2A8A",
+  "&gnapprox;": "\u2A8A",
+  "&gne;": "\u2A88",
+  "&gneq;": "\u2A88",
+  "&gneqq;": "\u2269",
+  "&gnsim;": "\u22E7",
+  "&gopf;": "\u{1D558}",
+  "&grave;": "`",
+  "&gscr;": "\u210A",
+  "&gsim;": "\u2273",
+  "&gsime;": "\u2A8E",
+  "&gsiml;": "\u2A90",
+  "&gt": ">",
+  "&gt;": ">",
+  "&gtcc;": "\u2AA7",
+  "&gtcir;": "\u2A7A",
+  "&gtdot;": "\u22D7",
+  "&gtlPar;": "\u2995",
+  "&gtquest;": "\u2A7C",
+  "&gtrapprox;": "\u2A86",
+  "&gtrarr;": "\u2978",
+  "&gtrdot;": "\u22D7",
+  "&gtreqless;": "\u22DB",
+  "&gtreqqless;": "\u2A8C",
+  "&gtrless;": "\u2277",
+  "&gtrsim;": "\u2273",
+  "&gvertneqq;": "\u2269\uFE00",
+  "&gvnE;": "\u2269\uFE00",
+  "&hArr;": "\u21D4",
+  "&hairsp;": "\u200A",
+  "&half;": "\xBD",
+  "&hamilt;": "\u210B",
+  "&hardcy;": "\u044A",
+  "&harr;": "\u2194",
+  "&harrcir;": "\u2948",
+  "&harrw;": "\u21AD",
+  "&hbar;": "\u210F",
+  "&hcirc;": "\u0125",
+  "&hearts;": "\u2665",
+  "&heartsuit;": "\u2665",
+  "&hellip;": "\u2026",
+  "&hercon;": "\u22B9",
+  "&hfr;": "\u{1D525}",
+  "&hksearow;": "\u2925",
+  "&hkswarow;": "\u2926",
+  "&hoarr;": "\u21FF",
+  "&homtht;": "\u223B",
+  "&hookleftarrow;": "\u21A9",
+  "&hookrightarrow;": "\u21AA",
+  "&hopf;": "\u{1D559}",
+  "&horbar;": "\u2015",
+  "&hscr;": "\u{1D4BD}",
+  "&hslash;": "\u210F",
+  "&hstrok;": "\u0127",
+  "&hybull;": "\u2043",
+  "&hyphen;": "\u2010",
+  "&iacute": "\xED",
+  "&iacute;": "\xED",
+  "&ic;": "\u2063",
+  "&icirc": "\xEE",
+  "&icirc;": "\xEE",
+  "&icy;": "\u0438",
+  "&iecy;": "\u0435",
+  "&iexcl": "\xA1",
+  "&iexcl;": "\xA1",
+  "&iff;": "\u21D4",
+  "&ifr;": "\u{1D526}",
+  "&igrave": "\xEC",
+  "&igrave;": "\xEC",
+  "&ii;": "\u2148",
+  "&iiiint;": "\u2A0C",
+  "&iiint;": "\u222D",
+  "&iinfin;": "\u29DC",
+  "&iiota;": "\u2129",
+  "&ijlig;": "\u0133",
+  "&imacr;": "\u012B",
+  "&image;": "\u2111",
+  "&imagline;": "\u2110",
+  "&imagpart;": "\u2111",
+  "&imath;": "\u0131",
+  "&imof;": "\u22B7",
+  "&imped;": "\u01B5",
+  "&in;": "\u2208",
+  "&incare;": "\u2105",
+  "&infin;": "\u221E",
+  "&infintie;": "\u29DD",
+  "&inodot;": "\u0131",
+  "&int;": "\u222B",
+  "&intcal;": "\u22BA",
+  "&integers;": "\u2124",
+  "&intercal;": "\u22BA",
+  "&intlarhk;": "\u2A17",
+  "&intprod;": "\u2A3C",
+  "&iocy;": "\u0451",
+  "&iogon;": "\u012F",
+  "&iopf;": "\u{1D55A}",
+  "&iota;": "\u03B9",
+  "&iprod;": "\u2A3C",
+  "&iquest": "\xBF",
+  "&iquest;": "\xBF",
+  "&iscr;": "\u{1D4BE}",
+  "&isin;": "\u2208",
+  "&isinE;": "\u22F9",
+  "&isindot;": "\u22F5",
+  "&isins;": "\u22F4",
+  "&isinsv;": "\u22F3",
+  "&isinv;": "\u2208",
+  "&it;": "\u2062",
+  "&itilde;": "\u0129",
+  "&iukcy;": "\u0456",
+  "&iuml": "\xEF",
+  "&iuml;": "\xEF",
+  "&jcirc;": "\u0135",
+  "&jcy;": "\u0439",
+  "&jfr;": "\u{1D527}",
+  "&jmath;": "\u0237",
+  "&jopf;": "\u{1D55B}",
+  "&jscr;": "\u{1D4BF}",
+  "&jsercy;": "\u0458",
+  "&jukcy;": "\u0454",
+  "&kappa;": "\u03BA",
+  "&kappav;": "\u03F0",
+  "&kcedil;": "\u0137",
+  "&kcy;": "\u043A",
+  "&kfr;": "\u{1D528}",
+  "&kgreen;": "\u0138",
+  "&khcy;": "\u0445",
+  "&kjcy;": "\u045C",
+  "&kopf;": "\u{1D55C}",
+  "&kscr;": "\u{1D4C0}",
+  "&lAarr;": "\u21DA",
+  "&lArr;": "\u21D0",
+  "&lAtail;": "\u291B",
+  "&lBarr;": "\u290E",
+  "&lE;": "\u2266",
+  "&lEg;": "\u2A8B",
+  "&lHar;": "\u2962",
+  "&lacute;": "\u013A",
+  "&laemptyv;": "\u29B4",
+  "&lagran;": "\u2112",
+  "&lambda;": "\u03BB",
+  "&lang;": "\u27E8",
+  "&langd;": "\u2991",
+  "&langle;": "\u27E8",
+  "&lap;": "\u2A85",
+  "&laquo": "\xAB",
+  "&laquo;": "\xAB",
+  "&larr;": "\u2190",
+  "&larrb;": "\u21E4",
+  "&larrbfs;": "\u291F",
+  "&larrfs;": "\u291D",
+  "&larrhk;": "\u21A9",
+  "&larrlp;": "\u21AB",
+  "&larrpl;": "\u2939",
+  "&larrsim;": "\u2973",
+  "&larrtl;": "\u21A2",
+  "&lat;": "\u2AAB",
+  "&latail;": "\u2919",
+  "&late;": "\u2AAD",
+  "&lates;": "\u2AAD\uFE00",
+  "&lbarr;": "\u290C",
+  "&lbbrk;": "\u2772",
+  "&lbrace;": "{",
+  "&lbrack;": "[",
+  "&lbrke;": "\u298B",
+  "&lbrksld;": "\u298F",
+  "&lbrkslu;": "\u298D",
+  "&lcaron;": "\u013E",
+  "&lcedil;": "\u013C",
+  "&lceil;": "\u2308",
+  "&lcub;": "{",
+  "&lcy;": "\u043B",
+  "&ldca;": "\u2936",
+  "&ldquo;": "\u201C",
+  "&ldquor;": "\u201E",
+  "&ldrdhar;": "\u2967",
+  "&ldrushar;": "\u294B",
+  "&ldsh;": "\u21B2",
+  "&le;": "\u2264",
+  "&leftarrow;": "\u2190",
+  "&leftarrowtail;": "\u21A2",
+  "&leftharpoondown;": "\u21BD",
+  "&leftharpoonup;": "\u21BC",
+  "&leftleftarrows;": "\u21C7",
+  "&leftrightarrow;": "\u2194",
+  "&leftrightarrows;": "\u21C6",
+  "&leftrightharpoons;": "\u21CB",
+  "&leftrightsquigarrow;": "\u21AD",
+  "&leftthreetimes;": "\u22CB",
+  "&leg;": "\u22DA",
+  "&leq;": "\u2264",
+  "&leqq;": "\u2266",
+  "&leqslant;": "\u2A7D",
+  "&les;": "\u2A7D",
+  "&lescc;": "\u2AA8",
+  "&lesdot;": "\u2A7F",
+  "&lesdoto;": "\u2A81",
+  "&lesdotor;": "\u2A83",
+  "&lesg;": "\u22DA\uFE00",
+  "&lesges;": "\u2A93",
+  "&lessapprox;": "\u2A85",
+  "&lessdot;": "\u22D6",
+  "&lesseqgtr;": "\u22DA",
+  "&lesseqqgtr;": "\u2A8B",
+  "&lessgtr;": "\u2276",
+  "&lesssim;": "\u2272",
+  "&lfisht;": "\u297C",
+  "&lfloor;": "\u230A",
+  "&lfr;": "\u{1D529}",
+  "&lg;": "\u2276",
+  "&lgE;": "\u2A91",
+  "&lhard;": "\u21BD",
+  "&lharu;": "\u21BC",
+  "&lharul;": "\u296A",
+  "&lhblk;": "\u2584",
+  "&ljcy;": "\u0459",
+  "&ll;": "\u226A",
+  "&llarr;": "\u21C7",
+  "&llcorner;": "\u231E",
+  "&llhard;": "\u296B",
+  "&lltri;": "\u25FA",
+  "&lmidot;": "\u0140",
+  "&lmoust;": "\u23B0",
+  "&lmoustache;": "\u23B0",
+  "&lnE;": "\u2268",
+  "&lnap;": "\u2A89",
+  "&lnapprox;": "\u2A89",
+  "&lne;": "\u2A87",
+  "&lneq;": "\u2A87",
+  "&lneqq;": "\u2268",
+  "&lnsim;": "\u22E6",
+  "&loang;": "\u27EC",
+  "&loarr;": "\u21FD",
+  "&lobrk;": "\u27E6",
+  "&longleftarrow;": "\u27F5",
+  "&longleftrightarrow;": "\u27F7",
+  "&longmapsto;": "\u27FC",
+  "&longrightarrow;": "\u27F6",
+  "&looparrowleft;": "\u21AB",
+  "&looparrowright;": "\u21AC",
+  "&lopar;": "\u2985",
+  "&lopf;": "\u{1D55D}",
+  "&loplus;": "\u2A2D",
+  "&lotimes;": "\u2A34",
+  "&lowast;": "\u2217",
+  "&lowbar;": "_",
+  "&loz;": "\u25CA",
+  "&lozenge;": "\u25CA",
+  "&lozf;": "\u29EB",
+  "&lpar;": "(",
+  "&lparlt;": "\u2993",
+  "&lrarr;": "\u21C6",
+  "&lrcorner;": "\u231F",
+  "&lrhar;": "\u21CB",
+  "&lrhard;": "\u296D",
+  "&lrm;": "\u200E",
+  "&lrtri;": "\u22BF",
+  "&lsaquo;": "\u2039",
+  "&lscr;": "\u{1D4C1}",
+  "&lsh;": "\u21B0",
+  "&lsim;": "\u2272",
+  "&lsime;": "\u2A8D",
+  "&lsimg;": "\u2A8F",
+  "&lsqb;": "[",
+  "&lsquo;": "\u2018",
+  "&lsquor;": "\u201A",
+  "&lstrok;": "\u0142",
+  "&lt": "<",
+  "&lt;": "<",
+  "&ltcc;": "\u2AA6",
+  "&ltcir;": "\u2A79",
+  "&ltdot;": "\u22D6",
+  "&lthree;": "\u22CB",
+  "&ltimes;": "\u22C9",
+  "&ltlarr;": "\u2976",
+  "&ltquest;": "\u2A7B",
+  "&ltrPar;": "\u2996",
+  "&ltri;": "\u25C3",
+  "&ltrie;": "\u22B4",
+  "&ltrif;": "\u25C2",
+  "&lurdshar;": "\u294A",
+  "&luruhar;": "\u2966",
+  "&lvertneqq;": "\u2268\uFE00",
+  "&lvnE;": "\u2268\uFE00",
+  "&mDDot;": "\u223A",
+  "&macr": "\xAF",
+  "&macr;": "\xAF",
+  "&male;": "\u2642",
+  "&malt;": "\u2720",
+  "&maltese;": "\u2720",
+  "&map;": "\u21A6",
+  "&mapsto;": "\u21A6",
+  "&mapstodown;": "\u21A7",
+  "&mapstoleft;": "\u21A4",
+  "&mapstoup;": "\u21A5",
+  "&marker;": "\u25AE",
+  "&mcomma;": "\u2A29",
+  "&mcy;": "\u043C",
+  "&mdash;": "\u2014",
+  "&measuredangle;": "\u2221",
+  "&mfr;": "\u{1D52A}",
+  "&mho;": "\u2127",
+  "&micro": "\xB5",
+  "&micro;": "\xB5",
+  "&mid;": "\u2223",
+  "&midast;": "*",
+  "&midcir;": "\u2AF0",
+  "&middot": "\xB7",
+  "&middot;": "\xB7",
+  "&minus;": "\u2212",
+  "&minusb;": "\u229F",
+  "&minusd;": "\u2238",
+  "&minusdu;": "\u2A2A",
+  "&mlcp;": "\u2ADB",
+  "&mldr;": "\u2026",
+  "&mnplus;": "\u2213",
+  "&models;": "\u22A7",
+  "&mopf;": "\u{1D55E}",
+  "&mp;": "\u2213",
+  "&mscr;": "\u{1D4C2}",
+  "&mstpos;": "\u223E",
+  "&mu;": "\u03BC",
+  "&multimap;": "\u22B8",
+  "&mumap;": "\u22B8",
+  "&nGg;": "\u22D9\u0338",
+  "&nGt;": "\u226B\u20D2",
+  "&nGtv;": "\u226B\u0338",
+  "&nLeftarrow;": "\u21CD",
+  "&nLeftrightarrow;": "\u21CE",
+  "&nLl;": "\u22D8\u0338",
+  "&nLt;": "\u226A\u20D2",
+  "&nLtv;": "\u226A\u0338",
+  "&nRightarrow;": "\u21CF",
+  "&nVDash;": "\u22AF",
+  "&nVdash;": "\u22AE",
+  "&nabla;": "\u2207",
+  "&nacute;": "\u0144",
+  "&nang;": "\u2220\u20D2",
+  "&nap;": "\u2249",
+  "&napE;": "\u2A70\u0338",
+  "&napid;": "\u224B\u0338",
+  "&napos;": "\u0149",
+  "&napprox;": "\u2249",
+  "&natur;": "\u266E",
+  "&natural;": "\u266E",
+  "&naturals;": "\u2115",
+  "&nbsp": "\xA0",
+  "&nbsp;": "\xA0",
+  "&nbump;": "\u224E\u0338",
+  "&nbumpe;": "\u224F\u0338",
+  "&ncap;": "\u2A43",
+  "&ncaron;": "\u0148",
+  "&ncedil;": "\u0146",
+  "&ncong;": "\u2247",
+  "&ncongdot;": "\u2A6D\u0338",
+  "&ncup;": "\u2A42",
+  "&ncy;": "\u043D",
+  "&ndash;": "\u2013",
+  "&ne;": "\u2260",
+  "&neArr;": "\u21D7",
+  "&nearhk;": "\u2924",
+  "&nearr;": "\u2197",
+  "&nearrow;": "\u2197",
+  "&nedot;": "\u2250\u0338",
+  "&nequiv;": "\u2262",
+  "&nesear;": "\u2928",
+  "&nesim;": "\u2242\u0338",
+  "&nexist;": "\u2204",
+  "&nexists;": "\u2204",
+  "&nfr;": "\u{1D52B}",
+  "&ngE;": "\u2267\u0338",
+  "&nge;": "\u2271",
+  "&ngeq;": "\u2271",
+  "&ngeqq;": "\u2267\u0338",
+  "&ngeqslant;": "\u2A7E\u0338",
+  "&nges;": "\u2A7E\u0338",
+  "&ngsim;": "\u2275",
+  "&ngt;": "\u226F",
+  "&ngtr;": "\u226F",
+  "&nhArr;": "\u21CE",
+  "&nharr;": "\u21AE",
+  "&nhpar;": "\u2AF2",
+  "&ni;": "\u220B",
+  "&nis;": "\u22FC",
+  "&nisd;": "\u22FA",
+  "&niv;": "\u220B",
+  "&njcy;": "\u045A",
+  "&nlArr;": "\u21CD",
+  "&nlE;": "\u2266\u0338",
+  "&nlarr;": "\u219A",
+  "&nldr;": "\u2025",
+  "&nle;": "\u2270",
+  "&nleftarrow;": "\u219A",
+  "&nleftrightarrow;": "\u21AE",
+  "&nleq;": "\u2270",
+  "&nleqq;": "\u2266\u0338",
+  "&nleqslant;": "\u2A7D\u0338",
+  "&nles;": "\u2A7D\u0338",
+  "&nless;": "\u226E",
+  "&nlsim;": "\u2274",
+  "&nlt;": "\u226E",
+  "&nltri;": "\u22EA",
+  "&nltrie;": "\u22EC",
+  "&nmid;": "\u2224",
+  "&nopf;": "\u{1D55F}",
+  "&not": "\xAC",
+  "&not;": "\xAC",
+  "&notin;": "\u2209",
+  "&notinE;": "\u22F9\u0338",
+  "&notindot;": "\u22F5\u0338",
+  "&notinva;": "\u2209",
+  "&notinvb;": "\u22F7",
+  "&notinvc;": "\u22F6",
+  "&notni;": "\u220C",
+  "&notniva;": "\u220C",
+  "&notnivb;": "\u22FE",
+  "&notnivc;": "\u22FD",
+  "&npar;": "\u2226",
+  "&nparallel;": "\u2226",
+  "&nparsl;": "\u2AFD\u20E5",
+  "&npart;": "\u2202\u0338",
+  "&npolint;": "\u2A14",
+  "&npr;": "\u2280",
+  "&nprcue;": "\u22E0",
+  "&npre;": "\u2AAF\u0338",
+  "&nprec;": "\u2280",
+  "&npreceq;": "\u2AAF\u0338",
+  "&nrArr;": "\u21CF",
+  "&nrarr;": "\u219B",
+  "&nrarrc;": "\u2933\u0338",
+  "&nrarrw;": "\u219D\u0338",
+  "&nrightarrow;": "\u219B",
+  "&nrtri;": "\u22EB",
+  "&nrtrie;": "\u22ED",
+  "&nsc;": "\u2281",
+  "&nsccue;": "\u22E1",
+  "&nsce;": "\u2AB0\u0338",
+  "&nscr;": "\u{1D4C3}",
+  "&nshortmid;": "\u2224",
+  "&nshortparallel;": "\u2226",
+  "&nsim;": "\u2241",
+  "&nsime;": "\u2244",
+  "&nsimeq;": "\u2244",
+  "&nsmid;": "\u2224",
+  "&nspar;": "\u2226",
+  "&nsqsube;": "\u22E2",
+  "&nsqsupe;": "\u22E3",
+  "&nsub;": "\u2284",
+  "&nsubE;": "\u2AC5\u0338",
+  "&nsube;": "\u2288",
+  "&nsubset;": "\u2282\u20D2",
+  "&nsubseteq;": "\u2288",
+  "&nsubseteqq;": "\u2AC5\u0338",
+  "&nsucc;": "\u2281",
+  "&nsucceq;": "\u2AB0\u0338",
+  "&nsup;": "\u2285",
+  "&nsupE;": "\u2AC6\u0338",
+  "&nsupe;": "\u2289",
+  "&nsupset;": "\u2283\u20D2",
+  "&nsupseteq;": "\u2289",
+  "&nsupseteqq;": "\u2AC6\u0338",
+  "&ntgl;": "\u2279",
+  "&ntilde": "\xF1",
+  "&ntilde;": "\xF1",
+  "&ntlg;": "\u2278",
+  "&ntriangleleft;": "\u22EA",
+  "&ntrianglelefteq;": "\u22EC",
+  "&ntriangleright;": "\u22EB",
+  "&ntrianglerighteq;": "\u22ED",
+  "&nu;": "\u03BD",
+  "&num;": "#",
+  "&numero;": "\u2116",
+  "&numsp;": "\u2007",
+  "&nvDash;": "\u22AD",
+  "&nvHarr;": "\u2904",
+  "&nvap;": "\u224D\u20D2",
+  "&nvdash;": "\u22AC",
+  "&nvge;": "\u2265\u20D2",
+  "&nvgt;": ">\u20D2",
+  "&nvinfin;": "\u29DE",
+  "&nvlArr;": "\u2902",
+  "&nvle;": "\u2264\u20D2",
+  "&nvlt;": "<\u20D2",
+  "&nvltrie;": "\u22B4\u20D2",
+  "&nvrArr;": "\u2903",
+  "&nvrtrie;": "\u22B5\u20D2",
+  "&nvsim;": "\u223C\u20D2",
+  "&nwArr;": "\u21D6",
+  "&nwarhk;": "\u2923",
+  "&nwarr;": "\u2196",
+  "&nwarrow;": "\u2196",
+  "&nwnear;": "\u2927",
+  "&oS;": "\u24C8",
+  "&oacute": "\xF3",
+  "&oacute;": "\xF3",
+  "&oast;": "\u229B",
+  "&ocir;": "\u229A",
+  "&ocirc": "\xF4",
+  "&ocirc;": "\xF4",
+  "&ocy;": "\u043E",
+  "&odash;": "\u229D",
+  "&odblac;": "\u0151",
+  "&odiv;": "\u2A38",
+  "&odot;": "\u2299",
+  "&odsold;": "\u29BC",
+  "&oelig;": "\u0153",
+  "&ofcir;": "\u29BF",
+  "&ofr;": "\u{1D52C}",
+  "&ogon;": "\u02DB",
+  "&ograve": "\xF2",
+  "&ograve;": "\xF2",
+  "&ogt;": "\u29C1",
+  "&ohbar;": "\u29B5",
+  "&ohm;": "\u03A9",
+  "&oint;": "\u222E",
+  "&olarr;": "\u21BA",
+  "&olcir;": "\u29BE",
+  "&olcross;": "\u29BB",
+  "&oline;": "\u203E",
+  "&olt;": "\u29C0",
+  "&omacr;": "\u014D",
+  "&omega;": "\u03C9",
+  "&omicron;": "\u03BF",
+  "&omid;": "\u29B6",
+  "&ominus;": "\u2296",
+  "&oopf;": "\u{1D560}",
+  "&opar;": "\u29B7",
+  "&operp;": "\u29B9",
+  "&oplus;": "\u2295",
+  "&or;": "\u2228",
+  "&orarr;": "\u21BB",
+  "&ord;": "\u2A5D",
+  "&order;": "\u2134",
+  "&orderof;": "\u2134",
+  "&ordf": "\xAA",
+  "&ordf;": "\xAA",
+  "&ordm": "\xBA",
+  "&ordm;": "\xBA",
+  "&origof;": "\u22B6",
+  "&oror;": "\u2A56",
+  "&orslope;": "\u2A57",
+  "&orv;": "\u2A5B",
+  "&oscr;": "\u2134",
+  "&oslash": "\xF8",
+  "&oslash;": "\xF8",
+  "&osol;": "\u2298",
+  "&otilde": "\xF5",
+  "&otilde;": "\xF5",
+  "&otimes;": "\u2297",
+  "&otimesas;": "\u2A36",
+  "&ouml": "\xF6",
+  "&ouml;": "\xF6",
+  "&ovbar;": "\u233D",
+  "&par;": "\u2225",
+  "&para": "\xB6",
+  "&para;": "\xB6",
+  "&parallel;": "\u2225",
+  "&parsim;": "\u2AF3",
+  "&parsl;": "\u2AFD",
+  "&part;": "\u2202",
+  "&pcy;": "\u043F",
+  "&percnt;": "%",
+  "&period;": ".",
+  "&permil;": "\u2030",
+  "&perp;": "\u22A5",
+  "&pertenk;": "\u2031",
+  "&pfr;": "\u{1D52D}",
+  "&phi;": "\u03C6",
+  "&phiv;": "\u03D5",
+  "&phmmat;": "\u2133",
+  "&phone;": "\u260E",
+  "&pi;": "\u03C0",
+  "&pitchfork;": "\u22D4",
+  "&piv;": "\u03D6",
+  "&planck;": "\u210F",
+  "&planckh;": "\u210E",
+  "&plankv;": "\u210F",
+  "&plus;": "+",
+  "&plusacir;": "\u2A23",
+  "&plusb;": "\u229E",
+  "&pluscir;": "\u2A22",
+  "&plusdo;": "\u2214",
+  "&plusdu;": "\u2A25",
+  "&pluse;": "\u2A72",
+  "&plusmn": "\xB1",
+  "&plusmn;": "\xB1",
+  "&plussim;": "\u2A26",
+  "&plustwo;": "\u2A27",
+  "&pm;": "\xB1",
+  "&pointint;": "\u2A15",
+  "&popf;": "\u{1D561}",
+  "&pound": "\xA3",
+  "&pound;": "\xA3",
+  "&pr;": "\u227A",
+  "&prE;": "\u2AB3",
+  "&prap;": "\u2AB7",
+  "&prcue;": "\u227C",
+  "&pre;": "\u2AAF",
+  "&prec;": "\u227A",
+  "&precapprox;": "\u2AB7",
+  "&preccurlyeq;": "\u227C",
+  "&preceq;": "\u2AAF",
+  "&precnapprox;": "\u2AB9",
+  "&precneqq;": "\u2AB5",
+  "&precnsim;": "\u22E8",
+  "&precsim;": "\u227E",
+  "&prime;": "\u2032",
+  "&primes;": "\u2119",
+  "&prnE;": "\u2AB5",
+  "&prnap;": "\u2AB9",
+  "&prnsim;": "\u22E8",
+  "&prod;": "\u220F",
+  "&profalar;": "\u232E",
+  "&profline;": "\u2312",
+  "&profsurf;": "\u2313",
+  "&prop;": "\u221D",
+  "&propto;": "\u221D",
+  "&prsim;": "\u227E",
+  "&prurel;": "\u22B0",
+  "&pscr;": "\u{1D4C5}",
+  "&psi;": "\u03C8",
+  "&puncsp;": "\u2008",
+  "&qfr;": "\u{1D52E}",
+  "&qint;": "\u2A0C",
+  "&qopf;": "\u{1D562}",
+  "&qprime;": "\u2057",
+  "&qscr;": "\u{1D4C6}",
+  "&quaternions;": "\u210D",
+  "&quatint;": "\u2A16",
+  "&quest;": "?",
+  "&questeq;": "\u225F",
+  "&quot": '"',
+  "&quot;": '"',
+  "&rAarr;": "\u21DB",
+  "&rArr;": "\u21D2",
+  "&rAtail;": "\u291C",
+  "&rBarr;": "\u290F",
+  "&rHar;": "\u2964",
+  "&race;": "\u223D\u0331",
+  "&racute;": "\u0155",
+  "&radic;": "\u221A",
+  "&raemptyv;": "\u29B3",
+  "&rang;": "\u27E9",
+  "&rangd;": "\u2992",
+  "&range;": "\u29A5",
+  "&rangle;": "\u27E9",
+  "&raquo": "\xBB",
+  "&raquo;": "\xBB",
+  "&rarr;": "\u2192",
+  "&rarrap;": "\u2975",
+  "&rarrb;": "\u21E5",
+  "&rarrbfs;": "\u2920",
+  "&rarrc;": "\u2933",
+  "&rarrfs;": "\u291E",
+  "&rarrhk;": "\u21AA",
+  "&rarrlp;": "\u21AC",
+  "&rarrpl;": "\u2945",
+  "&rarrsim;": "\u2974",
+  "&rarrtl;": "\u21A3",
+  "&rarrw;": "\u219D",
+  "&ratail;": "\u291A",
+  "&ratio;": "\u2236",
+  "&rationals;": "\u211A",
+  "&rbarr;": "\u290D",
+  "&rbbrk;": "\u2773",
+  "&rbrace;": "}",
+  "&rbrack;": "]",
+  "&rbrke;": "\u298C",
+  "&rbrksld;": "\u298E",
+  "&rbrkslu;": "\u2990",
+  "&rcaron;": "\u0159",
+  "&rcedil;": "\u0157",
+  "&rceil;": "\u2309",
+  "&rcub;": "}",
+  "&rcy;": "\u0440",
+  "&rdca;": "\u2937",
+  "&rdldhar;": "\u2969",
+  "&rdquo;": "\u201D",
+  "&rdquor;": "\u201D",
+  "&rdsh;": "\u21B3",
+  "&real;": "\u211C",
+  "&realine;": "\u211B",
+  "&realpart;": "\u211C",
+  "&reals;": "\u211D",
+  "&rect;": "\u25AD",
+  "&reg": "\xAE",
+  "&reg;": "\xAE",
+  "&rfisht;": "\u297D",
+  "&rfloor;": "\u230B",
+  "&rfr;": "\u{1D52F}",
+  "&rhard;": "\u21C1",
+  "&rharu;": "\u21C0",
+  "&rharul;": "\u296C",
+  "&rho;": "\u03C1",
+  "&rhov;": "\u03F1",
+  "&rightarrow;": "\u2192",
+  "&rightarrowtail;": "\u21A3",
+  "&rightharpoondown;": "\u21C1",
+  "&rightharpoonup;": "\u21C0",
+  "&rightleftarrows;": "\u21C4",
+  "&rightleftharpoons;": "\u21CC",
+  "&rightrightarrows;": "\u21C9",
+  "&rightsquigarrow;": "\u219D",
+  "&rightthreetimes;": "\u22CC",
+  "&ring;": "\u02DA",
+  "&risingdotseq;": "\u2253",
+  "&rlarr;": "\u21C4",
+  "&rlhar;": "\u21CC",
+  "&rlm;": "\u200F",
+  "&rmoust;": "\u23B1",
+  "&rmoustache;": "\u23B1",
+  "&rnmid;": "\u2AEE",
+  "&roang;": "\u27ED",
+  "&roarr;": "\u21FE",
+  "&robrk;": "\u27E7",
+  "&ropar;": "\u2986",
+  "&ropf;": "\u{1D563}",
+  "&roplus;": "\u2A2E",
+  "&rotimes;": "\u2A35",
+  "&rpar;": ")",
+  "&rpargt;": "\u2994",
+  "&rppolint;": "\u2A12",
+  "&rrarr;": "\u21C9",
+  "&rsaquo;": "\u203A",
+  "&rscr;": "\u{1D4C7}",
+  "&rsh;": "\u21B1",
+  "&rsqb;": "]",
+  "&rsquo;": "\u2019",
+  "&rsquor;": "\u2019",
+  "&rthree;": "\u22CC",
+  "&rtimes;": "\u22CA",
+  "&rtri;": "\u25B9",
+  "&rtrie;": "\u22B5",
+  "&rtrif;": "\u25B8",
+  "&rtriltri;": "\u29CE",
+  "&ruluhar;": "\u2968",
+  "&rx;": "\u211E",
+  "&sacute;": "\u015B",
+  "&sbquo;": "\u201A",
+  "&sc;": "\u227B",
+  "&scE;": "\u2AB4",
+  "&scap;": "\u2AB8",
+  "&scaron;": "\u0161",
+  "&sccue;": "\u227D",
+  "&sce;": "\u2AB0",
+  "&scedil;": "\u015F",
+  "&scirc;": "\u015D",
+  "&scnE;": "\u2AB6",
+  "&scnap;": "\u2ABA",
+  "&scnsim;": "\u22E9",
+  "&scpolint;": "\u2A13",
+  "&scsim;": "\u227F",
+  "&scy;": "\u0441",
+  "&sdot;": "\u22C5",
+  "&sdotb;": "\u22A1",
+  "&sdote;": "\u2A66",
+  "&seArr;": "\u21D8",
+  "&searhk;": "\u2925",
+  "&searr;": "\u2198",
+  "&searrow;": "\u2198",
+  "&sect": "\xA7",
+  "&sect;": "\xA7",
+  "&semi;": ";",
+  "&seswar;": "\u2929",
+  "&setminus;": "\u2216",
+  "&setmn;": "\u2216",
+  "&sext;": "\u2736",
+  "&sfr;": "\u{1D530}",
+  "&sfrown;": "\u2322",
+  "&sharp;": "\u266F",
+  "&shchcy;": "\u0449",
+  "&shcy;": "\u0448",
+  "&shortmid;": "\u2223",
+  "&shortparallel;": "\u2225",
+  "&shy": "\xAD",
+  "&shy;": "\xAD",
+  "&sigma;": "\u03C3",
+  "&sigmaf;": "\u03C2",
+  "&sigmav;": "\u03C2",
+  "&sim;": "\u223C",
+  "&simdot;": "\u2A6A",
+  "&sime;": "\u2243",
+  "&simeq;": "\u2243",
+  "&simg;": "\u2A9E",
+  "&simgE;": "\u2AA0",
+  "&siml;": "\u2A9D",
+  "&simlE;": "\u2A9F",
+  "&simne;": "\u2246",
+  "&simplus;": "\u2A24",
+  "&simrarr;": "\u2972",
+  "&slarr;": "\u2190",
+  "&smallsetminus;": "\u2216",
+  "&smashp;": "\u2A33",
+  "&smeparsl;": "\u29E4",
+  "&smid;": "\u2223",
+  "&smile;": "\u2323",
+  "&smt;": "\u2AAA",
+  "&smte;": "\u2AAC",
+  "&smtes;": "\u2AAC\uFE00",
+  "&softcy;": "\u044C",
+  "&sol;": "/",
+  "&solb;": "\u29C4",
+  "&solbar;": "\u233F",
+  "&sopf;": "\u{1D564}",
+  "&spades;": "\u2660",
+  "&spadesuit;": "\u2660",
+  "&spar;": "\u2225",
+  "&sqcap;": "\u2293",
+  "&sqcaps;": "\u2293\uFE00",
+  "&sqcup;": "\u2294",
+  "&sqcups;": "\u2294\uFE00",
+  "&sqsub;": "\u228F",
+  "&sqsube;": "\u2291",
+  "&sqsubset;": "\u228F",
+  "&sqsubseteq;": "\u2291",
+  "&sqsup;": "\u2290",
+  "&sqsupe;": "\u2292",
+  "&sqsupset;": "\u2290",
+  "&sqsupseteq;": "\u2292",
+  "&squ;": "\u25A1",
+  "&square;": "\u25A1",
+  "&squarf;": "\u25AA",
+  "&squf;": "\u25AA",
+  "&srarr;": "\u2192",
+  "&sscr;": "\u{1D4C8}",
+  "&ssetmn;": "\u2216",
+  "&ssmile;": "\u2323",
+  "&sstarf;": "\u22C6",
+  "&star;": "\u2606",
+  "&starf;": "\u2605",
+  "&straightepsilon;": "\u03F5",
+  "&straightphi;": "\u03D5",
+  "&strns;": "\xAF",
+  "&sub;": "\u2282",
+  "&subE;": "\u2AC5",
+  "&subdot;": "\u2ABD",
+  "&sube;": "\u2286",
+  "&subedot;": "\u2AC3",
+  "&submult;": "\u2AC1",
+  "&subnE;": "\u2ACB",
+  "&subne;": "\u228A",
+  "&subplus;": "\u2ABF",
+  "&subrarr;": "\u2979",
+  "&subset;": "\u2282",
+  "&subseteq;": "\u2286",
+  "&subseteqq;": "\u2AC5",
+  "&subsetneq;": "\u228A",
+  "&subsetneqq;": "\u2ACB",
+  "&subsim;": "\u2AC7",
+  "&subsub;": "\u2AD5",
+  "&subsup;": "\u2AD3",
+  "&succ;": "\u227B",
+  "&succapprox;": "\u2AB8",
+  "&succcurlyeq;": "\u227D",
+  "&succeq;": "\u2AB0",
+  "&succnapprox;": "\u2ABA",
+  "&succneqq;": "\u2AB6",
+  "&succnsim;": "\u22E9",
+  "&succsim;": "\u227F",
+  "&sum;": "\u2211",
+  "&sung;": "\u266A",
+  "&sup1": "\xB9",
+  "&sup1;": "\xB9",
+  "&sup2": "\xB2",
+  "&sup2;": "\xB2",
+  "&sup3": "\xB3",
+  "&sup3;": "\xB3",
+  "&sup;": "\u2283",
+  "&supE;": "\u2AC6",
+  "&supdot;": "\u2ABE",
+  "&supdsub;": "\u2AD8",
+  "&supe;": "\u2287",
+  "&supedot;": "\u2AC4",
+  "&suphsol;": "\u27C9",
+  "&suphsub;": "\u2AD7",
+  "&suplarr;": "\u297B",
+  "&supmult;": "\u2AC2",
+  "&supnE;": "\u2ACC",
+  "&supne;": "\u228B",
+  "&supplus;": "\u2AC0",
+  "&supset;": "\u2283",
+  "&supseteq;": "\u2287",
+  "&supseteqq;": "\u2AC6",
+  "&supsetneq;": "\u228B",
+  "&supsetneqq;": "\u2ACC",
+  "&supsim;": "\u2AC8",
+  "&supsub;": "\u2AD4",
+  "&supsup;": "\u2AD6",
+  "&swArr;": "\u21D9",
+  "&swarhk;": "\u2926",
+  "&swarr;": "\u2199",
+  "&swarrow;": "\u2199",
+  "&swnwar;": "\u292A",
+  "&szlig": "\xDF",
+  "&szlig;": "\xDF",
+  "&target;": "\u2316",
+  "&tau;": "\u03C4",
+  "&tbrk;": "\u23B4",
+  "&tcaron;": "\u0165",
+  "&tcedil;": "\u0163",
+  "&tcy;": "\u0442",
+  "&tdot;": "\u20DB",
+  "&telrec;": "\u2315",
+  "&tfr;": "\u{1D531}",
+  "&there4;": "\u2234",
+  "&therefore;": "\u2234",
+  "&theta;": "\u03B8",
+  "&thetasym;": "\u03D1",
+  "&thetav;": "\u03D1",
+  "&thickapprox;": "\u2248",
+  "&thicksim;": "\u223C",
+  "&thinsp;": "\u2009",
+  "&thkap;": "\u2248",
+  "&thksim;": "\u223C",
+  "&thorn": "\xFE",
+  "&thorn;": "\xFE",
+  "&tilde;": "\u02DC",
+  "&times": "\xD7",
+  "&times;": "\xD7",
+  "&timesb;": "\u22A0",
+  "&timesbar;": "\u2A31",
+  "&timesd;": "\u2A30",
+  "&tint;": "\u222D",
+  "&toea;": "\u2928",
+  "&top;": "\u22A4",
+  "&topbot;": "\u2336",
+  "&topcir;": "\u2AF1",
+  "&topf;": "\u{1D565}",
+  "&topfork;": "\u2ADA",
+  "&tosa;": "\u2929",
+  "&tprime;": "\u2034",
+  "&trade;": "\u2122",
+  "&triangle;": "\u25B5",
+  "&triangledown;": "\u25BF",
+  "&triangleleft;": "\u25C3",
+  "&trianglelefteq;": "\u22B4",
+  "&triangleq;": "\u225C",
+  "&triangleright;": "\u25B9",
+  "&trianglerighteq;": "\u22B5",
+  "&tridot;": "\u25EC",
+  "&trie;": "\u225C",
+  "&triminus;": "\u2A3A",
+  "&triplus;": "\u2A39",
+  "&trisb;": "\u29CD",
+  "&tritime;": "\u2A3B",
+  "&trpezium;": "\u23E2",
+  "&tscr;": "\u{1D4C9}",
+  "&tscy;": "\u0446",
+  "&tshcy;": "\u045B",
+  "&tstrok;": "\u0167",
+  "&twixt;": "\u226C",
+  "&twoheadleftarrow;": "\u219E",
+  "&twoheadrightarrow;": "\u21A0",
+  "&uArr;": "\u21D1",
+  "&uHar;": "\u2963",
+  "&uacute": "\xFA",
+  "&uacute;": "\xFA",
+  "&uarr;": "\u2191",
+  "&ubrcy;": "\u045E",
+  "&ubreve;": "\u016D",
+  "&ucirc": "\xFB",
+  "&ucirc;": "\xFB",
+  "&ucy;": "\u0443",
+  "&udarr;": "\u21C5",
+  "&udblac;": "\u0171",
+  "&udhar;": "\u296E",
+  "&ufisht;": "\u297E",
+  "&ufr;": "\u{1D532}",
+  "&ugrave": "\xF9",
+  "&ugrave;": "\xF9",
+  "&uharl;": "\u21BF",
+  "&uharr;": "\u21BE",
+  "&uhblk;": "\u2580",
+  "&ulcorn;": "\u231C",
+  "&ulcorner;": "\u231C",
+  "&ulcrop;": "\u230F",
+  "&ultri;": "\u25F8",
+  "&umacr;": "\u016B",
+  "&uml": "\xA8",
+  "&uml;": "\xA8",
+  "&uogon;": "\u0173",
+  "&uopf;": "\u{1D566}",
+  "&uparrow;": "\u2191",
+  "&updownarrow;": "\u2195",
+  "&upharpoonleft;": "\u21BF",
+  "&upharpoonright;": "\u21BE",
+  "&uplus;": "\u228E",
+  "&upsi;": "\u03C5",
+  "&upsih;": "\u03D2",
+  "&upsilon;": "\u03C5",
+  "&upuparrows;": "\u21C8",
+  "&urcorn;": "\u231D",
+  "&urcorner;": "\u231D",
+  "&urcrop;": "\u230E",
+  "&uring;": "\u016F",
+  "&urtri;": "\u25F9",
+  "&uscr;": "\u{1D4CA}",
+  "&utdot;": "\u22F0",
+  "&utilde;": "\u0169",
+  "&utri;": "\u25B5",
+  "&utrif;": "\u25B4",
+  "&uuarr;": "\u21C8",
+  "&uuml": "\xFC",
+  "&uuml;": "\xFC",
+  "&uwangle;": "\u29A7",
+  "&vArr;": "\u21D5",
+  "&vBar;": "\u2AE8",
+  "&vBarv;": "\u2AE9",
+  "&vDash;": "\u22A8",
+  "&vangrt;": "\u299C",
+  "&varepsilon;": "\u03F5",
+  "&varkappa;": "\u03F0",
+  "&varnothing;": "\u2205",
+  "&varphi;": "\u03D5",
+  "&varpi;": "\u03D6",
+  "&varpropto;": "\u221D",
+  "&varr;": "\u2195",
+  "&varrho;": "\u03F1",
+  "&varsigma;": "\u03C2",
+  "&varsubsetneq;": "\u228A\uFE00",
+  "&varsubsetneqq;": "\u2ACB\uFE00",
+  "&varsupsetneq;": "\u228B\uFE00",
+  "&varsupsetneqq;": "\u2ACC\uFE00",
+  "&vartheta;": "\u03D1",
+  "&vartriangleleft;": "\u22B2",
+  "&vartriangleright;": "\u22B3",
+  "&vcy;": "\u0432",
+  "&vdash;": "\u22A2",
+  "&vee;": "\u2228",
+  "&veebar;": "\u22BB",
+  "&veeeq;": "\u225A",
+  "&vellip;": "\u22EE",
+  "&verbar;": "|",
+  "&vert;": "|",
+  "&vfr;": "\u{1D533}",
+  "&vltri;": "\u22B2",
+  "&vnsub;": "\u2282\u20D2",
+  "&vnsup;": "\u2283\u20D2",
+  "&vopf;": "\u{1D567}",
+  "&vprop;": "\u221D",
+  "&vrtri;": "\u22B3",
+  "&vscr;": "\u{1D4CB}",
+  "&vsubnE;": "\u2ACB\uFE00",
+  "&vsubne;": "\u228A\uFE00",
+  "&vsupnE;": "\u2ACC\uFE00",
+  "&vsupne;": "\u228B\uFE00",
+  "&vzigzag;": "\u299A",
+  "&wcirc;": "\u0175",
+  "&wedbar;": "\u2A5F",
+  "&wedge;": "\u2227",
+  "&wedgeq;": "\u2259",
+  "&weierp;": "\u2118",
+  "&wfr;": "\u{1D534}",
+  "&wopf;": "\u{1D568}",
+  "&wp;": "\u2118",
+  "&wr;": "\u2240",
+  "&wreath;": "\u2240",
+  "&wscr;": "\u{1D4CC}",
+  "&xcap;": "\u22C2",
+  "&xcirc;": "\u25EF",
+  "&xcup;": "\u22C3",
+  "&xdtri;": "\u25BD",
+  "&xfr;": "\u{1D535}",
+  "&xhArr;": "\u27FA",
+  "&xharr;": "\u27F7",
+  "&xi;": "\u03BE",
+  "&xlArr;": "\u27F8",
+  "&xlarr;": "\u27F5",
+  "&xmap;": "\u27FC",
+  "&xnis;": "\u22FB",
+  "&xodot;": "\u2A00",
+  "&xopf;": "\u{1D569}",
+  "&xoplus;": "\u2A01",
+  "&xotime;": "\u2A02",
+  "&xrArr;": "\u27F9",
+  "&xrarr;": "\u27F6",
+  "&xscr;": "\u{1D4CD}",
+  "&xsqcup;": "\u2A06",
+  "&xuplus;": "\u2A04",
+  "&xutri;": "\u25B3",
+  "&xvee;": "\u22C1",
+  "&xwedge;": "\u22C0",
+  "&yacute": "\xFD",
+  "&yacute;": "\xFD",
+  "&yacy;": "\u044F",
+  "&ycirc;": "\u0177",
+  "&ycy;": "\u044B",
+  "&yen": "\xA5",
+  "&yen;": "\xA5",
+  "&yfr;": "\u{1D536}",
+  "&yicy;": "\u0457",
+  "&yopf;": "\u{1D56A}",
+  "&yscr;": "\u{1D4CE}",
+  "&yucy;": "\u044E",
+  "&yuml": "\xFF",
+  "&yuml;": "\xFF",
+  "&zacute;": "\u017A",
+  "&zcaron;": "\u017E",
+  "&zcy;": "\u0437",
+  "&zdot;": "\u017C",
+  "&zeetrf;": "\u2128",
+  "&zeta;": "\u03B6",
+  "&zfr;": "\u{1D537}",
+  "&zhcy;": "\u0436",
+  "&zigrarr;": "\u21DD",
+  "&zopf;": "\u{1D56B}",
+  "&zscr;": "\u{1D4CF}",
+  "&zwj;": "\u200D",
+  "&zwnj;": "\u200C"
+};
+var html_entities_default = htmlEntities;
+
+// node_modules/postal-mime/src/text-format.js
+function decodeHTMLEntities(str) {
+  return str.replace(/&(#\d+|#x[a-f0-9]+|[a-z]+\d*);?/gi, (match, entity) => {
+    if (typeof html_entities_default[match] === "string") {
+      return html_entities_default[match];
+    }
+    if (entity.charAt(0) !== "#" || match.charAt(match.length - 1) !== ";") {
+      return match;
+    }
+    let codePoint;
+    if (entity.charAt(1) === "x") {
+      codePoint = parseInt(entity.substr(2), 16);
+    } else {
+      codePoint = parseInt(entity.substr(1), 10);
+    }
+    let output = "";
+    if (codePoint >= 55296 && codePoint <= 57343 || codePoint > 1114111) {
+      return "\uFFFD";
+    }
+    if (codePoint > 65535) {
+      codePoint -= 65536;
+      output += String.fromCharCode(codePoint >>> 10 & 1023 | 55296);
+      codePoint = 56320 | codePoint & 1023;
+    }
+    output += String.fromCharCode(codePoint);
+    return output;
+  });
+}
+function escapeHtml(str) {
+  return str.trim().replace(/[<>"'?&]/g, (c) => {
+    let hex = c.charCodeAt(0).toString(16);
+    if (hex.length < 2) {
+      hex = "0" + hex;
+    }
+    return "&#x" + hex.toUpperCase() + ";";
+  });
+}
+function textToHtml(str) {
+  let html = escapeHtml(str).replace(/\n/g, "<br />");
+  return "<div>" + html + "</div>";
+}
+function htmlToText(str) {
+  str = str.replace(/\r?\n/g, "").replace(/<\!\-\-.*?\-\->/gi, " ").replace(/<br\b[^>]*>/gi, "\n").replace(/<\/?(p|div|table|tr|td|th)\b[^>]*>/gi, "\n\n").replace(/<script\b[^>]*>.*?<\/script\b[^>]*>/gi, " ").replace(/^.*<body\b[^>]*>/i, "").replace(/^.*<\/head\b[^>]*>/i, "").replace(/^.*<\!doctype\b[^>]*>/i, "").replace(/<\/body\b[^>]*>.*$/i, "").replace(/<\/html\b[^>]*>.*$/i, "").replace(/<a\b[^>]*href\s*=\s*["']?([^\s"']+)[^>]*>/gi, " ($1) ").replace(/<\/?(span|em|i|strong|b|u|a)\b[^>]*>/gi, "").replace(/<li\b[^>]*>[\n\u0001\s]*/gi, "* ").replace(/<hr\b[^>]*>/g, "\n-------------\n").replace(/<[^>]*>/g, " ").replace(/\u0001/g, "\n").replace(/[ \t]+/g, " ").replace(/^\s+$/gm, "").replace(/\n\n+/g, "\n\n").replace(/^\n+/, "\n").replace(/\n+$/, "\n");
+  str = decodeHTMLEntities(str);
+  return str;
+}
+function formatTextAddress(address) {
+  return [].concat(address.name || []).concat(address.name ? `<${address.address}>` : address.address).join(" ");
+}
+function formatTextAddresses(addresses) {
+  let parts = [];
+  let processAddress = (address, partCounter) => {
+    if (partCounter) {
+      parts.push(", ");
+    }
+    if (address.group) {
+      let groupStart = `${address.name}:`;
+      let groupEnd = `;`;
+      parts.push(groupStart);
+      address.group.forEach(processAddress);
+      parts.push(groupEnd);
+    } else {
+      parts.push(formatTextAddress(address));
+    }
+  };
+  addresses.forEach(processAddress);
+  return parts.join("");
+}
+function formatHtmlAddress(address) {
+  return `<a href="mailto:${escapeHtml(address.address)}" class="postal-email-address">${escapeHtml(address.name || `<${address.address}>`)}</a>`;
+}
+function formatHtmlAddresses(addresses) {
+  let parts = [];
+  let processAddress = (address, partCounter) => {
+    if (partCounter) {
+      parts.push('<span class="postal-email-address-separator">, </span>');
+    }
+    if (address.group) {
+      let groupStart = `<span class="postal-email-address-group">${escapeHtml(address.name)}:</span>`;
+      let groupEnd = `<span class="postal-email-address-group">;</span>`;
+      parts.push(groupStart);
+      address.group.forEach(processAddress);
+      parts.push(groupEnd);
+    } else {
+      parts.push(formatHtmlAddress(address));
+    }
+  };
+  addresses.forEach(processAddress);
+  return parts.join(" ");
+}
+function foldLines2(str, lineLength, afterSpace) {
+  str = (str || "").toString();
+  lineLength = lineLength || 76;
+  let pos = 0, len = str.length, result = "", line2, match;
+  while (pos < len) {
+    line2 = str.substr(pos, lineLength);
+    if (line2.length < lineLength) {
+      result += line2;
+      break;
+    }
+    if (match = line2.match(/^[^\n\r]*(\r?\n|\r)/)) {
+      line2 = match[0];
+      result += line2;
+      pos += line2.length;
+      continue;
+    } else if ((match = line2.match(/(\s+)[^\s]*$/)) && match[0].length - (afterSpace ? (match[1] || "").length : 0) < line2.length) {
+      line2 = line2.substr(0, line2.length - (match[0].length - (afterSpace ? (match[1] || "").length : 0)));
+    } else if (match = str.substr(pos + line2.length).match(/^[^\s]+(\s*)/)) {
+      line2 = line2 + match[0].substr(0, match[0].length - (!afterSpace ? (match[1] || "").length : 0));
+    }
+    result += line2;
+    pos += line2.length;
+    if (pos < len) {
+      result += "\r\n";
+    }
+  }
+  return result;
+}
+function formatTextHeader(message2) {
+  let rows = [];
+  if (message2.from) {
+    rows.push({ key: "From", val: formatTextAddress(message2.from) });
+  }
+  if (message2.subject) {
+    rows.push({ key: "Subject", val: message2.subject });
+  }
+  if (message2.date) {
+    let dateOptions = {
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+      hour12: false
+    };
+    let dateStr = typeof Intl === "undefined" ? message2.date : new Intl.DateTimeFormat("default", dateOptions).format(new Date(message2.date));
+    rows.push({ key: "Date", val: dateStr });
+  }
+  if (message2.to && message2.to.length) {
+    rows.push({ key: "To", val: formatTextAddresses(message2.to) });
+  }
+  if (message2.cc && message2.cc.length) {
+    rows.push({ key: "Cc", val: formatTextAddresses(message2.cc) });
+  }
+  if (message2.bcc && message2.bcc.length) {
+    rows.push({ key: "Bcc", val: formatTextAddresses(message2.bcc) });
+  }
+  let maxKeyLength = rows.map((r2) => r2.key.length).reduce((acc, cur) => {
+    return cur > acc ? cur : acc;
+  }, 0);
+  rows = rows.flatMap((row) => {
+    let sepLen = maxKeyLength - row.key.length;
+    let prefix = `${row.key}: ${" ".repeat(sepLen)}`;
+    let emptyPrefix = `${" ".repeat(row.key.length + 1)} ${" ".repeat(sepLen)}`;
+    let foldedLines = foldLines2(row.val, 80, true).split(/\r?\n/).map((line2) => line2.trim());
+    return foldedLines.map((line2, i2) => `${i2 ? emptyPrefix : prefix}${line2}`);
+  });
+  let maxLineLength = rows.map((r2) => r2.length).reduce((acc, cur) => {
+    return cur > acc ? cur : acc;
+  }, 0);
+  let lineMarker = "-".repeat(maxLineLength);
+  let template = `
+${lineMarker}
+${rows.join("\n")}
+${lineMarker}
+`;
+  return template;
+}
+function formatHtmlHeader(message2) {
+  let rows = [];
+  if (message2.from) {
+    rows.push(
+      `<div class="postal-email-header-key">From</div><div class="postal-email-header-value">${formatHtmlAddress(message2.from)}</div>`
+    );
+  }
+  if (message2.subject) {
+    rows.push(
+      `<div class="postal-email-header-key">Subject</div><div class="postal-email-header-value postal-email-header-subject">${escapeHtml(
+        message2.subject
+      )}</div>`
+    );
+  }
+  if (message2.date) {
+    let dateOptions = {
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+      hour12: false
+    };
+    let dateStr = typeof Intl === "undefined" ? message2.date : new Intl.DateTimeFormat("default", dateOptions).format(new Date(message2.date));
+    rows.push(
+      `<div class="postal-email-header-key">Date</div><div class="postal-email-header-value postal-email-header-date" data-date="${escapeHtml(
+        message2.date
+      )}">${escapeHtml(dateStr)}</div>`
+    );
+  }
+  if (message2.to && message2.to.length) {
+    rows.push(
+      `<div class="postal-email-header-key">To</div><div class="postal-email-header-value">${formatHtmlAddresses(message2.to)}</div>`
+    );
+  }
+  if (message2.cc && message2.cc.length) {
+    rows.push(
+      `<div class="postal-email-header-key">Cc</div><div class="postal-email-header-value">${formatHtmlAddresses(message2.cc)}</div>`
+    );
+  }
+  if (message2.bcc && message2.bcc.length) {
+    rows.push(
+      `<div class="postal-email-header-key">Bcc</div><div class="postal-email-header-value">${formatHtmlAddresses(message2.bcc)}</div>`
+    );
+  }
+  let template = `<div class="postal-email-header">${rows.length ? '<div class="postal-email-header-row">' : ""}${rows.join(
+    '</div>\n<div class="postal-email-header-row">'
+  )}${rows.length ? "</div>" : ""}</div>`;
+  return template;
+}
+
+// node_modules/postal-mime/src/address-parser.js
+function _handleAddress2(tokens, depth) {
+  let isGroup = false;
+  let state = "text";
+  let address;
+  let addresses = [];
+  let data = {
+    address: [],
+    comment: [],
+    group: [],
+    text: [],
+    textWasQuoted: []
+    // Track which text tokens came from inside quotes
+  };
+  let i2;
+  let len;
+  let insideQuotes = false;
+  for (i2 = 0, len = tokens.length; i2 < len; i2++) {
+    let token = tokens[i2];
+    let prevToken = i2 ? tokens[i2 - 1] : null;
+    if (token.type === "operator") {
+      switch (token.value) {
+        case "<":
+          state = "address";
+          insideQuotes = false;
+          break;
+        case "(":
+          state = "comment";
+          insideQuotes = false;
+          break;
+        case ":":
+          state = "group";
+          isGroup = true;
+          insideQuotes = false;
+          break;
+        case '"':
+          insideQuotes = !insideQuotes;
+          state = "text";
+          break;
+        default:
+          state = "text";
+          insideQuotes = false;
+          break;
+      }
+    } else if (token.value) {
+      if (state === "address") {
+        token.value = token.value.replace(/^[^<]*<\s*/, "");
+      }
+      if (prevToken && prevToken.noBreak && data[state].length) {
+        data[state][data[state].length - 1] += token.value;
+        if (state === "text" && insideQuotes) {
+          data.textWasQuoted[data.textWasQuoted.length - 1] = true;
+        }
+      } else {
+        data[state].push(token.value);
+        if (state === "text") {
+          data.textWasQuoted.push(insideQuotes);
+        }
+      }
+    }
+  }
+  if (!data.text.length && data.comment.length) {
+    data.text = data.comment;
+    data.comment = [];
+  }
+  if (isGroup) {
+    data.text = data.text.join(" ");
+    let groupMembers = [];
+    if (data.group.length) {
+      let parsedGroup = addressParser(data.group.join(","), { _depth: depth + 1 });
+      parsedGroup.forEach((member) => {
+        if (member.group) {
+          groupMembers = groupMembers.concat(member.group);
+        } else {
+          groupMembers.push(member);
+        }
+      });
+    }
+    addresses.push({
+      name: decodeWords(data.text || address && address.name),
+      group: groupMembers
+    });
+  } else {
+    if (!data.address.length && data.text.length) {
+      for (i2 = data.text.length - 1; i2 >= 0; i2--) {
+        if (!data.textWasQuoted[i2] && data.text[i2].match(/^[^@\s]+@[^@\s]+$/)) {
+          data.address = data.text.splice(i2, 1);
+          data.textWasQuoted.splice(i2, 1);
+          break;
+        }
+      }
+      let _regexHandler = function(address2) {
+        if (!data.address.length) {
+          data.address = [address2.trim()];
+          return " ";
+        } else {
+          return address2;
+        }
+      };
+      if (!data.address.length) {
+        for (i2 = data.text.length - 1; i2 >= 0; i2--) {
+          if (!data.textWasQuoted[i2]) {
+            data.text[i2] = data.text[i2].replace(/\s*\b[^@\s]+@[^\s]+\b\s*/, _regexHandler).trim();
+            if (data.address.length) {
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!data.text.length && data.comment.length) {
+      data.text = data.comment;
+      data.comment = [];
+    }
+    if (data.address.length > 1) {
+      data.text = data.text.concat(data.address.splice(1));
+    }
+    data.text = data.text.join(" ");
+    data.address = data.address.join(" ");
+    if (!data.address && /^=\?[^=]+?=$/.test(data.text.trim())) {
+      const decodedText = decodeWords(data.text);
+      if (/<[^<>]+@[^<>]+>/.test(decodedText)) {
+        const parsedSubAddresses = addressParser(decodedText);
+        if (parsedSubAddresses && parsedSubAddresses.length) {
+          return parsedSubAddresses;
+        }
+      }
+      return [{ address: "", name: decodedText }];
+    }
+    address = {
+      address: data.address || data.text || "",
+      name: decodeWords(data.text || data.address || "")
+    };
+    if (address.address === address.name) {
+      if ((address.address || "").match(/@/)) {
+        address.name = "";
+      } else {
+        address.address = "";
+      }
+    }
+    addresses.push(address);
+  }
+  return addresses;
+}
+var Tokenizer2 = class {
+  constructor(str) {
+    this.str = (str || "").toString();
+    this.operatorCurrent = "";
+    this.operatorExpecting = "";
+    this.node = null;
+    this.escaped = false;
+    this.list = [];
+    this.operators = {
+      '"': '"',
+      "(": ")",
+      "<": ">",
+      ",": "",
+      ":": ";",
+      // Semicolons are not a legal delimiter per the RFC2822 grammar other
+      // than for terminating a group, but they are also not valid for any
+      // other use in this context.  Given that some mail clients have
+      // historically allowed the semicolon as a delimiter equivalent to the
+      // comma in their UI, it makes sense to treat them the same as a comma
+      // when used outside of a group.
+      ";": ""
+    };
+  }
+  /**
+   * Tokenizes the original input string
+   *
+   * @return {Array} An array of operator|text tokens
+   */
+  tokenize() {
+    let list = [];
+    for (let i2 = 0, len = this.str.length; i2 < len; i2++) {
+      let chr = this.str.charAt(i2);
+      let nextChr = i2 < len - 1 ? this.str.charAt(i2 + 1) : null;
+      this.checkChar(chr, nextChr);
+    }
+    this.list.forEach((node) => {
+      node.value = (node.value || "").toString().trim();
+      if (node.value) {
+        list.push(node);
+      }
+    });
+    return list;
+  }
+  /**
+   * Checks if a character is an operator or text and acts accordingly
+   *
+   * @param {String} chr Character from the address field
+   */
+  checkChar(chr, nextChr) {
+    if (this.escaped) {
+    } else if (chr === this.operatorExpecting) {
+      this.node = {
+        type: "operator",
+        value: chr
+      };
+      if (nextChr && ![" ", "	", "\r", "\n", ",", ";"].includes(nextChr)) {
+        this.node.noBreak = true;
+      }
+      this.list.push(this.node);
+      this.node = null;
+      this.operatorExpecting = "";
+      this.escaped = false;
+      return;
+    } else if (!this.operatorExpecting && chr in this.operators) {
+      this.node = {
+        type: "operator",
+        value: chr
+      };
+      this.list.push(this.node);
+      this.node = null;
+      this.operatorExpecting = this.operators[chr];
+      this.escaped = false;
+      return;
+    } else if (this.operatorExpecting === '"' && chr === "\\") {
+      this.escaped = true;
+      return;
+    }
+    if (!this.node) {
+      this.node = {
+        type: "text",
+        value: ""
+      };
+      this.list.push(this.node);
+    }
+    if (chr === "\n") {
+      chr = " ";
+    }
+    if (chr.charCodeAt(0) >= 33 || [" ", "	"].includes(chr)) {
+      this.node.value += chr;
+    }
+    this.escaped = false;
+  }
+};
+var MAX_NESTED_GROUP_DEPTH2 = 50;
+function addressParser(str, options) {
+  options = options || {};
+  let depth = options._depth || 0;
+  if (depth > MAX_NESTED_GROUP_DEPTH2) {
+    return [];
+  }
+  let tokenizer = new Tokenizer2(str);
+  let tokens = tokenizer.tokenize();
+  let addresses = [];
+  let address = [];
+  let parsedAddresses = [];
+  tokens.forEach((token) => {
+    if (token.type === "operator" && (token.value === "," || token.value === ";")) {
+      if (address.length) {
+        addresses.push(address);
+      }
+      address = [];
+    } else {
+      address.push(token);
+    }
+  });
+  if (address.length) {
+    addresses.push(address);
+  }
+  addresses.forEach((address2) => {
+    address2 = _handleAddress2(address2, depth);
+    if (address2.length) {
+      parsedAddresses = parsedAddresses.concat(address2);
+    }
+  });
+  if (options.flatten) {
+    let addresses2 = [];
+    let walkAddressList = (list) => {
+      list.forEach((address2) => {
+        if (address2.group) {
+          return walkAddressList(address2.group);
+        } else {
+          addresses2.push(address2);
+        }
+      });
+    };
+    walkAddressList(parsedAddresses);
+    return addresses2;
+  }
+  return parsedAddresses;
+}
+var address_parser_default = addressParser;
+
+// node_modules/postal-mime/src/base64-encoder.js
+function base64ArrayBuffer(arrayBuffer) {
+  var base64 = "";
+  var encodings = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  var bytes = new Uint8Array(arrayBuffer);
+  var byteLength = bytes.byteLength;
+  var byteRemainder = byteLength % 3;
+  var mainLength = byteLength - byteRemainder;
+  var a, b, c, d;
+  var chunk;
+  for (var i2 = 0; i2 < mainLength; i2 = i2 + 3) {
+    chunk = bytes[i2] << 16 | bytes[i2 + 1] << 8 | bytes[i2 + 2];
+    a = (chunk & 16515072) >> 18;
+    b = (chunk & 258048) >> 12;
+    c = (chunk & 4032) >> 6;
+    d = chunk & 63;
+    base64 += encodings[a] + encodings[b] + encodings[c] + encodings[d];
+  }
+  if (byteRemainder == 1) {
+    chunk = bytes[mainLength];
+    a = (chunk & 252) >> 2;
+    b = (chunk & 3) << 4;
+    base64 += encodings[a] + encodings[b] + "==";
+  } else if (byteRemainder == 2) {
+    chunk = bytes[mainLength] << 8 | bytes[mainLength + 1];
+    a = (chunk & 64512) >> 10;
+    b = (chunk & 1008) >> 4;
+    c = (chunk & 15) << 2;
+    base64 += encodings[a] + encodings[b] + encodings[c] + "=";
+  }
+  return base64;
+}
+
+// node_modules/postal-mime/src/postal-mime.js
+var MAX_NESTING_DEPTH = 256;
+var MAX_HEADERS_SIZE = 2 * 1024 * 1024;
+var MAX_RFC822_NESTING_DEPTH = 10;
+function toCamelCase2(key) {
+  return key.replace(/-(.)/g, (o, c) => c.toUpperCase());
+}
+function parseLimitOption(value, defaultValue, name2) {
+  if (value === void 0 || value === null) {
+    return defaultValue;
+  }
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new TypeError(`${name2} must be a non-negative integer`);
+  }
+  return value;
+}
+var PostalMime = class _PostalMime {
+  // async so that an invalid option rejects the returned promise instead of throwing
+  // synchronously, which would escape a `.catch()` chain
+  static async parse(buf, options) {
+    const parser = new _PostalMime(options);
+    return parser.parse(buf);
+  }
+  // rfc822NestingDepth is internal state that nested parsers receive from their parent.
+  // It is deliberately a separate argument rather than an option, so that forwarding a
+  // caller supplied options object can not seed it and switch the recursion limit off.
+  constructor(options, rfc822NestingDepth = 0) {
+    this.options = options || {};
+    this.mimeOptions = {
+      maxNestingDepth: parseLimitOption(this.options.maxNestingDepth, MAX_NESTING_DEPTH, "maxNestingDepth"),
+      maxHeadersSize: parseLimitOption(this.options.maxHeadersSize, MAX_HEADERS_SIZE, "maxHeadersSize")
+    };
+    this.maxRfc822NestingDepth = parseLimitOption(
+      this.options.maxRfc822NestingDepth,
+      MAX_RFC822_NESTING_DEPTH,
+      "maxRfc822NestingDepth"
+    );
+    this.rfc822NestingDepth = rfc822NestingDepth;
+    this.root = this.currentNode = new MimeNode2({
+      postalMime: this,
+      ...this.mimeOptions
+    });
+    this.boundaries = [];
+    this.textContent = {};
+    this.attachments = [];
+    this.attachmentEncoding = (this.options.attachmentEncoding || "").toString().replace(/[-_\s]/g, "").trim().toLowerCase() || "arraybuffer";
+    this.started = false;
+  }
+  async finalize() {
+    await this.root.finalize();
+  }
+  async processLine(line2, isFinal) {
+    let boundaries = this.boundaries;
+    if (boundaries.length && line2.length > 2 && line2[0] === 45 && line2[1] === 45) {
+      for (let i2 = boundaries.length - 1; i2 >= 0; i2--) {
+        let boundary = boundaries[i2];
+        if (line2.length < boundary.value.length + 2) {
+          continue;
+        }
+        let boundaryMatches = true;
+        for (let j = 0; j < boundary.value.length; j++) {
+          if (line2[j + 2] !== boundary.value[j]) {
+            boundaryMatches = false;
+            break;
+          }
+        }
+        if (!boundaryMatches) {
+          continue;
+        }
+        let boundaryEnd = boundary.value.length + 2;
+        let isTerminator = false;
+        if (line2.length >= boundary.value.length + 4 && line2[boundary.value.length + 2] === 45 && line2[boundary.value.length + 3] === 45) {
+          isTerminator = true;
+          boundaryEnd = boundary.value.length + 4;
+        }
+        let hasValidTrailing = true;
+        for (let j = boundaryEnd; j < line2.length; j++) {
+          if (line2[j] !== 32 && line2[j] !== 9) {
+            hasValidTrailing = false;
+            break;
+          }
+        }
+        if (!hasValidTrailing) {
+          continue;
+        }
+        if (isTerminator) {
+          await boundary.node.finalize();
+          this.currentNode = boundary.node.parentNode || this.root;
+        } else {
+          await boundary.node.finalizeChildNodes();
+          this.currentNode = new MimeNode2({
+            postalMime: this,
+            parentNode: boundary.node,
+            parentMultipartType: boundary.node.contentType.multipart,
+            ...this.mimeOptions
+          });
+        }
+        if (isFinal) {
+          return this.finalize();
+        }
+        return;
+      }
+    }
+    this.currentNode.feed(line2);
+    if (isFinal) {
+      return this.finalize();
+    }
+  }
+  readLine() {
+    let startPos = this.readPos;
+    let endPos = this.readPos;
+    while (this.readPos < this.av.length) {
+      const c = this.av[this.readPos++];
+      if (c !== 13 && c !== 10) {
+        endPos = this.readPos;
+      }
+      if (c === 10) {
+        return {
+          bytes: new Uint8Array(this.buf, startPos, endPos - startPos),
+          done: this.readPos >= this.av.length
+        };
+      }
+    }
+    return {
+      bytes: new Uint8Array(this.buf, startPos, endPos - startPos),
+      done: this.readPos >= this.av.length
+    };
+  }
+  async processNodeTree() {
+    let textContent = {};
+    let textTypes = /* @__PURE__ */ new Set();
+    let textMap = this.textMap = /* @__PURE__ */ new Map();
+    let forceRfc822Attachments = this.forceRfc822Attachments();
+    let walk = async (node, alternative, related) => {
+      alternative = alternative || false;
+      related = related || false;
+      if (!node.contentType.multipart) {
+        const inlineRfc822 = this.isInlineMessageRfc822(node) && !forceRfc822Attachments;
+        const rfc822DepthExceeded = inlineRfc822 && this.rfc822NestingDepth >= this.maxRfc822NestingDepth;
+        if (inlineRfc822 && !rfc822DepthExceeded) {
+          const subParser = new _PostalMime(
+            {
+              // Only the limits are inherited. Options that decide how a part
+              // is classified stay with the parser that was configured.
+              ...this.mimeOptions,
+              maxRfc822NestingDepth: this.maxRfc822NestingDepth,
+              // attachments are encoded by the parent parser, keep raw buffers here
+              attachmentEncoding: "arraybuffer"
+            },
+            this.rfc822NestingDepth + 1
+          );
+          node.subMessage = await subParser.parse(node.content);
+          if (!textMap.has(node)) {
+            textMap.set(node, {});
+          }
+          let textEntry = textMap.get(node);
+          if (node.subMessage.text || !node.subMessage.html) {
+            textEntry.plain = textEntry.plain || [];
+            textEntry.plain.push({ type: "subMessage", value: node.subMessage });
+            textTypes.add("plain");
+          }
+          if (node.subMessage.html) {
+            textEntry.html = textEntry.html || [];
+            textEntry.html.push({ type: "subMessage", value: node.subMessage });
+            textTypes.add("html");
+          }
+          if (subParser.textMap) {
+            subParser.textMap.forEach((subTextEntry, subTextNode) => {
+              textMap.set(subTextNode, subTextEntry);
+            });
+          }
+          for (let attachment of node.subMessage.attachments || []) {
+            this.attachments.push(attachment);
+          }
+        } else if (this.isInlineTextNode(node)) {
+          let textType = node.contentType.parsed.value.substr(node.contentType.parsed.value.indexOf("/") + 1);
+          let selectorNode = alternative || node;
+          if (!textMap.has(selectorNode)) {
+            textMap.set(selectorNode, {});
+          }
+          let textEntry = textMap.get(selectorNode);
+          textEntry[textType] = textEntry[textType] || [];
+          textEntry[textType].push({ type: "text", value: node.getTextContent() });
+          textTypes.add(textType);
+        } else if (node.content) {
+          const filename = node.contentDisposition?.parsed?.params?.filename || node.contentType.parsed.params.name || null;
+          const attachment = {
+            filename: filename ? decodeWords(filename) : null,
+            mimeType: node.contentType.parsed.value,
+            disposition: node.contentDisposition?.parsed?.value || null
+          };
+          if (related && node.contentId && !rfc822DepthExceeded) {
+            attachment.related = true;
+          }
+          if (rfc822DepthExceeded) {
+            attachment.rfc822DepthExceeded = true;
+          }
+          if (node.contentDescription) {
+            attachment.description = node.contentDescription;
+          }
+          if (node.contentId) {
+            attachment.contentId = node.contentId;
+          }
+          switch (node.contentType.parsed.value) {
+            // Special handling for calendar events
+            case "text/calendar":
+            case "application/ics": {
+              if (node.contentType.parsed.params.method) {
+                attachment.method = node.contentType.parsed.params.method.toString().toUpperCase().trim();
+              }
+              const decodedText = node.getTextContent().replace(/\r?\n/g, "\n").replace(/\n*$/, "\n");
+              attachment.content = textEncoder.encode(decodedText);
+              break;
+            }
+            // Regular attachments
+            default:
+              attachment.content = node.content;
+          }
+          this.attachments.push(attachment);
+        }
+      } else if (node.contentType.multipart === "alternative") {
+        alternative = node;
+      } else if (node.contentType.multipart === "related") {
+        related = node;
+      }
+      for (let childNode of node.childNodes) {
+        await walk(childNode, alternative, related);
+      }
+    };
+    await walk(this.root, false, false);
+    textMap.forEach((mapEntry) => {
+      textTypes.forEach((textType) => {
+        if (!textContent[textType]) {
+          textContent[textType] = [];
+        }
+        if (mapEntry[textType]) {
+          mapEntry[textType].forEach((textEntry) => {
+            switch (textEntry.type) {
+              case "text":
+                textContent[textType].push(textEntry.value);
+                break;
+              case "subMessage":
+                {
+                  switch (textType) {
+                    case "html":
+                      textContent[textType].push(formatHtmlHeader(textEntry.value));
+                      break;
+                    case "plain":
+                      textContent[textType].push(formatTextHeader(textEntry.value));
+                      break;
+                  }
+                }
+                break;
+            }
+          });
+        } else {
+          let alternativeType;
+          switch (textType) {
+            case "html":
+              alternativeType = "plain";
+              break;
+            case "plain":
+              alternativeType = "html";
+              break;
+          }
+          (mapEntry[alternativeType] || []).forEach((textEntry) => {
+            switch (textEntry.type) {
+              case "text":
+                switch (textType) {
+                  case "html":
+                    textContent[textType].push(textToHtml(textEntry.value));
+                    break;
+                  case "plain":
+                    textContent[textType].push(htmlToText(textEntry.value));
+                    break;
+                }
+                break;
+              case "subMessage":
+                {
+                  switch (textType) {
+                    case "html":
+                      textContent[textType].push(formatHtmlHeader(textEntry.value));
+                      break;
+                    case "plain":
+                      textContent[textType].push(formatTextHeader(textEntry.value));
+                      break;
+                  }
+                }
+                break;
+            }
+          });
+        }
+      });
+    });
+    Object.keys(textContent).forEach((textType) => {
+      textContent[textType] = textContent[textType].join("\n");
+    });
+    this.textContent = textContent;
+  }
+  isInlineTextNode(node) {
+    if (node.contentDisposition?.parsed?.value === "attachment") {
+      return false;
+    }
+    switch (node.contentType.parsed?.value) {
+      case "text/html":
+      case "text/plain":
+        return true;
+      case "text/calendar":
+      case "text/csv":
+      default:
+        return false;
+    }
+  }
+  isInlineMessageRfc822(node) {
+    if (node.contentType.parsed?.value !== "message/rfc822") {
+      return false;
+    }
+    let disposition = node.contentDisposition?.parsed?.value || (this.options.rfc822Attachments ? "attachment" : "inline");
+    return disposition === "inline";
+  }
+  // Check if this is a specially crafted report email where message/rfc822 content should not be inlined
+  forceRfc822Attachments() {
+    if (this.options.forceRfc822Attachments) {
+      return true;
+    }
+    let forceRfc822Attachments = false;
+    let walk = (node) => {
+      if (!node.contentType.multipart) {
+        if (node.contentType.parsed && ["message/delivery-status", "message/feedback-report"].includes(node.contentType.parsed.value)) {
+          forceRfc822Attachments = true;
+        }
+      }
+      for (let childNode of node.childNodes) {
+        walk(childNode);
+      }
+    };
+    walk(this.root);
+    return forceRfc822Attachments;
+  }
+  async resolveStream(stream) {
+    let chunkLen = 0;
+    let chunks = [];
+    const reader = stream.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      chunks.push(value);
+      chunkLen += value.length;
+    }
+    const result = new Uint8Array(chunkLen);
+    let chunkPointer = 0;
+    for (let chunk of chunks) {
+      result.set(chunk, chunkPointer);
+      chunkPointer += chunk.length;
+    }
+    return result;
+  }
+  async parse(buf) {
+    if (this.started) {
+      throw new Error("Can not reuse parser, create a new PostalMime object");
+    }
+    this.started = true;
+    if (buf && typeof buf.getReader === "function") {
+      buf = await this.resolveStream(buf);
+    }
+    buf = buf || new ArrayBuffer(0);
+    if (typeof buf === "string") {
+      buf = textEncoder.encode(buf);
+    }
+    if (buf instanceof Blob || Object.prototype.toString.call(buf) === "[object Blob]") {
+      buf = await blobToArrayBuffer(buf);
+    }
+    if (buf.buffer instanceof ArrayBuffer) {
+      buf = new Uint8Array(buf).buffer;
+    }
+    this.buf = buf;
+    this.av = new Uint8Array(buf);
+    this.readPos = 0;
+    while (this.readPos < this.av.length) {
+      const line2 = this.readLine();
+      await this.processLine(line2.bytes, line2.done);
+    }
+    await this.processNodeTree();
+    const message2 = {
+      headers: this.root.headers.map((entry) => ({ key: entry.key, originalKey: entry.originalKey, value: entry.value })).reverse()
+    };
+    for (const key of ["from", "sender"]) {
+      const addressHeader = this.root.headers.find((line2) => line2.key === key);
+      if (addressHeader && addressHeader.value) {
+        const addresses = address_parser_default(addressHeader.value);
+        if (addresses && addresses.length) {
+          message2[key] = addresses[0];
+        }
+      }
+    }
+    for (const key of ["delivered-to", "return-path"]) {
+      const addressHeader = this.root.headers.find((line2) => line2.key === key);
+      if (addressHeader && addressHeader.value) {
+        const addresses = address_parser_default(addressHeader.value);
+        if (addresses && addresses.length && addresses[0].address) {
+          const camelKey = toCamelCase2(key);
+          message2[camelKey] = addresses[0].address;
+        }
+      }
+    }
+    for (const key of ["to", "cc", "bcc", "reply-to"]) {
+      const addressHeaders = this.root.headers.filter((line2) => line2.key === key);
+      let addresses = [];
+      addressHeaders.filter((entry) => entry && entry.value).map((entry) => address_parser_default(entry.value)).forEach((parsed) => addresses = addresses.concat(parsed || []));
+      if (addresses && addresses.length) {
+        const camelKey = toCamelCase2(key);
+        message2[camelKey] = addresses;
+      }
+    }
+    for (const key of ["subject", "message-id", "in-reply-to", "references"]) {
+      const header = this.root.headers.find((line2) => line2.key === key);
+      if (header && header.value) {
+        const camelKey = toCamelCase2(key);
+        message2[camelKey] = decodeWords(header.value);
+      }
+    }
+    let dateHeader = this.root.headers.find((line2) => line2.key === "date");
+    if (dateHeader) {
+      let date2 = new Date(dateHeader.value);
+      if (date2.toString() === "Invalid Date") {
+        date2 = dateHeader.value;
+      } else {
+        date2 = date2.toISOString();
+      }
+      message2.date = date2;
+    }
+    if (this.textContent?.html) {
+      message2.html = this.textContent.html;
+    }
+    if (this.textContent?.plain) {
+      message2.text = this.textContent.plain;
+    }
+    message2.attachments = this.attachments;
+    message2.headerLines = (this.root.rawHeaderLines || []).slice().reverse();
+    switch (this.attachmentEncoding) {
+      case "arraybuffer":
+        break;
+      case "base64":
+        for (let attachment of message2.attachments || []) {
+          if (attachment?.content) {
+            attachment.content = base64ArrayBuffer(attachment.content);
+            attachment.encoding = "base64";
+          }
+        }
+        break;
+      case "utf8":
+        let attachmentDecoder = new TextDecoder("utf8");
+        for (let attachment of message2.attachments || []) {
+          if (attachment?.content) {
+            attachment.content = attachmentDecoder.decode(attachment.content);
+            attachment.encoding = "utf8";
+          }
+        }
+        break;
+      default:
+        throw new Error("Unknown attachment encoding");
+    }
+    return message2;
+  }
+};
+
+// node_modules/resend/dist/index.mjs
+var import_standardwebhooks = __toESM(require_dist4(), 1);
+var version3 = "6.34.1";
+function buildPaginationUrl(base2, options) {
+  const queryString = buildPaginationQuery(options);
+  return queryString ? `${base2}?${queryString}` : base2;
+}
+function buildPaginationQuery(options) {
+  const searchParams = new URLSearchParams();
+  if (options.limit !== void 0) searchParams.set("limit", options.limit.toString());
+  if ("after" in options && options.after !== void 0) searchParams.set("after", options.after);
+  if ("before" in options && options.before !== void 0) searchParams.set("before", options.before);
+  return searchParams.toString();
+}
+var ApiKeys = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async create(payload, requestOptions = {}) {
+    return await this.resend.post("/api-keys", payload, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/api-keys", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async update(id, payload, requestOptions = {}) {
+    return await this.resend.patch(`/api-keys/${id}`, payload, requestOptions);
+  }
+  async remove(id, requestOptions = {}) {
+    return await this.resend.delete(`/api-keys/${id}`, void 0, requestOptions);
+  }
+};
+var AutomationRuns = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async get(options, requestOptions = {}) {
+    return await this.resend.get(`/automations/${options.automationId}/runs/${options.runId}`, requestOptions);
+  }
+  async list(options, requestOptions = {}) {
+    const queryString = buildPaginationQuery(options);
+    const searchParams = new URLSearchParams(queryString);
+    if (options.status) {
+      const statusValue = Array.isArray(options.status) ? options.status.join(",") : options.status;
+      searchParams.set("status", statusValue);
+    }
+    const qs = searchParams.toString();
+    const url = qs ? `/automations/${options.automationId}/runs?${qs}` : `/automations/${options.automationId}/runs`;
+    return await this.resend.get(url, requestOptions);
+  }
+};
+function parseStepConfig(step) {
+  switch (step.type) {
+    case "trigger":
+      return {
+        key: step.key,
+        type: step.type,
+        config: { event_name: step.config.eventName }
+      };
+    case "delay":
+      return {
+        key: step.key,
+        type: step.type,
+        config: step.config
+      };
+    case "send_email":
+      return {
+        key: step.key,
+        type: step.type,
+        config: {
+          template: step.config.template,
+          subject: step.config.subject,
+          from: step.config.from,
+          reply_to: step.config.replyTo
+        }
+      };
+    case "wait_for_event":
+      return {
+        key: step.key,
+        type: step.type,
+        config: {
+          event_name: step.config.eventName,
+          timeout: step.config.timeout,
+          filter_rule: step.config.filterRule
+        }
+      };
+    case "condition":
+      return {
+        key: step.key,
+        type: step.type,
+        config: step.config
+      };
+    case "contact_update":
+      return {
+        key: step.key,
+        type: step.type,
+        config: {
+          first_name: step.config.firstName,
+          last_name: step.config.lastName,
+          unsubscribed: step.config.unsubscribed,
+          properties: step.config.properties
+        }
+      };
+    case "contact_delete":
+      return {
+        key: step.key,
+        type: step.type,
+        config: step.config
+      };
+    case "add_to_segment":
+      return {
+        key: step.key,
+        type: step.type,
+        config: { segment_id: step.config.segmentId }
+      };
+  }
+}
+function parseConnection(connection) {
+  return {
+    from: connection.from,
+    to: connection.to,
+    type: connection.type
+  };
+}
+function parseAutomationToApiOptions(automation) {
+  return {
+    name: automation.name,
+    status: automation.status,
+    steps: automation.steps.map(parseStepConfig),
+    connections: automation.connections.map(parseConnection)
+  };
+}
+function parseEventToApiOptions(event) {
+  return {
+    event: event.event,
+    contact_id: event.contactId,
+    email: event.email,
+    payload: event.payload
+  };
+}
+var Automations = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.runs = new AutomationRuns(this.resend);
+  }
+  async create(payload, requestOptions = {}) {
+    return await this.resend.post("/automations", parseAutomationToApiOptions(payload), requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const params = [buildPaginationQuery(options)];
+    if (options.status) params.push(`status=${encodeURIComponent(options.status)}`);
+    const qs = params.filter(Boolean).join("&");
+    const url = qs ? `/automations?${qs}` : "/automations";
+    return await this.resend.get(url, requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    return await this.resend.get(`/automations/${id}`, requestOptions);
+  }
+  async remove(id, requestOptions = {}) {
+    return await this.resend.delete(`/automations/${id}`, void 0, requestOptions);
+  }
+  async update(id, payload, requestOptions = {}) {
+    const apiPayload = {};
+    if (payload.name !== void 0) apiPayload.name = payload.name;
+    if (payload.status !== void 0) apiPayload.status = payload.status;
+    if (payload.steps !== void 0) apiPayload.steps = payload.steps.map(parseStepConfig);
+    if (payload.connections !== void 0) apiPayload.connections = payload.connections.map(parseConnection);
+    return await this.resend.patch(`/automations/${id}`, apiPayload, requestOptions);
+  }
+  async duplicate(id, requestOptions = {}) {
+    return await this.resend.post(`/automations/${id}/duplicate`, void 0, requestOptions);
+  }
+  async stop(id, requestOptions = {}) {
+    return await this.resend.post(`/automations/${id}/stop`, void 0, requestOptions);
+  }
+};
+function parseAttachments(attachments) {
+  return attachments?.map((attachment) => ({
+    content: attachment.content,
+    filename: attachment.filename,
+    path: attachment.path,
+    content_type: attachment.contentType,
+    content_id: attachment.contentId
+  }));
+}
+function parseEmailToApiOptions(email) {
+  return {
+    attachments: parseAttachments(email.attachments),
+    bcc: email.bcc,
+    cc: email.cc,
+    from: email.from,
+    headers: email.headers,
+    html: email.html,
+    reply_to: email.replyTo,
+    scheduled_at: email.scheduledAt,
+    subject: email.subject,
+    tags: email.tags,
+    text: email.text,
+    to: email.to,
+    template: email.template ? {
+      id: email.template.id,
+      variables: email.template.variables
+    } : void 0,
+    topic_id: email.topicId
+  };
+}
+async function render(node) {
+  let render2;
+  try {
+    ({ render: render2 } = await import("@react-email/render"));
+  } catch {
+    throw new Error("Failed to render React component. Make sure to install `@react-email/render` or `@react-email/components`.");
+  }
+  return render2(node);
+}
+var Batch$1 = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async send(payload, requestOptions) {
+    return this.create(payload, requestOptions);
+  }
+  async create(payload, requestOptions) {
+    const emails = [];
+    for (const email of payload) {
+      const body = { ...email };
+      if (body.react) {
+        body.html = await render(body.react);
+        body.react = void 0;
+      }
+      emails.push(parseEmailToApiOptions(body));
+    }
+    const headers = new Headers({ "x-batch-validation": requestOptions?.batchValidation ?? "strict" });
+    for (const [key, value] of new Headers(requestOptions?.headers || void 0)) headers.set(key, value);
+    return await this.resend.post("/emails/batch", emails, {
+      ...requestOptions,
+      headers
+    });
+  }
+};
+var Broadcasts = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async create(payload, requestOptions = {}) {
+    const html = payload.react ? await render(payload.react) : payload.html;
+    return await this.resend.post("/broadcasts", {
+      name: payload.name,
+      segment_id: payload.segmentId,
+      audience_id: payload.audienceId,
+      preview_text: payload.previewText,
+      from: payload.from,
+      html,
+      reply_to: payload.replyTo,
+      subject: payload.subject,
+      text: payload.text,
+      topic_id: payload.topicId,
+      send: payload.send,
+      scheduled_at: payload.scheduledAt
+    }, requestOptions);
+  }
+  async send(id, payload, requestOptions = {}) {
+    return await this.resend.post(`/broadcasts/${id}/send`, { scheduled_at: payload?.scheduledAt }, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/broadcasts", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    return await this.resend.get(`/broadcasts/${id}`, requestOptions);
+  }
+  async recipients(id, options, requestOptions = {}) {
+    const url = `/broadcasts/${id}/recipients?${buildRecipientsQuery(options)}`;
+    return await this.resend.get(url, requestOptions);
+  }
+  async clickedLinks(id, options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl(`/broadcasts/${id}/clicked-links`, options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async remove(id, requestOptions = {}) {
+    return await this.resend.delete(`/broadcasts/${id}`, void 0, requestOptions);
+  }
+  async cancel(id, requestOptions = {}) {
+    return await this.resend.post(`/broadcasts/${id}/cancel`, void 0, requestOptions);
+  }
+  async duplicate(id, requestOptions = {}) {
+    return await this.resend.post(`/broadcasts/${id}/duplicate`, void 0, requestOptions);
+  }
+  async update(id, payload, requestOptions = {}) {
+    const html = payload.react ? await render(payload.react) : payload.html;
+    return await this.resend.patch(`/broadcasts/${id}`, {
+      name: payload.name,
+      segment_id: payload.segmentId,
+      audience_id: payload.audienceId,
+      from: payload.from,
+      html,
+      text: payload.text,
+      subject: payload.subject,
+      reply_to: payload.replyTo,
+      preview_text: payload.previewText,
+      topic_id: payload.topicId
+    }, requestOptions);
+  }
+};
+function buildRecipientsQuery(options) {
+  const { type, email, bounceType, ...pagination } = options;
+  const searchParams = new URLSearchParams(buildPaginationQuery(pagination));
+  searchParams.set("type", type);
+  if (email !== void 0) searchParams.set("email", email);
+  if (bounceType !== void 0) searchParams.set("bounce_type", bounceType);
+  return searchParams.toString();
+}
+var DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+function hasDotSegment(requestPath) {
+  const [pathname] = requestPath.split(/[?#]/);
+  return pathname.split("/").some((segment) => DOT_SEGMENT.test(segment));
+}
+function parseContactPropertyFromApi(contactProperty) {
+  return {
+    id: contactProperty.id,
+    key: contactProperty.key,
+    createdAt: contactProperty.created_at,
+    type: contactProperty.type,
+    fallbackValue: contactProperty.fallback_value
+  };
+}
+function parseContactPropertyToApiOptions(contactProperty) {
+  if ("key" in contactProperty) return {
+    key: contactProperty.key,
+    type: contactProperty.type,
+    fallback_value: contactProperty.fallbackValue
+  };
+  return { fallback_value: contactProperty.fallbackValue };
+}
+var ContactProperties = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async create(options, requestOptions = {}) {
+    const apiOptions = parseContactPropertyToApiOptions(options);
+    return await this.resend.post("/contact-properties", apiOptions, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/contact-properties", options);
+    const response = await this.resend.get(url, requestOptions);
+    if (response.data) return {
+      data: {
+        ...response.data,
+        data: response.data.data.map((apiContactProperty) => parseContactPropertyFromApi(apiContactProperty))
+      },
+      headers: response.headers,
+      error: null
+    };
+    return response;
+  }
+  async get(id, requestOptions = {}) {
+    if (!id) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    const response = await this.resend.get(`/contact-properties/${id}`, requestOptions);
+    if (response.data) return {
+      data: {
+        object: "contact_property",
+        ...parseContactPropertyFromApi(response.data)
+      },
+      headers: response.headers,
+      error: null
+    };
+    return response;
+  }
+  async update(payload, requestOptions = {}) {
+    if (!payload.id) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    const apiOptions = parseContactPropertyToApiOptions(payload);
+    return await this.resend.patch(`/contact-properties/${payload.id}`, apiOptions, requestOptions);
+  }
+  async remove(id, requestOptions = {}) {
+    if (!id) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    return await this.resend.delete(`/contact-properties/${id}`, void 0, requestOptions);
+  }
+};
+var ContactImports = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async create(payload, requestOptions = {}) {
+    const formData = this.buildCreateFormData(payload);
+    return this.resend.post("/contacts/imports", formData, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const searchParams = new URLSearchParams(buildPaginationQuery(options));
+    if (options.status !== void 0) searchParams.set("status", options.status);
+    const queryString = searchParams.toString();
+    const url = queryString ? `/contacts/imports?${queryString}` : "/contacts/imports";
+    return this.resend.get(url, requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    return this.resend.get(`/contacts/imports/${id}`, requestOptions);
+  }
+  buildCreateFormData(payload) {
+    const formData = new FormData();
+    formData.append("file", payload.file);
+    this.appendField(formData, "column_map", this.buildColumnMap(payload.columnMap ?? null));
+    this.appendField(formData, "on_conflict", payload.onConflict ?? null);
+    this.appendField(formData, "segments", payload.segments ?? null);
+    this.appendField(formData, "topics", payload.topics ?? null);
+    return formData;
+  }
+  buildColumnMap(columnMap) {
+    if (columnMap === null) return null;
+    return {
+      email: columnMap.email,
+      first_name: columnMap.firstName,
+      last_name: columnMap.lastName,
+      unsubscribed: columnMap.unsubscribed,
+      properties: columnMap.properties
+    };
+  }
+  appendField(formData, name2, value) {
+    if (value === null) return;
+    formData.append(name2, typeof value === "string" ? value : JSON.stringify(value));
+  }
+};
+var ContactSegments = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async list(options, requestOptions = {}) {
+    if (!options.contactId && !options.email) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` or `email` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    const url = buildPaginationUrl(`/contacts/${options.email ? options.email : options.contactId}/segments`, options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async add(options, requestOptions = {}) {
+    if (!options.contactId && !options.email) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` or `email` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    const identifier = options.email ? options.email : options.contactId;
+    return this.resend.post(`/contacts/${identifier}/segments/${options.segmentId}`, void 0, requestOptions);
+  }
+  async remove(options, requestOptions = {}) {
+    if (!options.contactId && !options.email) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` or `email` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    const identifier = options.email ? options.email : options.contactId;
+    return this.resend.delete(`/contacts/${identifier}/segments/${options.segmentId}`, void 0, requestOptions);
+  }
+};
+var ContactTopics = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async update(payload, requestOptions = {}) {
+    if (!payload.id && !payload.email) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` or `email` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    const identifier = payload.email ? payload.email : payload.id;
+    return this.resend.patch(`/contacts/${identifier}/topics`, payload.topics, requestOptions);
+  }
+  async list(options, requestOptions = {}) {
+    if (!options.id && !options.email) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` or `email` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    const url = buildPaginationUrl(`/contacts/${options.email ? options.email : options.id}/topics`, options);
+    return this.resend.get(url, requestOptions);
+  }
+};
+var Contacts = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.imports = new ContactImports(this.resend);
+    this.topics = new ContactTopics(this.resend);
+    this.segments = new ContactSegments(this.resend);
+  }
+  async create(payload, requestOptions = {}) {
+    if ("audienceId" in payload) {
+      if ("segments" in payload || "topics" in payload) return {
+        data: null,
+        headers: null,
+        error: {
+          message: "`audienceId` is deprecated, and cannot be used together with `segments` or `topics`. Use `segments` instead to add one or more segments to the new contact.",
+          statusCode: null,
+          name: "invalid_parameter"
+        }
+      };
+      return await this.resend.post(`/audiences/${payload.audienceId}/contacts`, {
+        unsubscribed: payload.unsubscribed,
+        email: payload.email,
+        first_name: payload.firstName,
+        last_name: payload.lastName,
+        properties: payload.properties
+      }, requestOptions);
+    }
+    return await this.resend.post("/contacts", {
+      unsubscribed: payload.unsubscribed,
+      email: payload.email,
+      first_name: payload.firstName,
+      last_name: payload.lastName,
+      properties: payload.properties,
+      segments: payload.segments,
+      topics: payload.topics
+    }, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const segmentId = options.segmentId ?? options.audienceId;
+    if (!segmentId) {
+      const url2 = buildPaginationUrl("/contacts", options);
+      return await this.resend.get(url2, requestOptions);
+    }
+    const url = buildPaginationUrl(`/segments/${segmentId}/contacts`, options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async get(options, requestOptions = {}) {
+    if (typeof options === "string") return this.resend.get(`/contacts/${options}`, requestOptions);
+    if (!options.id && !options.email) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` or `email` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    if (!options.audienceId) return this.resend.get(`/contacts/${options?.email ? options?.email : options?.id}`, requestOptions);
+    return this.resend.get(`/audiences/${options.audienceId}/contacts/${options?.email ? options?.email : options?.id}`, requestOptions);
+  }
+  async update(options, requestOptions = {}) {
+    if (!options.id && !options.email) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` or `email` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    if (!options.audienceId) return await this.resend.patch(`/contacts/${options?.email ? options?.email : options?.id}`, {
+      unsubscribed: options.unsubscribed,
+      first_name: options.firstName,
+      last_name: options.lastName,
+      properties: options.properties
+    }, requestOptions);
+    return await this.resend.patch(`/audiences/${options.audienceId}/contacts/${options?.email ? options?.email : options?.id}`, {
+      unsubscribed: options.unsubscribed,
+      first_name: options.firstName,
+      last_name: options.lastName,
+      properties: options.properties
+    }, requestOptions);
+  }
+  async remove(payload, requestOptions = {}) {
+    if (typeof payload === "string") return this.resend.delete(`/contacts/${payload}`, void 0, requestOptions);
+    if (!payload.id && !payload.email) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` or `email` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    if (!payload.audienceId) return this.resend.delete(`/contacts/${payload?.email ? payload?.email : payload?.id}`, void 0, requestOptions);
+    return this.resend.delete(`/audiences/${payload.audienceId}/contacts/${payload?.email ? payload?.email : payload?.id}`, void 0, requestOptions);
+  }
+};
+function parseDomainToApiOptions(domain) {
+  return {
+    name: domain.name,
+    region: domain.region,
+    custom_return_path: domain.customReturnPath,
+    capabilities: domain.capabilities,
+    open_tracking: domain.openTracking,
+    click_tracking: domain.clickTracking,
+    tls: domain.tls,
+    tracking_subdomain: domain.trackingSubdomain
+  };
+}
+var DomainClaims = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async create(payload, requestOptions = {}) {
+    return await this.resend.post("/domains/claim", {
+      name: payload.name,
+      region: payload.region,
+      custom_return_path: payload.customReturnPath,
+      open_tracking: payload.openTracking,
+      click_tracking: payload.clickTracking,
+      tracking_subdomain: payload.trackingSubdomain
+    }, requestOptions);
+  }
+  async get(domainId, requestOptions = {}) {
+    return await this.resend.get(`/domains/${domainId}/claim`, requestOptions);
+  }
+  async verify(domainId, requestOptions = {}) {
+    return await this.resend.post(`/domains/${domainId}/claim/verify`, void 0, requestOptions);
+  }
+};
+var Domains = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.claims = new DomainClaims(this.resend);
+  }
+  async create(payload, requestOptions = {}) {
+    return await this.resend.post("/domains", parseDomainToApiOptions(payload), requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/domains", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    return await this.resend.get(`/domains/${id}`, requestOptions);
+  }
+  async update(payload, requestOptions = {}) {
+    return await this.resend.patch(`/domains/${payload.id}`, {
+      click_tracking: payload.clickTracking,
+      open_tracking: payload.openTracking,
+      tls: payload.tls,
+      capabilities: payload.capabilities,
+      tracking_subdomain: payload.trackingSubdomain
+    }, requestOptions);
+  }
+  async remove(id, requestOptions = {}) {
+    return await this.resend.delete(`/domains/${id}`, void 0, requestOptions);
+  }
+  async verify(id, requestOptions = {}) {
+    return await this.resend.post(`/domains/${id}/verify`, void 0, requestOptions);
+  }
+};
+var Attachments$1 = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async get(options, requestOptions = {}) {
+    const { emailId, id } = options;
+    return await this.resend.get(`/emails/${emailId}/attachments/${id}`, requestOptions);
+  }
+  async list(options, requestOptions = {}) {
+    const { emailId } = options;
+    const url = buildPaginationUrl(`/emails/${emailId}/attachments`, options);
+    return await this.resend.get(url, requestOptions);
+  }
+};
+var Attachments = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async get(options, requestOptions = {}) {
+    const { emailId, id } = options;
+    return await this.resend.get(`/emails/receiving/${emailId}/attachments/${id}`, requestOptions);
+  }
+  async list(options, requestOptions = {}) {
+    const { emailId } = options;
+    const url = buildPaginationUrl(`/emails/receiving/${emailId}/attachments`, options);
+    return await this.resend.get(url, requestOptions);
+  }
+};
+var Receiving = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.attachments = new Attachments(resend);
+  }
+  async get(id, options = {}, requestOptions = {}) {
+    const searchParams = new URLSearchParams();
+    if (options.html_format !== void 0) searchParams.set("html_format", options.html_format);
+    const queryString = searchParams.toString();
+    const path7 = queryString ? `/emails/receiving/${id}?${queryString}` : `/emails/receiving/${id}`;
+    return await this.resend.get(path7, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/emails/receiving", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async forward(options, requestOptions = {}) {
+    const { emailId, to, from } = options;
+    const passthrough = options.passthrough !== false;
+    const emailResponse = await this.get(emailId, {}, { signal: requestOptions.signal });
+    if (emailResponse.error) return {
+      data: null,
+      error: emailResponse.error,
+      headers: emailResponse.headers
+    };
+    const email = emailResponse.data;
+    const originalSubject = email.subject || "(no subject)";
+    if (passthrough) return this.forwardPassthrough(email, {
+      to,
+      from,
+      subject: originalSubject
+    }, requestOptions);
+    const forwardSubject = originalSubject.startsWith("Fwd:") ? originalSubject : `Fwd: ${originalSubject}`;
+    return this.forwardWrapped(email, {
+      to,
+      from,
+      subject: forwardSubject,
+      text: "text" in options ? options.text : void 0,
+      html: "html" in options ? options.html : void 0
+    }, requestOptions);
+  }
+  async forwardPassthrough(email, options, requestOptions) {
+    const { to, from, subject } = options;
+    if (!email.raw?.download_url) return {
+      data: null,
+      error: {
+        name: "validation_error",
+        message: "Raw email content is not available for this email",
+        statusCode: 400
+      },
+      headers: null
+    };
+    const raw = await this.downloadRaw(email.raw.download_url, requestOptions.signal);
+    if (raw.error) return {
+      data: null,
+      error: raw.error,
+      headers: null
+    };
+    const parsed = await PostalMime.parse(raw.content, { attachmentEncoding: "base64" });
+    const attachments = parsed.attachments.map((attachment) => {
+      const contentId = attachment.contentId ? attachment.contentId.replace(/^<|>$/g, "") : void 0;
+      return {
+        filename: attachment.filename,
+        content: attachment.content.toString(),
+        content_type: attachment.mimeType,
+        content_id: contentId || void 0
+      };
+    });
+    return await this.resend.post("/emails", {
+      from,
+      to,
+      subject,
+      text: parsed.text || void 0,
+      html: parsed.html || void 0,
+      attachments: attachments.length > 0 ? attachments : void 0
+    }, requestOptions);
+  }
+  async forwardWrapped(email, options, requestOptions) {
+    const { to, from, subject, text: text2, html } = options;
+    if (!email.raw?.download_url) return {
+      data: null,
+      error: {
+        name: "validation_error",
+        message: "Raw email content is not available for this email",
+        statusCode: 400
+      },
+      headers: null
+    };
+    const raw = await this.downloadRaw(email.raw.download_url, requestOptions.signal);
+    if (raw.error) return {
+      data: null,
+      error: raw.error,
+      headers: null
+    };
+    return await this.resend.post("/emails", {
+      from,
+      to,
+      subject,
+      text: text2,
+      html,
+      attachments: [{
+        filename: "forwarded_message.eml",
+        content: Buffer.from(raw.content).toString("base64"),
+        content_type: "message/rfc822"
+      }]
+    }, requestOptions);
+  }
+  async downloadRaw(url, signal) {
+    try {
+      const response = await fetch(url, { signal });
+      if (!response.ok) return {
+        content: null,
+        error: {
+          name: "application_error",
+          message: "Failed to download raw email content",
+          statusCode: response.status
+        }
+      };
+      return {
+        content: await response.arrayBuffer(),
+        error: null
+      };
+    } catch {
+      return {
+        content: null,
+        error: {
+          name: "application_error",
+          message: "Failed to download raw email content",
+          statusCode: null
+        }
+      };
+    }
+  }
+};
+var Emails = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.attachments = new Attachments$1(resend);
+    this.receiving = new Receiving(resend);
+  }
+  async send(payload, requestOptions = {}) {
+    return this.create(payload, requestOptions);
+  }
+  async create(payload, requestOptions = {}) {
+    const body = { ...payload };
+    if (payload.react) body.html = await render(payload.react);
+    return await this.resend.post("/emails", parseEmailToApiOptions(body), requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    return await this.resend.get(`/emails/${id}`, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/emails", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async update(payload, requestOptions = {}) {
+    return await this.resend.patch(`/emails/${payload.id}`, { scheduled_at: payload.scheduledAt }, requestOptions);
+  }
+  async cancel(id, requestOptions = {}) {
+    return await this.resend.post(`/emails/${id}/cancel`, void 0, requestOptions);
+  }
+  async share(id, payload, requestOptions = {}) {
+    return await this.resend.post(`/emails/${id}/share`, { expires_in: payload?.expiresIn }, requestOptions);
+  }
+  async metrics(options = {}, requestOptions = {}) {
+    const queryString = buildMetricsQuery(options);
+    const url = queryString ? `/emails/metrics?${queryString}` : "/emails/metrics";
+    return await this.resend.get(url, requestOptions);
+  }
+};
+function buildMetricsQuery(options) {
+  const params = {
+    start_date: options.startDate,
+    end_date: options.endDate,
+    timezone: options.timezone,
+    granularity: options.granularity,
+    metrics: options.metrics?.join(","),
+    dimensions: options.dimensions?.join(","),
+    domain_id: options.domainId?.join(","),
+    email_id: options.emailId?.join(","),
+    broadcast_id: options.broadcastId?.join(",")
+  };
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== void 0 && value !== "") searchParams.set(key, value);
+  return searchParams.toString();
+}
+var Events$1 = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async send(payload, requestOptions = {}) {
+    return await this.resend.post("/events/send", parseEventToApiOptions(payload), requestOptions);
+  }
+  async create(payload, requestOptions = {}) {
+    return await this.resend.post("/events", payload, requestOptions);
+  }
+  async get(identifier, requestOptions = {}) {
+    return await this.resend.get(`/events/${encodeURIComponent(identifier)}`, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/events", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async update(identifier, payload, requestOptions = {}) {
+    return await this.resend.patch(`/events/${encodeURIComponent(identifier)}`, payload, requestOptions);
+  }
+  async remove(identifier, requestOptions = {}) {
+    return await this.resend.delete(`/events/${encodeURIComponent(identifier)}`, void 0, requestOptions);
+  }
+};
+function buildInboxPath(selector) {
+  const idOrEmail = selector?.inboxId ?? selector?.emailAddress;
+  return idOrEmail ? `/inboxes/${encodeURIComponent(idOrEmail)}` : void 0;
+}
+var missingInboxError = () => ({
+  data: null,
+  headers: null,
+  error: {
+    message: "Missing `inboxId` or `emailAddress` field.",
+    statusCode: null,
+    name: "missing_required_field"
+  }
+});
+var InboxAgent = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async get(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    return this.resend.get(`${inboxPath}/agent`, requestOptions);
+  }
+  async update(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { instructions, tone, actions } = options;
+    return this.resend.patch(`${inboxPath}/agent`, {
+      instructions,
+      tone,
+      actions
+    }, requestOptions);
+  }
+};
+function buildInboxCursorUrl(base2, options = {}) {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(options)) {
+    if (value === void 0) continue;
+    searchParams.set(key, Array.isArray(value) ? value.join(",") : String(value));
+  }
+  const queryString = searchParams.toString();
+  return queryString ? `${base2}?${queryString}` : base2;
+}
+var InboxDrafts = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async list(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { limit, after, before } = options;
+    const url = buildInboxCursorUrl(`${inboxPath}/drafts`, {
+      limit,
+      after,
+      before
+    });
+    return this.resend.get(url, requestOptions);
+  }
+  async create(payload, options = {}) {
+    const inboxPath = buildInboxPath(payload);
+    if (!inboxPath) return missingInboxError();
+    const { inboxId, emailAddress, threadId, replyToEmailId, attachments, ...content } = payload;
+    return this.resend.post(`${inboxPath}/drafts`, {
+      ...content,
+      attachments: parseAttachments(attachments),
+      thread_id: threadId,
+      reply_to_email_id: replyToEmailId
+    }, options);
+  }
+  async get(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    return this.resend.get(`${inboxPath}/drafts/${options.draftId}`, requestOptions);
+  }
+  async update(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { inboxId, emailAddress, draftId, attachments, ...content } = options;
+    return this.resend.patch(`${inboxPath}/drafts/${draftId}`, {
+      ...content,
+      attachments: attachments === null ? null : parseAttachments(attachments)
+    }, requestOptions);
+  }
+  async remove(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    return this.resend.delete(`${inboxPath}/drafts/${options.draftId}`, void 0, requestOptions);
+  }
+  async send(payload, options = {}) {
+    const inboxPath = buildInboxPath(payload);
+    if (!inboxPath) return missingInboxError();
+    const { draftId, headers } = payload;
+    return this.resend.post(`${inboxPath}/drafts/${draftId}/send`, headers ? { headers } : void 0, options);
+  }
+};
+var InboxLabels = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async list(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    return this.resend.get(`${inboxPath}/labels`, requestOptions);
+  }
+  async create(payload, options = {}) {
+    const inboxPath = buildInboxPath(payload);
+    if (!inboxPath) return missingInboxError();
+    const { name: name2, color } = payload;
+    return this.resend.post(`${inboxPath}/labels`, {
+      name: name2,
+      color
+    }, options);
+  }
+  async update(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { labelId, name: name2, color } = options;
+    return this.resend.patch(`${inboxPath}/labels/${labelId}`, {
+      name: name2,
+      color
+    }, requestOptions);
+  }
+  async remove(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    return this.resend.delete(`${inboxPath}/labels/${options.labelId}`, void 0, requestOptions);
+  }
+};
+var InboxThreadEmails = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async list(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { inboxId, emailAddress, threadId, ...pagination } = options;
+    const url = buildPaginationUrl(`${inboxPath}/threads/${threadId}/emails`, pagination);
+    return this.resend.get(url, requestOptions);
+  }
+  async get(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { threadId, emailId } = options;
+    return this.resend.get(`${inboxPath}/threads/${threadId}/emails/${emailId}`, requestOptions);
+  }
+  async reply(payload, options = {}) {
+    const inboxPath = buildInboxPath(payload);
+    if (!inboxPath) return missingInboxError();
+    const { threadId, emailId, cc, bcc, html, text: text2, subject, replyAll, attachments, headers } = payload;
+    return this.resend.post(`${inboxPath}/threads/${threadId}/emails/${emailId}/reply`, {
+      cc,
+      bcc,
+      html,
+      text: text2,
+      subject,
+      reply_all: replyAll,
+      attachments: parseAttachments(attachments),
+      headers
+    }, options);
+  }
+  async forward(payload, options = {}) {
+    const inboxPath = buildInboxPath(payload);
+    if (!inboxPath) return missingInboxError();
+    const { threadId, emailId, to, cc, bcc, html, text: text2, subject, attachments, headers } = payload;
+    return this.resend.post(`${inboxPath}/threads/${threadId}/emails/${emailId}/forward`, {
+      to,
+      cc,
+      bcc,
+      html,
+      text: text2,
+      subject,
+      attachments: parseAttachments(attachments),
+      headers
+    }, options);
+  }
+};
+var InboxThreadLabels = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async add(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { threadId, labels } = options;
+    return this.resend.post(`${inboxPath}/threads/${threadId}/labels`, { labels }, requestOptions);
+  }
+  async set(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { threadId, labels } = options;
+    return this.resend.put(`${inboxPath}/threads/${threadId}/labels`, { labels }, requestOptions);
+  }
+  async remove(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { threadId, labelId } = options;
+    return this.resend.delete(`${inboxPath}/threads/${threadId}/labels/${labelId}`, void 0, requestOptions);
+  }
+};
+var InboxThreads = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.emails = new InboxThreadEmails(resend);
+    this.labels = new InboxThreadLabels(resend);
+  }
+  async list(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { folders, labels, read, limit, after, before } = options;
+    const url = buildInboxCursorUrl(`${inboxPath}/threads`, {
+      folders,
+      labels,
+      read,
+      limit,
+      after,
+      before
+    });
+    return this.resend.get(url, requestOptions);
+  }
+  async search(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { folders, labels, read, query, from, to, cc, bcc, hasAttachment, startDate, endDate, limit, after, before } = options;
+    const url = buildInboxCursorUrl(`${inboxPath}/threads/search`, {
+      folders,
+      labels,
+      read,
+      query,
+      from,
+      to,
+      cc,
+      bcc,
+      has_attachment: hasAttachment,
+      start_date: startDate,
+      end_date: endDate,
+      limit,
+      after,
+      before
+    });
+    return this.resend.get(url, requestOptions);
+  }
+  async get(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    return this.resend.get(`${inboxPath}/threads/${options.threadId}`, requestOptions);
+  }
+  async update(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    const { threadId, read, folder } = options;
+    return this.resend.patch(`${inboxPath}/threads/${threadId}`, {
+      read,
+      folder
+    }, requestOptions);
+  }
+  async remove(options, requestOptions = {}) {
+    const inboxPath = buildInboxPath(options);
+    if (!inboxPath) return missingInboxError();
+    return this.resend.delete(`${inboxPath}/threads/${options.threadId}`, void 0, requestOptions);
+  }
+};
+var Inboxes = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.threads = new InboxThreads(resend);
+    this.labels = new InboxLabels(resend);
+    this.drafts = new InboxDrafts(resend);
+    this.agent = new InboxAgent(resend);
+  }
+  async create(payload, options = {}) {
+    return this.resend.post("/inboxes", {
+      email_address: payload.emailAddress,
+      name: payload.name,
+      forwarding: payload.forwarding,
+      from_name: payload.fromName
+    }, options);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/inboxes", options);
+    return this.resend.get(url, requestOptions);
+  }
+  async get(idOrEmail, requestOptions = {}) {
+    return this.resend.get(`/inboxes/${encodeURIComponent(idOrEmail)}`, requestOptions);
+  }
+  async update(idOrEmail, payload, requestOptions = {}) {
+    return this.resend.patch(`/inboxes/${encodeURIComponent(idOrEmail)}`, {
+      name: payload.name,
+      from_name: payload.fromName
+    }, requestOptions);
+  }
+  async remove(idOrEmail, requestOptions = {}) {
+    return this.resend.delete(`/inboxes/${encodeURIComponent(idOrEmail)}`, void 0, requestOptions);
+  }
+};
+var Logs = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/logs", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    return await this.resend.get(`/logs/${id}`, requestOptions);
+  }
+};
+var OAuthGrants = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/oauth/grants", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async revoke(id, requestOptions = {}) {
+    return await this.resend.delete(`/oauth/grants/${id}`, void 0, requestOptions);
+  }
+};
+var Segments = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async create(payload, requestOptions = {}) {
+    return await this.resend.post("/segments", payload, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/segments", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    return await this.resend.get(`/segments/${id}`, requestOptions);
+  }
+  async update(id, payload, requestOptions = {}) {
+    return await this.resend.patch(`/segments/${id}`, payload, requestOptions);
+  }
+  async remove(id, requestOptions = {}) {
+    return await this.resend.delete(`/segments/${id}`, void 0, requestOptions);
+  }
+};
+var Batch = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async add(options, requestOptions = {}) {
+    return this.resend.post("/suppressions/batch/add", options, requestOptions);
+  }
+  async remove(options, requestOptions = {}) {
+    return this.resend.post("/suppressions/batch/remove", options, requestOptions);
+  }
+};
+var missingIdentifierError = () => ({
+  data: null,
+  headers: null,
+  error: {
+    message: "Missing `id` field.",
+    statusCode: null,
+    name: "missing_required_field"
+  }
+});
+var Suppressions = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.batch = new Batch(resend);
+  }
+  async add(options, requestOptions = {}) {
+    return this.resend.post("/suppressions", options, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const queryString = buildSuppressionsQuery(options);
+    const url = queryString ? `/suppressions?${queryString}` : "/suppressions";
+    return this.resend.get(url, requestOptions);
+  }
+  async get(idOrEmail, requestOptions = {}) {
+    if (!idOrEmail) return missingIdentifierError();
+    return this.resend.get(`/suppressions/${encodeURIComponent(idOrEmail)}`, requestOptions);
+  }
+  async remove(idOrEmail, requestOptions = {}) {
+    if (!idOrEmail) return missingIdentifierError();
+    return this.resend.delete(`/suppressions/${encodeURIComponent(idOrEmail)}`, void 0, requestOptions);
+  }
+};
+function buildSuppressionsQuery(options) {
+  const { origin, ...pagination } = options;
+  const searchParams = new URLSearchParams(buildPaginationQuery(pagination));
+  if (origin) searchParams.set("origin", origin);
+  return searchParams.toString();
+}
+function getPaginationQueryProperties(options = {}) {
+  const query = new URLSearchParams();
+  if (options.before) query.set("before", options.before);
+  if (options.after) query.set("after", options.after);
+  if (options.limit) query.set("limit", options.limit.toString());
+  return query.size > 0 ? `?${query.toString()}` : "";
+}
+function parseVariables(variables) {
+  return variables?.map((variable) => ({
+    key: variable.key,
+    type: variable.type,
+    fallback_value: variable.fallbackValue
+  }));
+}
+function parseTemplateToApiOptions(template) {
+  return {
+    name: "name" in template ? template.name : void 0,
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
+    alias: template.alias,
+    from: template.from,
+    reply_to: template.replyTo,
+    variables: parseVariables(template.variables)
+  };
+}
+var ChainableTemplateResult = class {
+  constructor(promise, publishFn) {
+    this.promise = promise;
+    this.publishFn = publishFn;
+  }
+  then(onfulfilled, onrejected) {
+    return this.promise.then(onfulfilled, onrejected);
+  }
+  async publish(requestOptions = {}) {
+    const { data, error: error2, headers } = await this.promise;
+    if (error2) return {
+      data: null,
+      headers,
+      error: error2
+    };
+    return this.publishFn(data.id, requestOptions);
+  }
+};
+var Templates = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  create(payload, requestOptions = {}) {
+    return new ChainableTemplateResult(this.performCreate(payload, requestOptions), this.publish.bind(this));
+  }
+  async performCreate(payload, requestOptions) {
+    const body = { ...payload };
+    if (payload.react) body.html = await render(payload.react);
+    return this.resend.post("/templates", parseTemplateToApiOptions(body), requestOptions);
+  }
+  async remove(identifier, requestOptions = {}) {
+    return await this.resend.delete(`/templates/${identifier}`, void 0, requestOptions);
+  }
+  async get(identifier, requestOptions = {}) {
+    return await this.resend.get(`/templates/${identifier}`, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    return this.resend.get(`/templates${getPaginationQueryProperties(options)}`, requestOptions);
+  }
+  duplicate(identifier, requestOptions = {}) {
+    return new ChainableTemplateResult(this.resend.post(`/templates/${identifier}/duplicate`, void 0, requestOptions), this.publish.bind(this));
+  }
+  async publish(identifier, requestOptions = {}) {
+    return await this.resend.post(`/templates/${identifier}/publish`, void 0, requestOptions);
+  }
+  async update(identifier, payload, requestOptions = {}) {
+    return await this.resend.patch(`/templates/${identifier}`, parseTemplateToApiOptions(payload), requestOptions);
+  }
+};
+var Topics = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async create(payload, requestOptions = {}) {
+    const { defaultSubscription, ...body } = payload;
+    return await this.resend.post("/topics", {
+      ...body,
+      default_subscription: defaultSubscription
+    }, requestOptions);
+  }
+  async list(requestOptions = {}) {
+    return await this.resend.get("/topics", requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    if (!id) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    return await this.resend.get(`/topics/${id}`, requestOptions);
+  }
+  async update(payload, requestOptions = {}) {
+    if (!payload.id) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    return await this.resend.patch(`/topics/${payload.id}`, payload, requestOptions);
+  }
+  async remove(id, requestOptions = {}) {
+    if (!id) return {
+      data: null,
+      headers: null,
+      error: {
+        message: "Missing `id` field.",
+        statusCode: null,
+        name: "missing_required_field"
+      }
+    };
+    return await this.resend.delete(`/topics/${id}`, void 0, requestOptions);
+  }
+};
+var Usage = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async get(requestOptions = {}) {
+    return await this.resend.get("/usage", requestOptions);
+  }
+};
+var Attempts = class {
+  constructor(resend) {
+    this.resend = resend;
+  }
+  async list(options, requestOptions = {}) {
+    const { webhookId, eventId } = options;
+    const url = buildPaginationUrl(`/webhooks/${webhookId}/events/${eventId}/attempts`, options);
+    return await this.resend.get(url, requestOptions);
+  }
+};
+var Events = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.attempts = new Attempts(resend);
+  }
+  async list(options, requestOptions = {}) {
+    const { webhookId } = options;
+    const url = buildPaginationUrl(`/webhooks/${webhookId}/events`, options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async get(options, requestOptions = {}) {
+    const { webhookId, eventId } = options;
+    return await this.resend.get(`/webhooks/${webhookId}/events/${eventId}`, requestOptions);
+  }
+  async replay(options, requestOptions = {}) {
+    const { webhookId, eventId } = options;
+    return await this.resend.post(`/webhooks/${webhookId}/events/${eventId}/replay`, void 0, requestOptions);
+  }
+};
+var Webhooks = class {
+  constructor(resend) {
+    this.resend = resend;
+    this.events = new Events(resend);
+  }
+  async create(payload, requestOptions = {}) {
+    return await this.resend.post("/webhooks", payload, requestOptions);
+  }
+  async get(id, requestOptions = {}) {
+    return await this.resend.get(`/webhooks/${id}`, requestOptions);
+  }
+  async list(options = {}, requestOptions = {}) {
+    const url = buildPaginationUrl("/webhooks", options);
+    return await this.resend.get(url, requestOptions);
+  }
+  async update(id, payload, requestOptions = {}) {
+    return await this.resend.patch(`/webhooks/${id}`, payload, requestOptions);
+  }
+  async remove(id, requestOptions = {}) {
+    return await this.resend.delete(`/webhooks/${id}`, void 0, requestOptions);
+  }
+  async rotateSigningSecret(id, requestOptions = {}) {
+    return await this.resend.post(`/webhooks/${id}/signing-secret/rotate`, void 0, requestOptions);
+  }
+  verify(payload) {
+    return new import_standardwebhooks.Webhook(payload.webhookSecret).verify(payload.payload, {
+      "webhook-id": payload.headers.id,
+      "webhook-timestamp": payload.headers.timestamp,
+      "webhook-signature": payload.headers.signature
+    });
+  }
+};
+var defaultBaseUrl = "https://api.resend.com";
+var defaultUserAgent = `resend-node:${version3}`;
+function getDefaultBaseUrl() {
+  return typeof process !== "undefined" && process.env ? process.env.RESEND_BASE_URL || defaultBaseUrl : defaultBaseUrl;
+}
+function getDefaultUserAgent() {
+  return typeof process !== "undefined" && process.env ? process.env.RESEND_USER_AGENT || defaultUserAgent : defaultUserAgent;
+}
+var Resend = class {
+  constructor(key, options) {
+    this.key = key;
+    this.segments = new Segments(this);
+    this.apiKeys = new ApiKeys(this);
+    this.audiences = this.segments;
+    this.automations = new Automations(this);
+    this.batch = new Batch$1(this);
+    this.broadcasts = new Broadcasts(this);
+    this.contactProperties = new ContactProperties(this);
+    this.contacts = new Contacts(this);
+    this.domains = new Domains(this);
+    this.emails = new Emails(this);
+    this.events = new Events$1(this);
+    this.inboxes = new Inboxes(this);
+    this.logs = new Logs(this);
+    this.oauthGrants = new OAuthGrants(this);
+    this.suppressions = new Suppressions(this);
+    this.templates = new Templates(this);
+    this.topics = new Topics(this);
+    this.usage = new Usage(this);
+    this.webhooks = new Webhooks(this);
+    if (!key) {
+      if (typeof process !== "undefined" && process.env) this.key = process.env.RESEND_API_KEY;
+      if (!this.key) throw new Error('Missing API key. Pass it to the constructor `new Resend("re_123")`');
+    }
+    this.baseUrl = options?.baseUrl ?? getDefaultBaseUrl();
+    this.userAgent = options?.userAgent ?? getDefaultUserAgent();
+    this.headers = new Headers({
+      Authorization: `Bearer ${this.key}`,
+      "User-Agent": this.userAgent,
+      "Content-Type": "application/json"
+    });
+  }
+  logError(error2, path7, status) {
+    if (typeof process !== "undefined" && process.env && process.env.NODE_ENV !== "production") console.error("[Resend API Error]:", {
+      ...status !== void 0 && { status },
+      error: error2,
+      path: path7
+    });
+  }
+  async fetchRequest(path7, options = {}) {
+    if (hasDotSegment(path7)) return {
+      data: null,
+      error: {
+        message: "Path parameters cannot be `.` or `..`.",
+        statusCode: null,
+        name: "invalid_parameter"
+      },
+      headers: null
+    };
+    const { signal } = options;
+    try {
+      const response = await fetch(`${this.baseUrl}${path7}`, options);
+      if (!response.ok) try {
+        const rawError = await response.text();
+        const parsedError = JSON.parse(rawError);
+        this.logError(parsedError, path7, response.status);
+        return {
+          data: null,
+          error: parsedError,
+          headers: Object.fromEntries(response.headers.entries())
+        };
+      } catch (err) {
+        if (signal?.aborted && err === signal.reason) throw err;
+        if (err instanceof SyntaxError) {
+          const error3 = {
+            name: "application_error",
+            statusCode: response.status,
+            message: "Internal server error. We are unable to process your request right now, please try again later."
+          };
+          this.logError(error3, path7, response.status);
+          return {
+            data: null,
+            error: error3,
+            headers: Object.fromEntries(response.headers.entries())
+          };
+        }
+        const error2 = {
+          message: response.statusText,
+          statusCode: response.status,
+          name: "application_error"
+        };
+        if (err instanceof Error) {
+          const errorWithMessage = {
+            ...error2,
+            message: err.message
+          };
+          this.logError(errorWithMessage, path7, response.status);
+          return {
+            data: null,
+            error: errorWithMessage,
+            headers: Object.fromEntries(response.headers.entries())
+          };
+        }
+        this.logError(error2, path7, response.status);
+        return {
+          data: null,
+          error: error2,
+          headers: Object.fromEntries(response.headers.entries())
+        };
+      }
+      return {
+        data: await response.json(),
+        error: null,
+        headers: Object.fromEntries(response.headers.entries())
+      };
+    } catch {
+      const error2 = {
+        name: "application_error",
+        statusCode: null,
+        message: "Unable to fetch data. The request could not be resolved."
+      };
+      this.logError(error2, path7);
+      return {
+        data: null,
+        error: error2,
+        headers: null
+      };
+    }
+  }
+  async post(path7, entity, options = {}) {
+    const headers = new Headers(this.headers);
+    const isFormData = typeof FormData !== "undefined" && entity instanceof FormData;
+    if (isFormData) headers.delete("Content-Type");
+    if (options.headers) for (const [key, value] of new Headers(options.headers).entries()) headers.set(key, value);
+    if (options.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
+    const requestOptions = {
+      method: "POST",
+      body: isFormData ? entity : JSON.stringify(entity),
+      ...options,
+      headers
+    };
+    return this.fetchRequest(path7, requestOptions);
+  }
+  async get(path7, options = {}) {
+    const headers = new Headers(this.headers);
+    if (options.headers) for (const [key, value] of new Headers(options.headers).entries()) headers.set(key, value);
+    const requestOptions = {
+      method: "GET",
+      ...options,
+      headers
+    };
+    return this.fetchRequest(path7, requestOptions);
+  }
+  async put(path7, entity, options = {}) {
+    const headers = new Headers(this.headers);
+    if (options.headers) for (const [key, value] of new Headers(options.headers).entries()) headers.set(key, value);
+    const requestOptions = {
+      method: "PUT",
+      body: JSON.stringify(entity),
+      ...options,
+      headers
+    };
+    return this.fetchRequest(path7, requestOptions);
+  }
+  async patch(path7, entity, options = {}) {
+    const headers = new Headers(this.headers);
+    if (options.headers) for (const [key, value] of new Headers(options.headers).entries()) headers.set(key, value);
+    const requestOptions = {
+      method: "PATCH",
+      body: JSON.stringify(entity),
+      ...options,
+      headers
+    };
+    return this.fetchRequest(path7, requestOptions);
+  }
+  async delete(path7, query, options = {}) {
+    const headers = new Headers(this.headers);
+    if (options.headers) for (const [key, value] of new Headers(options.headers).entries()) headers.set(key, value);
+    const requestOptions = {
+      method: "DELETE",
+      body: query === void 0 ? void 0 : JSON.stringify(query),
+      ...options,
+      headers
+    };
+    return this.fetchRequest(path7, requestOptions);
+  }
+};
+
 // server/src/services/mailer.ts
 var import_path2 = __toESM(require("path"));
 import_dotenv2.default.config({ path: import_path2.default.resolve(process.cwd(), ".env") });
-var emailUser = (process.env.EMAIL_USER || "").trim();
-var emailPass = (process.env.EMAIL_PASS || "").trim();
-var transporter = nodemailer_default.createTransport({
-  host: "smtp.gmail.com",
-  port: 465,
-  secure: true,
-  auth: {
-    user: emailUser,
-    pass: emailPass
+var cachedResendKey = null;
+var cachedResendClient = null;
+function getResendClient(apiKey) {
+  if (!cachedResendClient || cachedResendKey !== apiKey) {
+    cachedResendClient = new Resend(apiKey);
+    cachedResendKey = apiKey;
   }
-});
+  return cachedResendClient;
+}
+function createGmailTransporter(emailUser, emailPass) {
+  return nodemailer_default.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    connectionTimeout: 1e4,
+    greetingTimeout: 1e4,
+    socketTimeout: 15e3,
+    auth: {
+      user: emailUser,
+      pass: emailPass
+    }
+  });
+}
 async function sendOtpEmail(toEmail, otpCode, mode = "verification") {
+  const recipient = toEmail.trim();
   const isReset = mode === "reset";
   const subject = isReset ? "ScanOps - Password Reset Code" : "ScanOps - Email Verification Code";
   const htmlContent = `
@@ -88635,27 +95265,77 @@ If you did not request this, please ignore this email.` : `Your ScanOps email ve
 
 This code will expire in 10 minutes.
 If you did not create an account, please ignore this email.`;
-  const mailOptions = {
-    from: `"ScanOps" <${emailUser}>`,
-    to: toEmail.trim(),
-    subject,
-    text: textContent,
-    html: htmlContent
-  };
-  try {
-    const info = await transporter.sendMail(mailOptions);
-    console.log(
-      `\u{1F4E7} Email sent successfully to ${toEmail} via Gmail (Message ID: ${info.messageId})`
-    );
-    return { success: true, messageId: info.messageId };
-  } catch (error2) {
-    console.error("\u274C Failed to send email via Gmail:", error2);
-    return { success: false, error: error2.message };
+  const resendApiKey = (process.env.RESEND_API_KEY || "").trim();
+  const resendFromEmail = (process.env.RESEND_FROM_EMAIL || "ScanOps <noreply@scanops.multifactors-sales.com>").trim();
+  const emailUser = (process.env.EMAIL_USER || "").trim();
+  const emailPass = (process.env.EMAIL_PASS || "").trim();
+  let resendError;
+  if (resendApiKey) {
+    try {
+      const resend = getResendClient(resendApiKey);
+      const { data, error: error2 } = await resend.emails.send({
+        from: resendFromEmail,
+        to: [recipient],
+        subject,
+        html: htmlContent,
+        text: textContent
+      });
+      if (!error2 && data?.id) {
+        console.log(
+          `\u{1F4E7} Email sent successfully to ${recipient} via Resend (ID: ${data.id})`
+        );
+        return { success: true, provider: "resend", messageId: data.id };
+      }
+      resendError = error2?.message || "Unknown Resend API error";
+      console.warn(
+        `\u26A0\uFE0F Resend delivery failed for ${recipient} (${resendError}). Attempting Gmail SMTP fallback...`
+      );
+    } catch (err) {
+      resendError = err?.message || "Resend request failed";
+      console.warn(
+        `\u26A0\uFE0F Resend exception for ${recipient} (${resendError}). Attempting Gmail SMTP fallback...`
+      );
+    }
   }
+  if (emailUser && emailPass) {
+    try {
+      const transporter = createGmailTransporter(emailUser, emailPass);
+      const info = await transporter.sendMail({
+        from: `"ScanOps" <${emailUser}>`,
+        to: recipient,
+        subject,
+        text: textContent,
+        html: htmlContent
+      });
+      console.log(
+        `\u{1F4E7} Email sent successfully to ${recipient} via Gmail SMTP fallback (Message ID: ${info.messageId})`
+      );
+      return { success: true, provider: "gmail", messageId: info.messageId };
+    } catch (error2) {
+      console.error("\u274C Failed to send email via Gmail SMTP:", error2?.message || error2);
+      return {
+        success: false,
+        error: resendError ? `Resend failed (${resendError}); Gmail fallback failed (${error2?.message || error2})` : error2?.message || "Failed to send email via Gmail SMTP"
+      };
+    }
+  }
+  return {
+    success: false,
+    error: resendError || "Email service is not configured. Set RESEND_API_KEY or EMAIL_USER/EMAIL_PASS."
+  };
 }
 
 // server/src/middleware/auth.ts
 var import_jsonwebtoken = __toESM(require_jsonwebtoken());
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    throw new Error(
+      "FATAL: JWT_SECRET environment variable is missing. Refusing to sign or verify tokens."
+    );
+  }
+  return secret;
+}
 var requireAuth = (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -88665,14 +95345,21 @@ var requireAuth = (req, res, next) => {
     });
   }
   const token = authHeader.split(" ")[1];
+  let jwtSecret;
   try {
-    const decoded = import_jsonwebtoken.default.verify(
-      token,
-      process.env.JWT_SECRET || "secret"
-    );
+    jwtSecret = getJwtSecret();
+  } catch (configErr) {
+    console.error(configErr.message);
+    return res.status(500).json({
+      success: false,
+      message: "Server authentication is not properly configured."
+    });
+  }
+  try {
+    const decoded = import_jsonwebtoken.default.verify(token, jwtSecret);
     req.user = decoded;
     next();
-  } catch (err) {
+  } catch {
     return res.status(401).json({
       success: false,
       message: "Invalid or expired token. Please log in again."
@@ -88697,6 +95384,86 @@ var requireRole = (allowedRole) => {
   };
 };
 var requireAdmin = [requireAuth, requireRole("admin")];
+
+// server/src/middleware/rate-limit.ts
+function getClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  if (Array.isArray(forwarded) && forwarded.length > 0) {
+    return String(forwarded[0]).split(",")[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
+function pruneExpired(store, now) {
+  if (store.size < 1e3) return;
+  for (const [key, bucket] of store.entries()) {
+    if (bucket.resetAt <= now) {
+      store.delete(key);
+    }
+  }
+}
+function createRateLimiter(options) {
+  const store = /* @__PURE__ */ new Map();
+  const {
+    windowMs,
+    max,
+    keyPrefix,
+    keyByEmail = false,
+    message: message2 = "Too many requests. Please wait a few minutes and try again."
+  } = options;
+  return (req, res, next) => {
+    const now = Date.now();
+    pruneExpired(store, now);
+    const ip = getClientIp(req);
+    const rawEmail = keyByEmail && typeof req.body?.email === "string" ? req.body.email.toLowerCase().trim() : "";
+    const key = rawEmail ? `${keyPrefix}:${ip}:${rawEmail}` : `${keyPrefix}:${ip}`;
+    let bucket = store.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + windowMs };
+      store.set(key, bucket);
+    }
+    bucket.count += 1;
+    const remaining = Math.max(0, max - bucket.count);
+    const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1e3));
+    res.setHeader("RateLimit-Limit", String(max));
+    res.setHeader("RateLimit-Remaining", String(remaining));
+    res.setHeader("RateLimit-Reset", String(Math.ceil(bucket.resetAt / 1e3)));
+    if (bucket.count > max) {
+      res.setHeader("Retry-After", String(retryAfterSec));
+      return res.status(429).json({
+        success: false,
+        code: "RATE_LIMITED",
+        message: message2,
+        retryAfterSeconds: retryAfterSec
+      });
+    }
+    next();
+  };
+}
+var otpAttemptStore = /* @__PURE__ */ new Map();
+var OTP_ATTEMPT_WINDOW_MS = 15 * 60 * 1e3;
+function recordFailedOtpAttempt(email, mode, maxAttempts = 5) {
+  const now = Date.now();
+  pruneExpired(otpAttemptStore, now);
+  const key = `${email.toLowerCase().trim()}:${mode}`;
+  let bucket = otpAttemptStore.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + OTP_ATTEMPT_WINDOW_MS };
+    otpAttemptStore.set(key, bucket);
+  }
+  bucket.count += 1;
+  const locked = bucket.count >= maxAttempts;
+  const remaining = Math.max(0, maxAttempts - bucket.count);
+  if (locked) {
+    otpAttemptStore.delete(key);
+  }
+  return { locked, attempts: bucket.count, remaining };
+}
+function clearOtpAttempts(email, mode) {
+  otpAttemptStore.delete(`${email.toLowerCase().trim()}:${mode}`);
+}
 
 // node_modules/firebase-admin/lib/esm/app/index.js
 var import_app = __toESM(require_app(), 1);
@@ -88768,6 +95535,54 @@ var firebaseAdminAuth = () => {
 
 // server/src/routes/auth.ts
 var router = (0, import_express.Router)();
+var isProductionEnv = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+var FIFTEEN_MINUTES_MS = 15 * 60 * 1e3;
+var loginIpLimiter = createRateLimiter({
+  windowMs: FIFTEEN_MINUTES_MS,
+  max: 30,
+  keyPrefix: "auth_login_ip",
+  message: "Too many login attempts from this network. Please wait 15 minutes and try again."
+});
+var loginAccountLimiter = createRateLimiter({
+  windowMs: FIFTEEN_MINUTES_MS,
+  max: 10,
+  keyPrefix: "auth_login_acct",
+  keyByEmail: true,
+  message: "Too many failed login attempts for this account. Please wait 15 minutes and try again."
+});
+var registerLimiter = createRateLimiter({
+  windowMs: FIFTEEN_MINUTES_MS,
+  max: 10,
+  keyPrefix: "auth_register",
+  message: "Too many registration attempts. Please try again later."
+});
+var otpSendLimiter = createRateLimiter({
+  windowMs: FIFTEEN_MINUTES_MS,
+  max: 5,
+  keyPrefix: "auth_otp_send",
+  keyByEmail: true,
+  message: "Too many verification code requests. Please wait a few minutes before requesting another code."
+});
+var otpVerifyLimiter = createRateLimiter({
+  windowMs: FIFTEEN_MINUTES_MS,
+  max: 15,
+  keyPrefix: "auth_otp_verify",
+  keyByEmail: true,
+  message: "Too many verification attempts. Please wait a few minutes and request a new code."
+});
+var resetPasswordLimiter = createRateLimiter({
+  windowMs: FIFTEEN_MINUTES_MS,
+  max: 5,
+  keyPrefix: "auth_reset_pwd",
+  keyByEmail: true,
+  message: "Too many password reset attempts. Please wait 15 minutes and try again."
+});
+var availabilityLimiter = createRateLimiter({
+  windowMs: FIFTEEN_MINUTES_MS,
+  max: 30,
+  keyPrefix: "auth_availability",
+  message: "Too many availability checks. Please slow down and try again."
+});
 function normalizePhone(rawPhone) {
   if (!rawPhone) return null;
   const digits = String(rawPhone).replace(/\D/g, "");
@@ -88786,8 +95601,8 @@ function normalizePhone(rawPhone) {
   }
   return { standard, e164 };
 }
-var generate6DigitCode = () => Math.floor(1e5 + Math.random() * 9e5).toString();
-router.post("/register", async (req, res) => {
+var generate6DigitCode = () => import_crypto2.default.randomInt(1e5, 1e6).toString();
+router.post("/register", registerLimiter, async (req, res) => {
   try {
     const { firstName, lastName, email, phone, password } = req.body;
     if (!firstName || !lastName || !email || !password) {
@@ -88796,10 +95611,10 @@ router.post("/register", async (req, res) => {
         message: "First name, last name, email, and password are required."
       });
     }
-    if (typeof password !== "string" || password.length < 8 || password.length > 12) {
+    if (typeof password !== "string" || password.length < 8 || password.length > 64) {
       return res.status(400).json({
         success: false,
-        message: "Password must be between 8 and 12 characters long."
+        message: "Password must be between 8 and 64 characters long."
       });
     }
     const cleanEmail = email.toLowerCase().trim();
@@ -88840,14 +95655,27 @@ router.post("/register", async (req, res) => {
     }).returning();
     const otpCode = generate6DigitCode();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1e3);
-    await db.insert(otps).values({
+    const [insertedOtp] = await db.insert(otps).values({
       email: cleanEmail,
       otpCode,
       mode: "verification",
       expiresAt
-    });
-    console.log(`\u{1F511} [OTP GENERATED] Code for ${cleanEmail}: ${otpCode}`);
-    await sendOtpEmail(cleanEmail, otpCode, "verification");
+    }).returning();
+    if (!isProductionEnv) {
+      console.log(`\u{1F511} [OTP GENERATED] Code for ${cleanEmail}: ${otpCode}`);
+    }
+    const emailResult = await sendOtpEmail(cleanEmail, otpCode, "verification");
+    if (!emailResult.success) {
+      await db.delete(otps).where(eq(otps.id, insertedOtp.id)).catch(() => {
+      });
+      await db.delete(users).where(eq(users.id, newUser.id)).catch(() => {
+      });
+      return res.status(503).json({
+        success: false,
+        code: "EMAIL_DELIVERY_FAILED",
+        message: "Could not send the verification email right now. Please try again in a moment."
+      });
+    }
     res.status(201).json({
       success: true,
       message: "Account created. A 6-digit verification code has been sent to your email.",
@@ -88858,7 +95686,7 @@ router.post("/register", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-router.post("/verify-otp", async (req, res) => {
+router.post("/verify-otp", otpVerifyLimiter, async (req, res) => {
   try {
     const { email, otpCode, mode } = req.body;
     if (!email || !otpCode) {
@@ -88872,7 +95700,7 @@ router.post("/verify-otp", async (req, res) => {
     const otpRecord = await db.query.otps.findFirst({
       where: and(
         eq(otps.email, cleanEmail),
-        eq(otps.otpCode, otpCode.trim()),
+        eq(otps.otpCode, String(otpCode).trim()),
         eq(otps.mode, targetMode),
         eq(otps.isUsed, false),
         gt(otps.expiresAt, /* @__PURE__ */ new Date())
@@ -88880,17 +95708,47 @@ router.post("/verify-otp", async (req, res) => {
       orderBy: [desc(otps.createdAt)]
     });
     if (!otpRecord) {
+      const attempt = recordFailedOtpAttempt(cleanEmail, targetMode, 5);
+      if (attempt.locked) {
+        await db.update(otps).set({ isUsed: true }).where(and(eq(otps.email, cleanEmail), eq(otps.mode, targetMode), eq(otps.isUsed, false)));
+        return res.status(429).json({
+          success: false,
+          code: "OTP_LOCKED",
+          message: "Too many invalid verification attempts. Your code has been invalidated \u2014 please request a new code."
+        });
+      }
       return res.status(400).json({
         success: false,
         message: "Invalid or expired verification code. Please try again or request a new code."
       });
     }
+    clearOtpAttempts(cleanEmail, targetMode);
     await db.update(otps).set({ isUsed: true }).where(eq(otps.id, otpRecord.id));
     if (targetMode === "reset") {
+      const resetUser = await db.query.users.findFirst({
+        where: eq(users.email, cleanEmail)
+      });
+      if (!resetUser) {
+        return res.status(404).json({
+          success: false,
+          message: "No account found with this email address."
+        });
+      }
+      const resetToken = import_jsonwebtoken2.default.sign(
+        {
+          id: resetUser.id,
+          email: resetUser.email,
+          purpose: "password_reset",
+          pwdSig: resetUser.passwordHash.slice(0, 16)
+        },
+        getJwtSecret(),
+        { expiresIn: "10m" }
+      );
       return res.json({
         success: true,
         message: "Verification code confirmed. You can now set your new password.",
-        email: cleanEmail
+        email: cleanEmail,
+        resetToken
       });
     }
     const [updatedUser] = await db.update(users).set({ isActive: true, updatedAt: /* @__PURE__ */ new Date() }).where(eq(users.email, cleanEmail)).returning();
@@ -88899,7 +95757,7 @@ router.post("/verify-otp", async (req, res) => {
     }
     const token = import_jsonwebtoken2.default.sign(
       { id: updatedUser.id, email: updatedUser.email, role: updatedUser.role },
-      process.env.JWT_SECRET || "secret",
+      getJwtSecret(),
       { expiresIn: "7d" }
     );
     res.json({
@@ -88921,7 +95779,7 @@ router.post("/verify-otp", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-router.post("/resend-otp", async (req, res) => {
+router.post("/resend-otp", otpSendLimiter, async (req, res) => {
   try {
     const { email, mode } = req.body;
     if (!email) {
@@ -88932,14 +95790,26 @@ router.post("/resend-otp", async (req, res) => {
     await db.update(otps).set({ isUsed: true }).where(and(eq(otps.email, cleanEmail), eq(otps.mode, targetMode), eq(otps.isUsed, false)));
     const otpCode = generate6DigitCode();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1e3);
-    await db.insert(otps).values({
+    const [insertedOtp] = await db.insert(otps).values({
       email: cleanEmail,
       otpCode,
       mode: targetMode,
       expiresAt
-    });
-    console.log(`\u{1F511} [OTP RESENT] New code for ${cleanEmail}: ${otpCode}`);
-    await sendOtpEmail(cleanEmail, otpCode, targetMode);
+    }).returning();
+    clearOtpAttempts(cleanEmail, targetMode);
+    if (!isProductionEnv) {
+      console.log(`\u{1F511} [OTP RESENT] New code for ${cleanEmail}: ${otpCode}`);
+    }
+    const emailResult = await sendOtpEmail(cleanEmail, otpCode, targetMode);
+    if (!emailResult.success) {
+      await db.update(otps).set({ isUsed: true }).where(eq(otps.id, insertedOtp.id)).catch(() => {
+      });
+      return res.status(503).json({
+        success: false,
+        code: "EMAIL_DELIVERY_FAILED",
+        message: "Could not send the verification email right now. Please try again in a moment."
+      });
+    }
     res.json({
       success: true,
       message: "A new 6-digit verification code has been sent to your email."
@@ -88949,7 +95819,7 @@ router.post("/resend-otp", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-router.post("/login", async (req, res) => {
+router.post("/login", loginIpLimiter, loginAccountLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -88975,9 +95845,35 @@ router.post("/login", async (req, res) => {
         message: "Invalid email or password."
       });
     }
+    if (!user.isActive) {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_INACTIVE",
+        message: "Your account is not active yet. Please verify your account or contact an administrator."
+      });
+    }
+    const clientPlatform = String(
+      req.body?.platform || req.headers["x-client-platform"] || ""
+    ).toLowerCase().trim();
+    const isMobileClient = clientPlatform === "android" || clientPlatform === "ios";
+    const isWebClient = clientPlatform === "web";
+    if (user.role === "admin" && isMobileClient) {
+      return res.status(403).json({
+        success: false,
+        code: "ADMIN_MOBILE_RESTRICTED",
+        message: "Administrator accounts cannot sign in through the mobile app. Please use the Web Management Console."
+      });
+    }
+    if (user.role === "user" && isWebClient) {
+      return res.status(403).json({
+        success: false,
+        code: "USER_WEB_RESTRICTED",
+        message: "Technician/User accounts cannot sign in through the web portal. Please use the ScanOps Mobile App."
+      });
+    }
     const token = import_jsonwebtoken2.default.sign(
       { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET || "secret",
+      getJwtSecret(),
       { expiresIn: "7d" }
     );
     res.json({
@@ -89003,7 +95899,7 @@ router.post("/login", async (req, res) => {
     });
   }
 });
-router.post("/forgot-password", async (req, res) => {
+router.post("/forgot-password", otpSendLimiter, async (req, res) => {
   try {
     const { email } = req.body;
     if (!email) {
@@ -89019,14 +95915,26 @@ router.post("/forgot-password", async (req, res) => {
     await db.update(otps).set({ isUsed: true }).where(and(eq(otps.email, cleanEmail), eq(otps.mode, "reset"), eq(otps.isUsed, false)));
     const otpCode = generate6DigitCode();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1e3);
-    await db.insert(otps).values({
+    const [insertedOtp] = await db.insert(otps).values({
       email: cleanEmail,
       otpCode,
       mode: "reset",
       expiresAt
-    });
-    console.log(`\u{1F511} [PASSWORD RESET OTP] Code for ${cleanEmail}: ${otpCode}`);
-    await sendOtpEmail(cleanEmail, otpCode, "reset");
+    }).returning();
+    clearOtpAttempts(cleanEmail, "reset");
+    if (!isProductionEnv) {
+      console.log(`\u{1F511} [PASSWORD RESET OTP] Code for ${cleanEmail}: ${otpCode}`);
+    }
+    const emailResult = await sendOtpEmail(cleanEmail, otpCode, "reset");
+    if (!emailResult.success) {
+      await db.update(otps).set({ isUsed: true }).where(eq(otps.id, insertedOtp.id)).catch(() => {
+      });
+      return res.status(503).json({
+        success: false,
+        code: "EMAIL_DELIVERY_FAILED",
+        message: "Could not send the password reset email right now. Please try again in a moment."
+      });
+    }
     res.json({
       success: true,
       message: "A 6-digit password reset code has been sent to your email.",
@@ -89037,47 +95945,57 @@ router.post("/forgot-password", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-router.post("/reset-password", async (req, res) => {
+router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
   try {
-    const { email, otpCode, newPassword } = req.body;
-    if (!email || !newPassword) {
+    const { email, resetToken, newPassword } = req.body;
+    if (!email || !newPassword || !resetToken) {
       return res.status(400).json({
         success: false,
-        message: "Email and new password are required."
+        message: "Email, verified reset token, and new password are required."
       });
     }
-    const cleanEmail = email.toLowerCase().trim();
-    if (otpCode) {
-      const otpRecord = await db.query.otps.findFirst({
-        where: and(
-          eq(otps.email, cleanEmail),
-          eq(otps.otpCode, otpCode.trim()),
-          eq(otps.mode, "reset"),
-          eq(otps.isUsed, false),
-          gt(otps.expiresAt, /* @__PURE__ */ new Date())
-        ),
-        orderBy: [desc(otps.createdAt)]
+    if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 64) {
+      return res.status(400).json({
+        success: false,
+        message: "New password must be between 8 and 64 characters long."
       });
-      if (!otpRecord) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid or expired password reset code."
-        });
-      }
-      await db.update(otps).set({ isUsed: true }).where(eq(otps.id, otpRecord.id));
-    } else {
-      const user = await db.query.users.findFirst({
-        where: eq(users.email, cleanEmail)
+    }
+    const cleanEmail = String(email).toLowerCase().trim();
+    let decoded;
+    try {
+      decoded = import_jsonwebtoken2.default.verify(String(resetToken), getJwtSecret());
+    } catch {
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_RESET_TOKEN",
+        message: "Your password reset session is invalid or has expired. Please request a new reset code."
       });
-      if (!user) {
-        return res.status(404).json({
-          success: false,
-          message: "No account found with this email address."
-        });
-      }
+    }
+    if (decoded.purpose !== "password_reset" || !decoded.id || !decoded.email || decoded.email.toLowerCase() !== cleanEmail) {
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_RESET_TOKEN",
+        message: "Invalid password reset token for this account."
+      });
+    }
+    const user = await db.query.users.findFirst({
+      where: eq(users.id, decoded.id)
+    });
+    if (!user || user.email.toLowerCase() !== cleanEmail) {
+      return res.status(404).json({
+        success: false,
+        message: "No account found with this email address."
+      });
+    }
+    if (user.passwordHash.slice(0, 16) !== decoded.pwdSig) {
+      return res.status(401).json({
+        success: false,
+        code: "RESET_TOKEN_USED",
+        message: "This password reset session has already been used. Please request a new reset code."
+      });
     }
     const hashedPassword = await bcryptjs_default.hash(newPassword, 10);
-    await db.update(users).set({ passwordHash: hashedPassword, updatedAt: /* @__PURE__ */ new Date() }).where(eq(users.email, cleanEmail));
+    await db.update(users).set({ passwordHash: hashedPassword, updatedAt: /* @__PURE__ */ new Date() }).where(eq(users.id, user.id));
     res.json({
       success: true,
       message: "Password reset successfully! You can now sign in with your new password."
@@ -89100,10 +96018,10 @@ router.post("/change-password", requireAuth, async (req, res) => {
         message: "Current password and new password are required."
       });
     }
-    if (newPassword.length < 8 || newPassword.length > 12) {
+    if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 64) {
       return res.status(400).json({
         success: false,
-        message: "New password must be between 8 and 12 characters long."
+        message: "New password must be between 8 and 64 characters long."
       });
     }
     const user = await db.query.users.findFirst({
@@ -89213,7 +96131,7 @@ router.put("/profile", requireAuth, async (req, res) => {
     };
     const token = import_jsonwebtoken2.default.sign(
       { id: user.id, email: newEmail, role: user.role },
-      process.env.JWT_SECRET || "secret",
+      getJwtSecret(),
       { expiresIn: "7d" }
     );
     return res.json({
@@ -89227,7 +96145,7 @@ router.put("/profile", requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
-router.post("/check-availability", async (req, res) => {
+router.post("/check-availability", availabilityLimiter, async (req, res) => {
   try {
     const { email, phone } = req.body;
     if (!email && !phone) {
@@ -89274,7 +96192,7 @@ router.post("/check-availability", async (req, res) => {
     });
   }
 });
-router.post("/register-with-phone", async (req, res) => {
+router.post("/register-with-phone", registerLimiter, async (req, res) => {
   try {
     const { firstName, lastName, email, phone, password, idToken } = req.body;
     if (!firstName || !lastName || !email || !password || !idToken) {
@@ -89283,10 +96201,10 @@ router.post("/register-with-phone", async (req, res) => {
         message: "All fields (First name, Last name, Email, Password, and Phone Token) are required."
       });
     }
-    if (typeof password !== "string" || password.length < 8 || password.length > 12) {
+    if (typeof password !== "string" || password.length < 8 || password.length > 64) {
       return res.status(400).json({
         success: false,
-        message: "Password must be between 8 and 12 characters long."
+        message: "Password must be between 8 and 64 characters long."
       });
     }
     const cleanEmail = String(email).toLowerCase().trim();
@@ -89346,7 +96264,7 @@ router.post("/register-with-phone", async (req, res) => {
     }).returning();
     const token = import_jsonwebtoken2.default.sign(
       { id: newUser.id, email: newUser.email, role: newUser.role },
-      process.env.JWT_SECRET || "secret",
+      getJwtSecret(),
       { expiresIn: "7d" }
     );
     return res.status(201).json({
@@ -89379,7 +96297,7 @@ router.post("/logout", async (req, res) => {
       try {
         const decoded = import_jsonwebtoken2.default.verify(
           token,
-          process.env.JWT_SECRET || "secret"
+          getJwtSecret()
         );
         targetUserId = decoded.id;
         targetEmail = decoded.email;
@@ -89464,15 +96382,18 @@ var import_express3 = __toESM(require_express2());
 var router3 = (0, import_express3.Router)();
 router3.get("/", requireAuth, async (req, res) => {
   try {
-    const rawBoxes = await db.select().from(distributionBoxes);
-    const rawClients = await db.select().from(clientConnections);
-    const rawEquipment = await db.select().from(boxEquipment);
-    const catalogRows = await db.select().from(equipmentCatalog);
-    const zoneRows = await db.select().from(zones);
-    const scanRows = await db.select().from(scanAuditLogs).orderBy(desc(scanAuditLogs.createdAt));
-    const userRows = await db.select().from(users);
+    const { rawBoxes, rawClients, rawEquipment, catalogRows, scanRows, userRows } = await withDbRetry(async () => {
+      const [rawBoxes2, rawClients2, rawEquipment2, catalogRows2, scanRows2, userRows2] = await Promise.all([
+        db.select().from(distributionBoxes),
+        db.select().from(clientConnections),
+        db.select().from(boxEquipment),
+        db.select().from(equipmentCatalog),
+        db.select().from(scanAuditLogs).orderBy(desc(scanAuditLogs.createdAt)),
+        db.select().from(users)
+      ]);
+      return { rawBoxes: rawBoxes2, rawClients: rawClients2, rawEquipment: rawEquipment2, catalogRows: catalogRows2, scanRows: scanRows2, userRows: userRows2 };
+    });
     const boxCodeMap = new Map(rawBoxes.map((b) => [b.id, b.code]));
-    const zoneMap = new Map(zoneRows.map((z) => [z.id, z.name]));
     const userMap = new Map(userRows.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
     const boxes = rawBoxes.map((box) => {
       const boxClients = rawClients.filter((c) => c.boxId === box.id).sort((a, b) => (a.portNumber || 0) - (b.portNumber || 0)).map((c) => ({
@@ -89577,7 +96498,16 @@ router3.get("/:id", requireAuth, async (req, res) => {
       return res.status(404).json({ success: false, message: "Box not found" });
     }
     const boxId = box.id;
-    const [allBoxes, boxClients, rawEquipment, catalogRows, zoneRows, scanRows, userRows] = await Promise.all([
+    const [
+      allBoxes,
+      boxClients,
+      rawEquipment,
+      catalogRows,
+      /* zoneRows */
+      ,
+      scanRows,
+      userRows
+    ] = await Promise.all([
       db.select().from(distributionBoxes),
       db.select().from(clientConnections).where(eq(clientConnections.boxId, boxId)),
       db.select().from(boxEquipment).where(eq(boxEquipment.boxId, boxId)),
@@ -89664,7 +96594,7 @@ router3.get("/:id", requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, message: error2.message || "Internal server error" });
   }
 });
-router3.post("/", requireAuth, async (req, res) => {
+router3.post("/", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const {
       code,
@@ -89705,7 +96635,8 @@ router3.post("/", requireAuth, async (req, res) => {
     try {
       const [st] = await db.select({ tokenPrefix: systemSettings.tokenPrefix }).from(systemSettings).limit(1);
       if (st?.tokenPrefix) tokenPrefix = st.tokenPrefix;
-    } catch {}
+    } catch {
+    }
     const qrToken = `${tokenPrefix}${cleanCode}-${Math.floor(1e3 + Math.random() * 9e3)}`;
     const [newBox] = await db.insert(distributionBoxes).values({
       code: cleanCode,
@@ -89781,7 +96712,7 @@ router3.post("/", requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, message: error2.message || "Failed to create box." });
   }
 });
-router3.put("/:id", requireAuth, async (req, res) => {
+router3.put("/:id", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const { id } = req.params;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -89801,6 +96732,7 @@ router3.put("/:id", requireAuth, async (req, res) => {
     const {
       code,
       category,
+      parentCode,
       parentBoxId,
       siteName,
       address,
@@ -89809,14 +96741,26 @@ router3.put("/:id", requireAuth, async (req, res) => {
       longitude,
       totalPorts,
       status,
-      notes
+      notes,
+      equipment
     } = req.body;
     const updatePayload = {
       updatedAt: /* @__PURE__ */ new Date()
     };
     if (code) updatePayload.code = code.trim().toUpperCase();
     if (category) updatePayload.category = category;
-    if (parentBoxId !== void 0) updatePayload.parentBoxId = parentBoxId;
+    if (parentBoxId !== void 0) {
+      updatePayload.parentBoxId = parentBoxId;
+    } else if (parentCode !== void 0) {
+      if (!parentCode || category === "MAIN_BOX") {
+        updatePayload.parentBoxId = null;
+      } else {
+        const [parentBox] = await db.select({ id: distributionBoxes.id }).from(distributionBoxes).where(eq(distributionBoxes.code, String(parentCode).trim().toUpperCase()));
+        if (parentBox) {
+          updatePayload.parentBoxId = parentBox.id;
+        }
+      }
+    }
     if (siteName) updatePayload.siteName = siteName.trim();
     if (address) updatePayload.address = address.trim();
     if (mountingType) updatePayload.mountingType = mountingType;
@@ -89833,6 +96777,26 @@ router3.put("/:id", requireAuth, async (req, res) => {
     const [updatedBox] = await db.update(distributionBoxes).set(updatePayload).where(eq(distributionBoxes.id, targetBoxId)).returning();
     if (!updatedBox) {
       return res.status(404).json({ success: false, message: "Box not found" });
+    }
+    if (Array.isArray(equipment)) {
+      try {
+        await db.delete(boxEquipment).where(eq(boxEquipment.boxId, targetBoxId));
+        const catalogRows = await db.select().from(equipmentCatalog);
+        for (const item of equipment) {
+          const itemName = typeof item === "object" && item !== null ? item.name : String(item);
+          const catId = typeof item === "object" && item !== null ? item.catalogId : null;
+          const catalogMatch = catalogRows.find(
+            (c) => catId && c.id === catId || itemName && c.name.toLowerCase() === itemName.toLowerCase()
+          );
+          await db.insert(boxEquipment).values({
+            boxId: targetBoxId,
+            catalogId: catalogMatch ? catalogMatch.id : itemName,
+            status: "OPERATIONAL"
+          });
+        }
+      } catch (equipErr) {
+        console.warn("Warning: Non-critical failure updating box_equipment:", equipErr);
+      }
     }
     return res.json({
       success: true,
@@ -89874,7 +96838,7 @@ router3.post("/:id/clients", requireAuth, async (req, res) => {
       customerName: String(name2).trim(),
       clientType: clientType || "RESIDENTIAL",
       servicePlan: plan || "100 Mbps Fiber Plan",
-      signalDbm: req.user?.id || null,
+      signalDbm: req.body.signalDbm ? String(req.body.signalDbm).trim() : null,
       status: "CONNECTED"
     }).returning();
     try {
@@ -89931,6 +96895,27 @@ router3.patch("/:id/clients/:port", requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, message: error2.message || "Failed to toggle client status." });
   }
 });
+router3.patch("/:id/clients/:port/signal", requireAuth, async (req, res) => {
+  try {
+    const { id, port } = req.params;
+    const { signalDbm } = req.body;
+    const portNum = typeof port === "number" ? port : parseInt(String(port).replace(/\D/g, ""), 10) || 1;
+    const [existing] = await db.select().from(clientConnections).where(and(eq(clientConnections.boxId, id), eq(clientConnections.portNumber, portNum)));
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Client not found on this port" });
+    }
+    const cleanSignal = signalDbm ? String(signalDbm).trim() : null;
+    const [updated] = await db.update(clientConnections).set({ signalDbm: cleanSignal }).where(eq(clientConnections.id, existing.id)).returning();
+    return res.json({
+      success: true,
+      message: `Optical signal updated to ${cleanSignal || "N/A"} for Port ${portNum}.`,
+      client: updated
+    });
+  } catch (error2) {
+    console.error("Error updating optical signal:", error2);
+    return res.status(500).json({ success: false, message: error2.message || "Failed to update optical signal." });
+  }
+});
 router3.delete("/:id/clients/:port", requireAuth, async (req, res) => {
   try {
     const { id, port } = req.params;
@@ -89961,6 +96946,9 @@ router3.delete("/:id/clients/:port", requireAuth, async (req, res) => {
 router3.delete("/:id", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const { id } = req.params;
+    await db.update(subscribers).set({ status: "PENDING_PROVISIONING", assignedBoxId: null, assignedPort: null, updatedAt: /* @__PURE__ */ new Date() }).where(eq(subscribers.assignedBoxId, id));
+    await db.update(distributionBoxes).set({ parentBoxId: null, updatedAt: /* @__PURE__ */ new Date() }).where(eq(distributionBoxes.parentBoxId, id));
+    await db.delete(scanAuditLogs).where(eq(scanAuditLogs.boxId, id));
     await db.delete(clientConnections).where(eq(clientConnections.boxId, id));
     await db.delete(boxEquipment).where(eq(boxEquipment.boxId, id));
     await db.delete(qrDispatches).where(eq(qrDispatches.boxId, id));
@@ -89974,7 +96962,7 @@ router3.delete("/:id", requireAuth, requireRole("admin"), async (req, res) => {
     return res.status(500).json({ success: false, message: error2.message || "Failed to delete box." });
   }
 });
-router3.post("/:id/dispatch", requireAuth, async (req, res) => {
+router3.post("/:id/dispatch", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const { id } = req.params;
     const { stickerSize, batchNumber } = req.body || {};
@@ -90005,7 +96993,7 @@ router3.post("/:id/dispatch", requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, message: error2.message || "Failed to log QR dispatch." });
   }
 });
-router3.post("/dispatch-batch", requireAuth, async (req, res) => {
+router3.post("/dispatch-batch", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const { boxIds, stickerSize, batchNumber } = req.body || {};
     if (!Array.isArray(boxIds) || boxIds.length === 0) {
@@ -90090,20 +97078,74 @@ function formatScanTime(date2) {
     year: "numeric"
   }) + ` \xB7 ${timeStr}`;
 }
-router4.get("/", requireAuth, async (req, res) => {
+function formatMaintenanceDate(date2) {
+  return date2.toLocaleDateString("en-US", {
+    month: "short",
+    day: "2-digit",
+    year: "numeric"
+  });
+}
+function extractMaintenanceActionTitle(notes, boxStatusAtScan) {
+  if (!notes) {
+    return boxStatusAtScan === "ISSUE" ? "Hardware Fault Reported" : "Hardware Maintenance & Inspection";
+  }
+  const bracketMatch = notes.match(/^\[(.*?)\]/);
+  if (bracketMatch && bracketMatch[1]) {
+    const category = bracketMatch[1].trim();
+    if (category === "Defective Port / Splitter") {
+      return "Defective Splitter / Port Servicing";
+    }
+    if (category === "Cable Damage / Cut") {
+      return "Fiber Drop Cable Repair";
+    }
+    if (category === "Broken Lock / Door") {
+      return "Cabinet Lock & Door Repair";
+    }
+    if (category === "Water / Weather Damage") {
+      return "Weatherproofing & Seal Remediation";
+    }
+    if (category === "Hardware Maintenance Resolved") {
+      return "Hardware Maintenance Resolved";
+    }
+    if (category.startsWith("Other:")) {
+      return category.replace(/^Other:\s*/i, "").trim() || "Custom Hardware Fault";
+    }
+    return category;
+  }
+  const lower2 = notes.toLowerCase();
+  if (lower2.includes("splitter") || lower2.includes("port")) {
+    return "Optical Port / Splitter Servicing";
+  }
+  if (lower2.includes("cable") || lower2.includes("drop") || lower2.includes("fiber")) {
+    return "Fiber Drop Cable Maintenance";
+  }
+  if (lower2.includes("lock") || lower2.includes("padlock") || lower2.includes("door")) {
+    return "Cabinet Enclosure & Lock Servicing";
+  }
+  if (lower2.includes("water") || lower2.includes("weather") || lower2.includes("rain")) {
+    return "Weatherproofing & Moisture Remediation";
+  }
+  return boxStatusAtScan === "ISSUE" ? "Hardware Fault Reported" : "Hardware Maintenance & Servicing";
+}
+router4.get("/", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    const rawTechnicians = await db.select({
-      id: users.id,
-      firstName: users.firstName,
-      lastName: users.lastName,
-      email: users.email,
-      phoneNumber: users.phoneNumber,
-      role: users.role,
-      isActive: users.isActive,
-      createdAt: users.createdAt
-    }).from(users).where(ne(users.role, "admin")).orderBy(users.createdAt);
-    const allAudits = await db.select().from(scanAuditLogs).orderBy(desc(scanAuditLogs.createdAt));
-    const allBoxes = await db.select().from(distributionBoxes);
+    const fetchTechnicianData = async () => {
+      const rawTechs = await db.select({
+        id: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        email: users.email,
+        phoneNumber: users.phoneNumber,
+        role: users.role,
+        isActive: users.isActive,
+        createdAt: users.createdAt
+      }).from(users).where(ne(users.role, "admin")).orderBy(users.createdAt);
+      const audits = await db.select().from(scanAuditLogs).orderBy(desc(scanAuditLogs.createdAt));
+      const boxes = await db.select().from(distributionBoxes);
+      return { rawTechs, audits, boxes };
+    };
+    const queryResult = await withDbRetry(fetchTechnicianData);
+    const { rawTechs: rawTechnicians, audits: allAudits, boxes: allBoxes } = queryResult;
     const boxMap = new Map(allBoxes.map((b) => [b.id, b]));
     const now = /* @__PURE__ */ new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -90142,6 +97184,20 @@ router4.get("/", requireAuth, async (req, res) => {
           locationVerified: audit.locationVerified !== null ? Boolean(audit.locationVerified) : true
         };
       });
+      const maintenanceActions = techAudits.filter((audit) => {
+        const notes = audit.auditNotes || "";
+        return audit.boxStatusAtScan === "ISSUE" || audit.boxStatusAtScan === "MAINTENANCE" || audit.scanType === "MAINTENANCE" || notes.includes("[") || notes.toLowerCase().includes("maintenance") || notes.toLowerCase().includes("repair") || notes.toLowerCase().includes("replaced") || notes.toLowerCase().includes("servicing");
+      }).map((audit) => {
+        const box = boxMap.get(audit.boxId);
+        const isPending = (box?.status === "ISSUE" || box?.status === "MAINTENANCE") && audit.boxStatusAtScan === "ISSUE";
+        return {
+          id: audit.id,
+          boxCode: box?.code || "BOX",
+          action: extractMaintenanceActionTitle(audit.auditNotes, audit.boxStatusAtScan),
+          date: formatMaintenanceDate(new Date(audit.createdAt)),
+          status: isPending ? "PENDING" : "RESOLVED"
+        };
+      });
       return {
         id: user.id,
         employeeId: `TECH-ILG-${(index + 1).toString().padStart(2, "0")}`,
@@ -90161,7 +97217,7 @@ router4.get("/", requireAuth, async (req, res) => {
         deviceModel: "Mobile Scanner",
         lastBatteryLevel: user.isActive ? "88%" : "\u2014",
         scanHistory,
-        maintenanceActions: []
+        maintenanceActions
       };
     });
     return res.json({
@@ -90177,7 +97233,7 @@ router4.get("/", requireAuth, async (req, res) => {
     });
   }
 });
-router4.get("/:id", requireAuth, async (req, res) => {
+router4.get("/:id", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const { id } = req.params;
     const [user] = await db.select({
@@ -90210,6 +97266,20 @@ router4.get("/:id", requireAuth, async (req, res) => {
         notes: audit.auditNotes || "Routine physical inspection."
       };
     });
+    const maintenanceActions = techAudits.filter((audit) => {
+      const notes = audit.auditNotes || "";
+      return audit.boxStatusAtScan === "ISSUE" || audit.boxStatusAtScan === "MAINTENANCE" || audit.scanType === "MAINTENANCE" || notes.includes("[") || notes.toLowerCase().includes("maintenance") || notes.toLowerCase().includes("repair") || notes.toLowerCase().includes("replaced") || notes.toLowerCase().includes("servicing");
+    }).map((audit) => {
+      const box = boxMap.get(audit.boxId);
+      const isPending = (box?.status === "ISSUE" || box?.status === "MAINTENANCE") && audit.boxStatusAtScan === "ISSUE";
+      return {
+        id: audit.id,
+        boxCode: box?.code || "BOX",
+        action: extractMaintenanceActionTitle(audit.auditNotes, audit.boxStatusAtScan),
+        date: formatMaintenanceDate(new Date(audit.createdAt)),
+        status: isPending ? "PENDING" : "RESOLVED"
+      };
+    });
     return res.json({
       success: true,
       technician: {
@@ -90218,7 +97288,8 @@ router4.get("/:id", requireAuth, async (req, res) => {
         email: user.email,
         phone: user.phoneNumber || "+63 917 000 0000",
         isActive: user.isActive,
-        scanHistory
+        scanHistory,
+        maintenanceActions
       }
     });
   } catch (error2) {
@@ -90276,7 +97347,7 @@ function formatRelativeTime(date2) {
   if (diffDays < 7) return `${diffDays} days ago`;
   return `${Math.floor(diffDays / 7)}w ago`;
 }
-async function withDbRetry(fn, retries = 2) {
+async function withDbRetry2(fn, retries = 2) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -90290,15 +97361,34 @@ async function withDbRetry(fn, retries = 2) {
   }
   throw lastError;
 }
-router5.get("/", requireAuth, async (req, res) => {
+router5.get("/", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    const [allBoxes, allUsers, allScans, allDispatches, allClients] = await withDbRetry(
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 500) : 300;
+    const rawSince = Number(req.query.since);
+    const sinceMs = Number.isFinite(rawSince) && rawSince > 0 ? rawSince : null;
+    const perSourceLimit = Math.min(Math.max(limit, 50), 500);
+    const [allBoxes, allUsers, allScans, allDispatches, allClients] = await withDbRetry2(
       () => Promise.all([
         db.select().from(distributionBoxes),
         db.select().from(users),
-        db.select().from(scanAuditLogs).orderBy(desc(scanAuditLogs.createdAt)),
-        db.select().from(qrDispatches).orderBy(desc(qrDispatches.printedAt)),
-        db.select().from(clientConnections).orderBy(desc(clientConnections.connectedAt))
+        db.select({
+          id: scanAuditLogs.id,
+          boxId: scanAuditLogs.boxId,
+          technicianId: scanAuditLogs.technicianId,
+          scanType: scanAuditLogs.scanType,
+          padlockVerified: scanAuditLogs.padlockVerified,
+          auditNotes: scanAuditLogs.auditNotes,
+          boxStatusAtScan: scanAuditLogs.boxStatusAtScan,
+          scanLatitude: scanAuditLogs.scanLatitude,
+          scanLongitude: scanAuditLogs.scanLongitude,
+          distanceMeters: scanAuditLogs.distanceMeters,
+          locationVerified: scanAuditLogs.locationVerified,
+          createdAt: scanAuditLogs.createdAt,
+          hasEvidencePhoto: sql`(${scanAuditLogs.evidencePhoto} IS NOT NULL AND ${scanAuditLogs.evidencePhoto} <> '')`
+        }).from(scanAuditLogs).orderBy(desc(scanAuditLogs.createdAt)).limit(perSourceLimit),
+        db.select().from(qrDispatches).orderBy(desc(qrDispatches.printedAt)).limit(perSourceLimit),
+        db.select().from(clientConnections).orderBy(desc(clientConnections.connectedAt)).limit(perSourceLimit)
       ])
     );
     const boxMap = new Map(allBoxes.map((b) => [b.id, b]));
@@ -90317,10 +97407,14 @@ router5.get("/", requireAuth, async (req, res) => {
       const isAlarm = scan.boxStatusAtScan === "ISSUE" || scan.boxStatusAtScan === "WARNING";
       const isTagAffixed = scan.scanType === "TAG_AFFIXED";
       const isUntaggedInspect = scan.scanType === "UNTAGGED_INSPECT";
+      const isMaintenanceResolved = scan.scanType === "MAINTENANCE" && !isAlarm;
       let logTitle = isAlarm ? `Hardware Alarm on ${boxCode}` : `Physical QR Scan & Verification`;
       let logCategory = isAlarm ? "ALARM" : "SCAN";
       if (isTagAffixed) {
         logTitle = `Box Tagged & Activated (${boxCode})`;
+        logCategory = "BOX_UPDATE";
+      } else if (isMaintenanceResolved) {
+        logTitle = `Hardware Maintenance Resolved (${boxCode})`;
         logCategory = "BOX_UPDATE";
       } else if (isUntaggedInspect) {
         logTitle = `Physical QR Placard Detected (${boxCode})`;
@@ -90357,6 +97451,9 @@ router5.get("/", requireAuth, async (req, res) => {
         locationVerified: scan.locationVerified !== null ? Boolean(scan.locationVerified) : true,
         scanLatitude: scan.scanLatitude ? String(scan.scanLatitude) : null,
         scanLongitude: scan.scanLongitude ? String(scan.scanLongitude) : null,
+        scanRecordId: scan.id,
+        hasEvidencePhoto: Boolean(scan.hasEvidencePhoto),
+        evidencePhoto: null,
         metadata,
         rawDate: scanDate.getTime()
       });
@@ -90477,11 +97574,15 @@ router5.get("/", requireAuth, async (req, res) => {
       });
     }
     aggregatedLogs.sort((a, b) => b.rawDate - a.rawDate);
-    const cleanLogs = aggregatedLogs.map(({ rawDate, ...rest }) => rest);
+    const filteredByCursor = sinceMs ? aggregatedLogs.filter((item) => item.rawDate > sinceMs) : aggregatedLogs;
+    const slicedLogs = filteredByCursor.slice(0, limit);
+    const latestTimestamp = aggregatedLogs.length > 0 ? aggregatedLogs[0].rawDate : null;
+    const cleanLogs = slicedLogs.map(({ rawDate, ...rest }) => rest);
     return res.json({
       success: true,
       logs: cleanLogs,
-      totalCount: cleanLogs.length
+      totalCount: filteredByCursor.length,
+      latestTimestamp
     });
   } catch (error2) {
     console.error("Error fetching audit activity logs:", error2);
@@ -90491,6 +97592,47 @@ router5.get("/", requireAuth, async (req, res) => {
     });
   }
 });
+router5.get(
+  "/scan/:scanId/photo",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res) => {
+    try {
+      const { scanId } = req.params;
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        scanId
+      );
+      if (!isUuid) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid scan log ID."
+        });
+      }
+      const [scan] = await withDbRetry2(
+        () => db.select({
+          id: scanAuditLogs.id,
+          evidencePhoto: scanAuditLogs.evidencePhoto
+        }).from(scanAuditLogs).where(eq(scanAuditLogs.id, scanId)).limit(1)
+      );
+      if (!scan) {
+        return res.status(404).json({
+          success: false,
+          message: "Scan log not found."
+        });
+      }
+      return res.json({
+        success: true,
+        evidencePhoto: scan.evidencePhoto || null
+      });
+    } catch (error2) {
+      console.error("Error fetching scan evidence photo:", error2);
+      return res.status(500).json({
+        success: false,
+        message: error2.message || "Failed to fetch scan evidence photo"
+      });
+    }
+  }
+);
 router5.get("/my-recent-scans", requireAuth, async (req, res) => {
   try {
     const technicianId = req.user?.id;
@@ -90498,31 +97640,23 @@ router5.get("/my-recent-scans", requireAuth, async (req, res) => {
       return res.status(401).json({ success: false, message: "Authentication required" });
     }
     const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? "50"), 10) || 50, 1), 100);
-    let [techScans, allRecentScans, boxes, clients] = await withDbRetry(
+    const [techScans, boxes, clients] = await withDbRetry2(
       () => Promise.all([
         db.select().from(scanAuditLogs).where(eq(scanAuditLogs.technicianId, technicianId)).orderBy(desc(scanAuditLogs.createdAt)).limit(Math.max(limit * 5, 100)),
-        db.select().from(scanAuditLogs).orderBy(desc(scanAuditLogs.createdAt)).limit(Math.max(limit * 5, 150)),
         db.select().from(distributionBoxes),
         db.select().from(clientConnections)
       ])
     );
     const boxMap = new Map(boxes.map((b) => [b.id, b]));
     const latestIssueScanByBox = /* @__PURE__ */ new Map();
-    for (const s2 of allRecentScans) {
+    for (const s2 of techScans) {
       if ((s2.boxStatusAtScan === "ISSUE" || s2.boxStatusAtScan === "WARNING") && !latestIssueScanByBox.has(s2.boxId)) {
         latestIssueScanByBox.set(s2.boxId, s2);
       }
     }
-    const issueScans = allRecentScans.filter((s2) => {
-      const box = boxMap.get(s2.boxId);
-      return box?.status === "ISSUE" || s2.boxStatusAtScan === "ISSUE";
-    });
-    const combinedScans = techScans.length > 0 ? [...techScans, ...issueScans].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    ) : allRecentScans;
     const seenBoxIds = /* @__PURE__ */ new Set();
     const uniqueScans = [];
-    for (const scan of combinedScans) {
+    for (const scan of techScans) {
       const box = boxMap.get(scan.boxId);
       const effectiveStatus = box?.status || scan.boxStatusAtScan || "ACTIVE";
       if (effectiveStatus === "NEEDS_TAG") {
@@ -90551,9 +97685,7 @@ router5.get("/my-recent-scans", requireAuth, async (req, res) => {
       const box = boxMap.get(scan.boxId);
       const effectiveStatus = box?.status || scan.boxStatusAtScan || "ACTIVE";
       const issueScan = latestIssueScanByBox.get(scan.boxId);
-      const scanDate = new Date(
-        effectiveStatus === "ISSUE" && issueScan ? issueScan.createdAt : scan.createdAt
-      );
+      const scanDate = new Date(scan.createdAt);
       const isAlarm = effectiveStatus === "ISSUE" || scan.boxStatusAtScan === "ISSUE" || scan.boxStatusAtScan === "WARNING";
       const scanDateStr = scanDate.toLocaleDateString("en-US", { timeZone: "Asia/Manila" });
       const dateGroup = scanDateStr === todayStr ? "TODAY" : scanDateStr === yesterdayStr ? "YESTERDAY" : "EARLIER";
@@ -90590,45 +97722,6 @@ router5.get("/my-recent-scans", requireAuth, async (req, res) => {
         relativeTime: formatRelativeTime(scanDate)
       };
     });
-    for (const box of boxes) {
-      if (box.status === "ISSUE" && !seenBoxIds.has(box.id)) {
-        seenBoxIds.add(box.id);
-        const issueScan = latestIssueScanByBox.get(box.id);
-        const scanDate = issueScan?.createdAt ? new Date(issueScan.createdAt) : box.updatedAt ? new Date(box.updatedAt) : /* @__PURE__ */ new Date();
-        const scanDateStr = scanDate.toLocaleDateString("en-US", { timeZone: "Asia/Manila" });
-        const dateGroup = scanDateStr === todayStr ? "TODAY" : scanDateStr === yesterdayStr ? "YESTERDAY" : "EARLIER";
-        const timeLabel = scanDate.toLocaleTimeString("en-US", {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: true,
-          timeZone: "Asia/Manila"
-        });
-        const totalPorts = box.totalPorts || 24;
-        const portsUsed = clientMap.get(box.id) ?? 0;
-        recentScans.push({
-          id: issueScan?.id || `issue-${box.id}`,
-          boxId: box.id,
-          boxCode: box.code || "BOX",
-          siteName: box.siteName || "Distribution Node",
-          tier: box.category === "MAIN_BOX" ? "Tier 1 \xB7 Main Feeder" : "Tier 2 \xB7 Sub-Distribution",
-          category: box.category || "SUB_BOX",
-          status: "ISSUE",
-          boxStatus: "ISSUE",
-          isAlarm: true,
-          portsUsed,
-          totalPorts,
-          timeLabel,
-          dateGroup,
-          auditNote: issueScan?.auditNotes || box.notes || "[Hardware Issue] Hardware problem reported during field inspection",
-          padlockVerified: issueScan ? Boolean(issueScan.padlockVerified) : false,
-          distanceMeters: issueScan?.distanceMeters ? Number(issueScan.distanceMeters) : null,
-          locationVerified: issueScan?.locationVerified !== void 0 && issueScan?.locationVerified !== null ? Boolean(issueScan.locationVerified) : true,
-          createdAt: scanDate.toISOString(),
-          timestamp: formatTimestamp(scanDate),
-          relativeTime: formatRelativeTime(scanDate)
-        });
-      }
-    }
     recentScans.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     return res.json({ success: true, scans: recentScans });
   } catch (error2) {
@@ -90651,6 +97744,7 @@ router5.post("/scan", requireAuth, async (req, res) => {
       scanType = "CAMERA_QR",
       padlockVerified = true,
       auditNotes,
+      evidencePhoto = null,
       boxStatusAtScan = "ACTIVE",
       scanLatitude,
       scanLongitude,
@@ -90702,6 +97796,8 @@ router5.post("/scan", requireAuth, async (req, res) => {
     let safeScanType = "CAMERA_QR";
     if (["ROUTINE_AUDIT", "MANUAL_AUDIT", "AUDIT"].includes(rawScanType)) {
       safeScanType = "ROUTINE_AUDIT";
+    } else if (rawScanType === "MAINTENANCE") {
+      safeScanType = "MAINTENANCE";
     } else if (["MANUAL_SEARCH", "SIMULATED_SCAN", "SIMULATION", "MANUAL"].includes(rawScanType)) {
       safeScanType = "MANUAL_SEARCH";
     } else if (["TAG_AFFIXED", "UNTAGGED_INSPECT"].includes(rawScanType)) {
@@ -90709,14 +97805,15 @@ router5.post("/scan", requireAuth, async (req, res) => {
     } else if (rawScanType === "CAMERA_QR") {
       safeScanType = "CAMERA_QR";
     }
-    const isExplicitStatusChange = safeScanType === "ROUTINE_AUDIT" || safeScanType === "TAG_AFFIXED";
-    const effectiveStatusAtScan = isExplicitStatusChange ? String(boxStatusAtScan) : String(resolvedBox?.status || boxStatusAtScan || "ACTIVE");
+    const isExplicitStatusChange = safeScanType === "ROUTINE_AUDIT" || safeScanType === "MAINTENANCE" || safeScanType === "TAG_AFFIXED";
+    const effectiveStatusAtScan = isExplicitStatusChange ? String(boxStatusAtScan || resolvedBox?.status || "ACTIVE") : String(resolvedBox?.status || boxStatusAtScan || "ACTIVE");
     const [newLog] = await db.insert(scanAuditLogs).values({
       boxId: targetBoxId,
       technicianId,
       scanType: safeScanType,
       padlockVerified: Boolean(padlockVerified),
       auditNotes: finalNotes,
+      evidencePhoto: evidencePhoto ? String(evidencePhoto) : null,
       boxStatusAtScan: effectiveStatusAtScan,
       scanLatitude: finalScanLat,
       scanLongitude: finalScanLon,
@@ -90756,7 +97853,7 @@ var DEFAULT_SYSTEM_SETTINGS = {
   autoFillDuplicate: true,
   tokenPrefix: "ScanOps-Box-"
 };
-router6.get("/", async (req, res) => {
+router6.get("/", requireAuth, async (req, res) => {
   try {
     let settings = await db.query.systemSettings.findFirst({
       where: eq(systemSettings.id, "default")
@@ -90790,7 +97887,7 @@ router6.get("/", async (req, res) => {
     });
   }
 });
-router6.put("/", requireAuth, async (req, res) => {
+router6.put("/", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const {
       companyName,
@@ -90833,7 +97930,7 @@ router6.put("/", requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
-router6.post("/reset", requireAuth, async (req, res) => {
+router6.post("/reset", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const existing = await db.query.systemSettings.findFirst({
       where: eq(systemSettings.id, "default")
@@ -90885,7 +97982,7 @@ function format10DigitAccount(seqNumber, branchCode = "08") {
   const checkDigit = calculateLuhnCheckDigit(partial);
   return `${partial}${checkDigit}`;
 }
-router7.get("/next-account", requireAuth, async (req, res) => {
+router7.get("/next-account", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     let nextAcc = "";
     let isUnique = false;
@@ -90924,7 +98021,9 @@ router7.get("/lookup/:accountNumber", requireAuth, async (req, res) => {
     if (!rawAccount) {
       return res.status(400).json({ success: false, message: "Account number is required." });
     }
-    const [sub] = await db.select().from(subscribers).where(eq(subscribers.accountNumber, rawAccount)).limit(1);
+    const [sub] = await withDbRetry(
+      () => db.select().from(subscribers).where(eq(subscribers.accountNumber, rawAccount)).limit(1)
+    );
     if (sub) {
       return res.json({
         success: true,
@@ -90946,7 +98045,9 @@ router7.get("/lookup/:accountNumber", requireAuth, async (req, res) => {
         }
       });
     }
-    const [clientConn] = await db.select().from(clientConnections).where(eq(clientConnections.accountNumber, rawAccount)).limit(1);
+    const [clientConn] = await withDbRetry(
+      () => db.select().from(clientConnections).where(eq(clientConnections.accountNumber, rawAccount)).limit(1)
+    );
     if (clientConn) {
       return res.json({
         success: true,
@@ -90975,79 +98076,12 @@ router7.get("/lookup/:accountNumber", requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, message: error2.message || "Lookup failed." });
   }
 });
-var DEFAULT_PENDING_WORK_ORDERS = [
-  {
-    accountNumber: "2608001018",
-    customerName: "Marco Polo Villanueva",
-    subscriberType: "Residential",
-    servicePlan: "200 Mbps Fiber Plan",
-    contactNumber: "0917-552-8410",
-    address: "Purok 4, Tibanga, Iligan City"
-  },
-  {
-    accountNumber: "2608001026",
-    customerName: "Kape Iligan Roastery & Co.",
-    subscriberType: "Commercial",
-    servicePlan: "300 Mbps Fiber Plan",
-    contactNumber: "0918-334-9102",
-    address: "Quezon Ave, Poblacion, Iligan City"
-  },
-  {
-    accountNumber: "2608001034",
-    customerName: "Elena Grace Macapagal",
-    subscriberType: "Residential",
-    servicePlan: "100 Mbps Fiber Plan",
-    contactNumber: "0998-741-2095",
-    address: "Zamora St, San Miguel, Iligan City"
-  },
-  {
-    accountNumber: "2608001042",
-    customerName: "Mindanao Tech Hub Solutions",
-    subscriberType: "Commercial",
-    servicePlan: "300 Mbps Fiber Plan",
-    contactNumber: "0917-890-4412",
-    address: "Andres Bonifacio Ave, Saray, Iligan City"
-  },
-  {
-    accountNumber: "2608001059",
-    customerName: "Dr. Rafael Mendoza Clinic",
-    subscriberType: "Commercial",
-    servicePlan: "200 Mbps Fiber Plan",
-    contactNumber: "0920-614-3381",
-    address: "Roxas Ave, Mahayahay, Iligan City"
-  },
-  {
-    accountNumber: "2608001067",
-    customerName: "Hannah Mae Alcantara",
-    subscriberType: "Residential",
-    servicePlan: "100 Mbps Fiber Plan",
-    contactNumber: "0915-409-7731",
-    address: "Bro. Jeffrey Rd, Pala-o, Iligan City"
-  }
-];
 router7.get("/", requireAuth, async (req, res) => {
   try {
     const { search, status } = req.query;
-    let allSubs = await db.select().from(subscribers).orderBy(desc(subscribers.createdAt));
-    const hasPending = allSubs.some((s2) => s2.status === "PENDING_PROVISIONING" && !s2.assignedBoxId);
-    if (!hasPending) {
-      try {
-        for (const item of DEFAULT_PENDING_WORK_ORDERS) {
-          await db.execute(sql`
-            INSERT INTO subscribers (
-              account_number, customer_name, subscriber_type, service_plan, contact_number, address, status
-            )
-            VALUES (
-              ${item.accountNumber}, ${item.customerName}, ${item.subscriberType}, ${item.servicePlan}, ${item.contactNumber}, ${item.address}, 'PENDING_PROVISIONING'
-            )
-            ON CONFLICT (account_number) DO NOTHING;
-          `);
-        }
-        allSubs = await db.select().from(subscribers).orderBy(desc(subscribers.createdAt));
-      } catch (seedErr) {
-        console.warn("Non-fatal: could not seed default pending work orders", seedErr);
-      }
-    }
+    let allSubs = await withDbRetry(
+      () => db.select().from(subscribers).orderBy(desc(subscribers.createdAt))
+    );
     if (search && typeof search === "string") {
       const q = search.toLowerCase().trim();
       allSubs = allSubs.filter(
@@ -91080,25 +98114,41 @@ router7.get("/", requireAuth, async (req, res) => {
     return res.status(500).json({ success: false, message: error2.message || "Failed to list subscribers." });
   }
 });
-router7.post("/", requireAuth, async (req, res) => {
+router7.post("/", requireAuth, requireRole("admin"), async (req, res) => {
   try {
     const { accountNumber, customerName, subscriberType, servicePlan, contactNumber, email, address } = req.body;
     if (!accountNumber || !customerName) {
       return res.status(400).json({ success: false, message: "Account number and customer name are required." });
     }
-    const [newSub] = await db.insert(subscribers).values({
-      accountNumber: String(accountNumber).trim(),
-      customerName: String(customerName).trim(),
-      subscriberType: subscriberType || "Residential",
-      servicePlan: servicePlan || "200 Mbps Fiber Pro",
-      contactNumber,
-      email,
-      address,
-      status: "PENDING_PROVISIONING"
-    }).returning();
+    const cleanAcc = String(accountNumber).trim();
+    const cleanName = String(customerName).trim();
+    const cleanType = subscriberType || "Residential";
+    const cleanPlan = servicePlan || "200 Mbps Fiber Pro";
+    const [newSub] = await withDbRetry(async () => {
+      await db.execute(sql`
+        INSERT INTO subscribers (
+          account_number, customer_name, subscriber_type, service_plan, contact_number, email, address, status, assigned_box_id, assigned_port
+        )
+        VALUES (
+          ${cleanAcc}, ${cleanName}, ${cleanType}, ${cleanPlan}, ${contactNumber || null}, ${email || null}, ${address || null}, 'PENDING_PROVISIONING', NULL, NULL
+        )
+        ON CONFLICT (account_number) DO UPDATE
+        SET
+          customer_name = EXCLUDED.customer_name,
+          subscriber_type = EXCLUDED.subscriber_type,
+          service_plan = EXCLUDED.service_plan,
+          contact_number = COALESCE(EXCLUDED.contact_number, subscribers.contact_number),
+          address = COALESCE(EXCLUDED.address, subscribers.address),
+          status = 'PENDING_PROVISIONING',
+          assigned_box_id = NULL,
+          assigned_port = NULL,
+          updated_at = NOW();
+      `);
+      return db.select().from(subscribers).where(eq(subscribers.accountNumber, cleanAcc)).limit(1);
+    });
     return res.json({
       success: true,
-      message: "Subscriber created successfully.",
+      message: "Subscriber queued as Pending Work Order successfully.",
       subscriber: newSub
     });
   } catch (error2) {
@@ -91110,10 +98160,32 @@ var subscribers_default = router7;
 
 // server/src/index.ts
 import_dotenv3.default.config({ path: import_path4.default.resolve(process.cwd(), ".env") });
+var configuredJwtSecret = getJwtSecret();
+if (configuredJwtSecret.length < 32 || configuredJwtSecret === "secret") {
+  console.warn(
+    "\u26A0\uFE0F [SECURITY] JWT_SECRET is shorter than 32 characters or uses a weak value. Rotate it to a strong random secret for production."
+  );
+}
 var app = (0, import_express8.default)();
+app.set("trust proxy", 1);
 var PORT = process.env.PORT || 5e3;
 app.use((0, import_cors.default)());
 app.use(import_express8.default.json());
+if (!process.env.VERCEL) {
+  app.use((req, res, next) => {
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+      res.on("finish", () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          setTimeout(() => {
+            syncNeonToLocal(false).catch(() => {
+            });
+          }, 200);
+        }
+      });
+    }
+    next();
+  });
+}
 app.use("/api/auth", auth_default);
 app.use("/api/dashboard", dashboard_default);
 app.use("/api/boxes", boxes_default);
@@ -91121,52 +98193,27 @@ app.use("/api/technicians", technicians_default);
 app.use("/api/logs", logs_default);
 app.use("/api/settings", settings_default);
 app.use("/api/subscribers", subscribers_default);
-app.get("/health", async (req, res) => {
+var handleHealthCheck = async (_req, res) => {
   try {
-    const dbTest = await db.execute(sql`SELECT current_database(), current_user`);
-    res.json({
+    await db.execute(sql`SELECT 1`);
+    return res.status(200).json({
       status: "ok",
       service: "qr-scan-tech-backend",
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      database: "connected",
-      dbInfo: dbTest.rows?.[0]
+      database: "connected"
     });
   } catch (err) {
-    res.json({
+    console.error("Health check DB probe failed:", err?.message || err);
+    return res.status(503).json({
       status: "degraded",
       service: "qr-scan-tech-backend",
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      database: "error",
-      dbError: err.message,
-      detail: err.cause?.message || err.detail
+      database: "unavailable"
     });
   }
-});
-app.get("/api/health", async (req, res) => {
-  try {
-    const dbTest = await db.execute(sql`SELECT current_database(), current_user`);
-    const tablesTest = await db.execute(
-      sql`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
-    );
-    res.json({
-      status: "ok",
-      service: "qr-scan-tech-backend",
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      database: "connected",
-      dbInfo: dbTest.rows?.[0],
-      tables: tablesTest.rows?.map((r2) => r2.table_name)
-    });
-  } catch (err) {
-    res.json({
-      status: "degraded",
-      service: "qr-scan-tech-backend",
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      database: "error",
-      dbError: err.message,
-      detail: err.cause?.message || err.detail
-    });
-  }
-});
+};
+app.get("/health", handleHealthCheck);
+app.get("/api/health", handleHealthCheck);
 if (!process.env.VERCEL) {
   app.listen(Number(PORT), "0.0.0.0", () => {
     console.log(`\u{1F680} Backend server is running on http://localhost:${PORT}`);
@@ -91176,6 +98223,12 @@ if (!process.env.VERCEL) {
     console.log(`\u{1F4E6} Boxes API: http://localhost:${PORT}/api/boxes`);
     console.log(`\u{1F477} Technicians API: http://localhost:${PORT}/api/technicians`);
     console.log(`\u{1F4CB} Activity Logs API: http://localhost:${PORT}/api/logs`);
+    syncNeonToLocal(true).catch(() => {
+    });
+    setInterval(() => {
+      syncNeonToLocal(false).catch(() => {
+      });
+    }, 15e3);
   });
 }
 var index_default = app;

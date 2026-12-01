@@ -76,6 +76,7 @@ const STORAGE_KEYS = {
   OFFLINE_LAST_SYNC: '@offline_last_sync_timestamp',
   SYSTEM_SETTINGS: '@qr_system_settings_cache',
   OFFLINE_OUTBOX: '@offline_outbox_queue',
+  OFFLINE_OUTBOX_PHOTO_PREFIX: '@offline_outbox_photo_',
 };
 
 const DEFAULT_PREFERENCES: ScannerPreferences = {
@@ -143,6 +144,29 @@ export const settingsService = {
       await AsyncStorage.setItem(STORAGE_KEYS.OFFLINE_LAST_SYNC, new Date().toISOString());
     } catch (e) {
       console.warn('Failed to save offline boxes cache:', e);
+    }
+  },
+
+  updateOfflineBoxCache: async (
+    boxId: string,
+    updater: (box: DistributionBox) => DistributionBox
+  ): Promise<void> => {
+    try {
+      const current = await settingsService.getOfflineBoxes();
+      if (current.length === 0) return;
+      let matched = false;
+      const next = current.map((b) => {
+        if (b.id === boxId) {
+          matched = true;
+          return updater(b);
+        }
+        return b;
+      });
+      if (matched) {
+        await AsyncStorage.setItem(STORAGE_KEYS.OFFLINE_BOXES, JSON.stringify(next));
+      }
+    } catch (e) {
+      console.warn('Failed to update offline box cache:', e);
     }
   },
 
@@ -216,12 +240,29 @@ export const settingsService = {
   },
 
   addOutboxItem: async (item: Omit<OutboxItem, 'id' | 'timestamp'>): Promise<OutboxItem> => {
+    const id = `outbox_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const timestamp = new Date().toISOString();
+
     try {
       const current = await settingsService.getOutboxItems();
+      let storedPayload = item.payload;
+
+      // Offload large base64 evidence photos to a dedicated per-item key so the main queue stays tiny
+      if (storedPayload && typeof storedPayload.evidencePhoto === 'string' && storedPayload.evidencePhoto.length > 0) {
+        const photoKey = `${STORAGE_KEYS.OFFLINE_OUTBOX_PHOTO_PREFIX}${id}`;
+        await AsyncStorage.setItem(photoKey, storedPayload.evidencePhoto);
+        const { evidencePhoto: _omit, ...restPayload } = storedPayload;
+        storedPayload = {
+          ...restPayload,
+          evidencePhotoStorageKey: photoKey,
+        };
+      }
+
       const newItem: OutboxItem = {
         ...item,
-        id: `outbox_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        timestamp: new Date().toISOString(),
+        id,
+        timestamp,
+        payload: storedPayload,
       };
       const updated = [newItem, ...current];
       await AsyncStorage.setItem(STORAGE_KEYS.OFFLINE_OUTBOX, JSON.stringify(updated));
@@ -230,8 +271,8 @@ export const settingsService = {
       console.warn('Failed to add outbox item:', e);
       return {
         ...item,
-        id: `outbox_${Date.now()}`,
-        timestamp: new Date().toISOString(),
+        id,
+        timestamp,
       };
     }
   },
@@ -239,8 +280,13 @@ export const settingsService = {
   removeOutboxItem: async (id: string): Promise<void> => {
     try {
       const current = await settingsService.getOutboxItems();
+      const target = current.find((i) => i.id === id);
       const filtered = current.filter((i) => i.id !== id);
       await AsyncStorage.setItem(STORAGE_KEYS.OFFLINE_OUTBOX, JSON.stringify(filtered));
+      const photoKey =
+        target?.payload?.evidencePhotoStorageKey ||
+        `${STORAGE_KEYS.OFFLINE_OUTBOX_PHOTO_PREFIX}${id}`;
+      await AsyncStorage.removeItem(photoKey).catch(() => {});
     } catch (e) {
       console.warn('Failed to remove outbox item:', e);
     }
@@ -248,6 +294,17 @@ export const settingsService = {
 
   clearOutbox: async (): Promise<void> => {
     try {
+      const current = await settingsService.getOutboxItems();
+      const photoKeys = current
+        .map(
+          (i) =>
+            i.payload?.evidencePhotoStorageKey ||
+            `${STORAGE_KEYS.OFFLINE_OUTBOX_PHOTO_PREFIX}${i.id}`
+        )
+        .filter(Boolean);
+      if (photoKeys.length > 0) {
+        await AsyncStorage.multiRemove(photoKeys).catch(() => {});
+      }
       await AsyncStorage.removeItem(STORAGE_KEYS.OFFLINE_OUTBOX);
     } catch (e) {
       console.warn('Failed to clear outbox queue:', e);
@@ -278,48 +335,61 @@ export const settingsService = {
 
     for (const item of queue) {
       try {
-        let opSuccess = false;
+        let res: { success: boolean; message?: string; status?: number; isNetworkError?: boolean } = {
+          success: false,
+        };
+
         if (item.type === 'AUDIT' || item.type === 'SCAN') {
-          const res = await logsService.recordScan(item.payload);
-          if (res.success) {
-            opSuccess = true;
-            // If the audit updated the box status, also sync box status
-            if (item.payload.boxId && item.payload.boxStatusAtScan) {
-              await boxService
-                .update(item.payload.boxId, { status: item.payload.boxStatusAtScan })
-                .catch(() => {});
+          let payloadToSend = { ...item.payload };
+          if (payloadToSend.evidencePhotoStorageKey) {
+            const storedPhoto = await AsyncStorage.getItem(
+              payloadToSend.evidencePhotoStorageKey
+            ).catch(() => null);
+            delete payloadToSend.evidencePhotoStorageKey;
+            if (storedPhoto) {
+              payloadToSend.evidencePhoto = storedPhoto;
             }
-          } else {
-            throw new Error(res.message || 'Audit sync rejected');
           }
+          res = await logsService.recordScan(payloadToSend);
         } else if (item.type === 'PORT_PROVISION') {
-          const res = await boxService.assignClient(item.payload.boxId, item.payload.clientData);
-          if (res.success) {
-            opSuccess = true;
-          } else {
-            throw new Error(res.message || 'Port provisioning sync rejected');
-          }
+          res = await boxService.assignClient(item.payload.boxId, item.payload.clientData);
         } else if (item.type === 'SIGNAL_UPDATE') {
-          const res = await boxService.updateClientSignal(
+          res = await boxService.updateClientSignal(
             item.payload.boxId,
             item.payload.portNumber,
             item.payload.signalDbm
           );
-          if (res.success) {
-            opSuccess = true;
-          } else {
-            throw new Error(res.message || 'Signal update sync rejected');
-          }
         }
 
-        if (opSuccess) {
+        if (res.success) {
           await settingsService.removeOutboxItem(item.id);
           syncedCount++;
+          continue;
         }
+
+        // Permanent 4xx rejection (e.g. 409 port occupied, 400 invalid, 404 deleted) -> drop so it doesn't wedge FIFO forever
+        const isPermanentClientError =
+          !res.isNetworkError &&
+          typeof res.status === 'number' &&
+          res.status >= 400 &&
+          res.status < 500 &&
+          res.status !== 401 &&
+          res.status !== 408 &&
+          res.status !== 429;
+
+        failedCount++;
+        errors.push(`${item.title}: ${res.message || 'Sync rejected'}`);
+
+        if (isPermanentClientError) {
+          await settingsService.removeOutboxItem(item.id);
+          continue;
+        }
+
+        // Network or transient server error: stop draining to preserve FIFO order for later retry
+        break;
       } catch (err: any) {
         failedCount++;
         errors.push(`${item.title}: ${err.message || 'Network error'}`);
-        // If an item fails due to a network error, stop draining to preserve FIFO order
         break;
       }
     }

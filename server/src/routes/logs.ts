@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
+import { requireAuth, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { db } from '../db/index.js';
 import {
   users,
@@ -8,7 +8,7 @@ import {
   qrDispatches,
   clientConnections,
 } from '../db/schema.js';
-import { desc, eq, or } from 'drizzle-orm';
+import { desc, eq, or, sql } from 'drizzle-orm';
 
 const router = Router();
 
@@ -38,6 +38,8 @@ export interface AuditLogItem {
   locationVerified?: boolean;
   scanLatitude?: string | null;
   scanLongitude?: string | null;
+  scanRecordId?: string;
+  hasEvidencePhoto?: boolean;
   evidencePhoto?: string | null;
   metadata?: Record<string, string>;
   rawDate: number;
@@ -114,16 +116,51 @@ async function withDbRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
 // 3. distribution_boxes (BOX_UPDATE)
 // 4. client_connections (PORT_CHANGE)
 // =========================================================================
-router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const rawLimit = Number(req.query.limit);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(Math.floor(rawLimit), 500)
+        : 300;
+    const rawSince = Number(req.query.since);
+    const sinceMs = Number.isFinite(rawSince) && rawSince > 0 ? rawSince : null;
+    const perSourceLimit = Math.min(Math.max(limit, 50), 500);
+
     const [allBoxes, allUsers, allScans, allDispatches, allClients] =
       await withDbRetry(() =>
         Promise.all([
           db.select().from(distributionBoxes),
           db.select().from(users),
-          db.select().from(scanAuditLogs).orderBy(desc(scanAuditLogs.createdAt)),
-          db.select().from(qrDispatches).orderBy(desc(qrDispatches.printedAt)),
-          db.select().from(clientConnections).orderBy(desc(clientConnections.connectedAt)),
+          db
+            .select({
+              id: scanAuditLogs.id,
+              boxId: scanAuditLogs.boxId,
+              technicianId: scanAuditLogs.technicianId,
+              scanType: scanAuditLogs.scanType,
+              padlockVerified: scanAuditLogs.padlockVerified,
+              auditNotes: scanAuditLogs.auditNotes,
+              boxStatusAtScan: scanAuditLogs.boxStatusAtScan,
+              scanLatitude: scanAuditLogs.scanLatitude,
+              scanLongitude: scanAuditLogs.scanLongitude,
+              distanceMeters: scanAuditLogs.distanceMeters,
+              locationVerified: scanAuditLogs.locationVerified,
+              createdAt: scanAuditLogs.createdAt,
+              hasEvidencePhoto: sql<boolean>`(${scanAuditLogs.evidencePhoto} IS NOT NULL AND ${scanAuditLogs.evidencePhoto} <> '')`,
+            })
+            .from(scanAuditLogs)
+            .orderBy(desc(scanAuditLogs.createdAt))
+            .limit(perSourceLimit),
+          db
+            .select()
+            .from(qrDispatches)
+            .orderBy(desc(qrDispatches.printedAt))
+            .limit(perSourceLimit),
+          db
+            .select()
+            .from(clientConnections)
+            .orderBy(desc(clientConnections.connectedAt))
+            .limit(perSourceLimit),
         ])
       );
 
@@ -152,6 +189,8 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
         scan.boxStatusAtScan === 'WARNING';
       const isTagAffixed = scan.scanType === 'TAG_AFFIXED';
       const isUntaggedInspect = scan.scanType === 'UNTAGGED_INSPECT';
+      const isMaintenanceResolved =
+        scan.scanType === 'MAINTENANCE' && !isAlarm;
 
       let logTitle = isAlarm
         ? `Hardware Alarm on ${boxCode}`
@@ -160,6 +199,9 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
 
       if (isTagAffixed) {
         logTitle = `Box Tagged & Activated (${boxCode})`;
+        logCategory = 'BOX_UPDATE';
+      } else if (isMaintenanceResolved) {
+        logTitle = `Hardware Maintenance Resolved (${boxCode})`;
         logCategory = 'BOX_UPDATE';
       } else if (isUntaggedInspect) {
         logTitle = `Physical QR Placard Detected (${boxCode})`;
@@ -211,7 +253,9 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
         locationVerified: scan.locationVerified !== null ? Boolean(scan.locationVerified) : true,
         scanLatitude: scan.scanLatitude ? String(scan.scanLatitude) : null,
         scanLongitude: scan.scanLongitude ? String(scan.scanLongitude) : null,
-        evidencePhoto: scan.evidencePhoto || null,
+        scanRecordId: scan.id,
+        hasEvidencePhoto: Boolean(scan.hasEvidencePhoto),
+        evidencePhoto: null,
         metadata,
         rawDate: scanDate.getTime(),
       });
@@ -360,13 +404,22 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
     // Sort by latest timestamp first
     aggregatedLogs.sort((a, b) => b.rawDate - a.rawDate);
 
+    const filteredByCursor = sinceMs
+      ? aggregatedLogs.filter((item) => item.rawDate > sinceMs)
+      : aggregatedLogs;
+
+    const slicedLogs = filteredByCursor.slice(0, limit);
+    const latestTimestamp =
+      aggregatedLogs.length > 0 ? aggregatedLogs[0].rawDate : null;
+
     // Strip internal rawDate property before sending
-    const cleanLogs = aggregatedLogs.map(({ rawDate, ...rest }) => rest);
+    const cleanLogs = slicedLogs.map(({ rawDate, ...rest }) => rest);
 
     return res.json({
       success: true,
       logs: cleanLogs,
-      totalCount: cleanLogs.length,
+      totalCount: filteredByCursor.length,
+      latestTimestamp,
     });
   } catch (error: any) {
     console.error('Error fetching audit activity logs:', error);
@@ -376,6 +429,60 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
     });
   }
 });
+
+// =========================================================================
+// GET /api/logs/scan/:scanId/photo
+// On-demand evidence photo fetch for a single scan log (Admin Only)
+// =========================================================================
+router.get(
+  '/scan/:scanId/photo',
+  requireAuth,
+  requireRole('admin'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { scanId } = req.params;
+      const isUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          scanId
+        );
+      if (!isUuid) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid scan log ID.',
+        });
+      }
+
+      const [scan] = await withDbRetry(() =>
+        db
+          .select({
+            id: scanAuditLogs.id,
+            evidencePhoto: scanAuditLogs.evidencePhoto,
+          })
+          .from(scanAuditLogs)
+          .where(eq(scanAuditLogs.id, scanId))
+          .limit(1)
+      );
+
+      if (!scan) {
+        return res.status(404).json({
+          success: false,
+          message: 'Scan log not found.',
+        });
+      }
+
+      return res.json({
+        success: true,
+        evidencePhoto: scan.evidencePhoto || null,
+      });
+    } catch (error: any) {
+      console.error('Error fetching scan evidence photo:', error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || 'Failed to fetch scan evidence photo',
+      });
+    }
+  }
+);
 
 // =========================================================================
 // GET /api/logs/my-recent-scans
@@ -390,7 +497,7 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
 
     const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? '50'), 10) || 50, 1), 100);
 
-    let [techScans, allRecentScans, boxes, clients] = await withDbRetry(() =>
+    const [techScans, boxes, clients] = await withDbRetry(() =>
       Promise.all([
         db
           .select()
@@ -398,11 +505,6 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
           .where(eq(scanAuditLogs.technicianId, technicianId))
           .orderBy(desc(scanAuditLogs.createdAt))
           .limit(Math.max(limit * 5, 100)),
-        db
-          .select()
-          .from(scanAuditLogs)
-          .orderBy(desc(scanAuditLogs.createdAt))
-          .limit(Math.max(limit * 5, 150)),
         db.select().from(distributionBoxes),
         db.select().from(clientConnections),
       ])
@@ -410,9 +512,9 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
 
     const boxMap = new Map(boxes.map((b) => [b.id, b]));
 
-    // Track the latest ISSUE audit scan per box so reported issue notes are always preserved
-    const latestIssueScanByBox = new Map<string, (typeof allRecentScans)[number]>();
-    for (const s of allRecentScans) {
+    // Track the technician's latest ISSUE audit scan per box so reported issue notes are preserved
+    const latestIssueScanByBox = new Map<string, (typeof techScans)[number]>();
+    for (const s of techScans) {
       if (
         (s.boxStatusAtScan === 'ISSUE' || s.boxStatusAtScan === 'WARNING') &&
         !latestIssueScanByBox.has(s.boxId)
@@ -421,25 +523,11 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
       }
     }
 
-    // Combine technician's own scans with any reported ISSUE scans so reported issue boxes are always stored in Scan History
-    const issueScans = allRecentScans.filter((s) => {
-      const box = boxMap.get(s.boxId);
-      return box?.status === 'ISSUE' || s.boxStatusAtScan === 'ISSUE';
-    });
-
-    const combinedScans =
-      techScans.length > 0
-        ? [...techScans, ...issueScans].sort(
-            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          )
-        : allRecentScans;
-
-    // Deduplicate so each box appears only once with its most recent scan
-    // Include tagged (ACTIVE) and reported ISSUE boxes; exclude NEEDS_TAG boxes
+    // Strictly use this technician's own scans, deduplicated per box (excluding NEEDS_TAG boxes)
     const seenBoxIds = new Set<string>();
-    const uniqueScans: typeof allRecentScans = [];
+    const uniqueScans: typeof techScans = [];
 
-    for (const scan of combinedScans) {
+    for (const scan of techScans) {
       const box = boxMap.get(scan.boxId);
       const effectiveStatus = box?.status || scan.boxStatusAtScan || 'ACTIVE';
       if (effectiveStatus === 'NEEDS_TAG') {
@@ -475,9 +563,7 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
         | 'NEEDS_TAG'
         | 'ISSUE';
       const issueScan = latestIssueScanByBox.get(scan.boxId);
-      const scanDate = new Date(
-        effectiveStatus === 'ISSUE' && issueScan ? issueScan.createdAt : scan.createdAt
-      );
+      const scanDate = new Date(scan.createdAt);
       const isAlarm =
         effectiveStatus === 'ISSUE' ||
         scan.boxStatusAtScan === 'ISSUE' ||
@@ -533,63 +619,6 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
         relativeTime: formatRelativeTime(scanDate),
       };
     });
-
-    // Ensure any box in distributionBoxes with status === 'ISSUE' is included in Scan History even if not in uniqueScans yet
-    for (const box of boxes) {
-      if (box.status === 'ISSUE' && !seenBoxIds.has(box.id)) {
-        seenBoxIds.add(box.id);
-        const issueScan = latestIssueScanByBox.get(box.id);
-        const scanDate = issueScan?.createdAt
-          ? new Date(issueScan.createdAt)
-          : box.updatedAt
-            ? new Date(box.updatedAt)
-            : new Date();
-        const scanDateStr = scanDate.toLocaleDateString('en-US', { timeZone: 'Asia/Manila' });
-        const dateGroup =
-          scanDateStr === todayStr
-            ? 'TODAY'
-            : scanDateStr === yesterdayStr
-              ? 'YESTERDAY'
-              : 'EARLIER';
-        const timeLabel = scanDate.toLocaleTimeString('en-US', {
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: true,
-          timeZone: 'Asia/Manila',
-        });
-        const totalPorts = box.totalPorts || 24;
-        const portsUsed = clientMap.get(box.id) ?? 0;
-
-        recentScans.push({
-          id: issueScan?.id || `issue-${box.id}`,
-          boxId: box.id,
-          boxCode: box.code || 'BOX',
-          siteName: box.siteName || 'Distribution Node',
-          tier: box.category === 'MAIN_BOX' ? 'Tier 1 · Main Feeder' : 'Tier 2 · Sub-Distribution',
-          category: (box.category || 'SUB_BOX') as 'MAIN_BOX' | 'SUB_BOX',
-          status: 'ISSUE',
-          boxStatus: 'ISSUE',
-          isAlarm: true,
-          portsUsed,
-          totalPorts,
-          timeLabel,
-          dateGroup,
-          auditNote:
-            issueScan?.auditNotes ||
-            box.notes ||
-            '[Hardware Issue] Hardware problem reported during field inspection',
-          padlockVerified: issueScan ? Boolean(issueScan.padlockVerified) : false,
-          distanceMeters: issueScan?.distanceMeters ? Number(issueScan.distanceMeters) : null,
-          locationVerified:
-            issueScan?.locationVerified !== undefined && issueScan?.locationVerified !== null
-              ? Boolean(issueScan.locationVerified)
-              : true,
-          createdAt: scanDate.toISOString(),
-          timestamp: formatTimestamp(scanDate),
-          relativeTime: formatRelativeTime(scanDate),
-        });
-      }
-    }
 
     recentScans.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
@@ -688,6 +717,8 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
     let safeScanType = 'CAMERA_QR';
     if (['ROUTINE_AUDIT', 'MANUAL_AUDIT', 'AUDIT'].includes(rawScanType)) {
       safeScanType = 'ROUTINE_AUDIT';
+    } else if (rawScanType === 'MAINTENANCE') {
+      safeScanType = 'MAINTENANCE';
     } else if (['MANUAL_SEARCH', 'SIMULATED_SCAN', 'SIMULATION', 'MANUAL'].includes(rawScanType)) {
       safeScanType = 'MANUAL_SEARCH';
     } else if (['TAG_AFFIXED', 'UNTAGGED_INSPECT'].includes(rawScanType)) {
@@ -698,9 +729,11 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
 
     // For passive camera/search scans, preserve the box's authoritative status from DB
     const isExplicitStatusChange =
-      safeScanType === 'ROUTINE_AUDIT' || safeScanType === 'TAG_AFFIXED';
+      safeScanType === 'ROUTINE_AUDIT' ||
+      safeScanType === 'MAINTENANCE' ||
+      safeScanType === 'TAG_AFFIXED';
     const effectiveStatusAtScan = isExplicitStatusChange
-      ? String(boxStatusAtScan)
+      ? String(boxStatusAtScan || resolvedBox?.status || 'ACTIVE')
       : String(resolvedBox?.status || boxStatusAtScan || 'ACTIVE');
 
     const [newLog] = await db

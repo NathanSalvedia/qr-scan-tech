@@ -1,6 +1,6 @@
-import { UserBottomNavigation } from "@/components/user-bottom-navigation";
+import { OfflineCacheBanner } from "@/components/offline-cache-banner";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect, useNavigation } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -17,6 +17,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { boxService } from "@/services/boxes";
+import { settingsService } from "@/services/settings";
 import {
   calculateDistanceInMeters,
   evaluateProximity,
@@ -57,15 +58,22 @@ type FilterType = "ALL" | "ACTIVE" | "NEEDS_TAG" | "ISSUE";
 
 export default function UserMapScreen() {
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
   const [boxes, setBoxes] = useState<UserMapPin[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isOfflineCache, setIsOfflineCache] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const [isMapReady, setIsMapReady] = useState(false);
 
   const [activeFilter, setActiveFilter] = useState<FilterType>("ALL");
   const [mapMode, setMapMode] = useState<"STREET_PINS" | "SATELLITE">(
     "STREET_PINS",
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedPin, setSelectedPin] = useState<UserMapPin | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [userCoords, setUserCoords] = useState<{
@@ -73,18 +81,60 @@ export default function UserMapScreen() {
     longitude: number;
   } | null>(null);
 
-  // Fetch technician location for distance calculation
+  // Fullscreen map state (hides bottom tab bar while active)
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const webViewRef = useRef<WebView | null>(null);
+  const iframeRef = useRef<any>(null);
+  const hasInitialFitRef = useRef(false);
+  const prevFilterKeyRef = useRef<string>("");
+  const isWeb = Platform.OS === "web";
+
   useEffect(() => {
-    let isMounted = true;
-    getCurrentLocationAsync(4000).then((coords) => {
-      if (isMounted && coords) {
-        setUserCoords(coords);
-      }
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    navigation.setOptions({
+      tabBarStyle: isFullscreen ? { display: "none" } : undefined,
     });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  }, [navigation, isFullscreen]);
+
+  const postMessageToMap = useCallback(
+    (payload: Record<string, any>) => {
+      if (isWeb) {
+        iframeRef.current?.contentWindow?.postMessage(payload, "*");
+      } else {
+        webViewRef.current?.postMessage(JSON.stringify(payload));
+      }
+    },
+    [isWeb],
+  );
+
+  // Refresh technician GPS coordinates and optionally center map on them
+  const refreshUserLocation = useCallback(
+    async (flyTo = false) => {
+      try {
+        if (flyTo) setIsLocating(true);
+        const coords = await getCurrentLocationAsync(flyTo ? 5500 : 4000);
+        if (coords) {
+          setUserCoords(coords);
+          postMessageToMap({
+            type: "SET_USER_LOCATION",
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            flyTo,
+          });
+        }
+      } finally {
+        if (flyTo) setIsLocating(false);
+      }
+    },
+    [postMessageToMap],
+  );
 
   // Compute live proximity to selected box
   const selectedPinProximity = useMemo(() => {
@@ -105,129 +155,233 @@ export default function UserMapScreen() {
     return evaluateProximity(dist);
   }, [selectedPin, userCoords]);
 
-  // Fullscreen map state
-  const [isFullscreen, setIsFullscreen] = useState(false);
-
-  const webViewRef = useRef<WebView | null>(null);
-  const iframeRef = useRef<any>(null);
-
   const toggleFullscreen = () => {
     setIsFullscreen((prev) => {
       const next = !prev;
-      const msg = { type: "SET_FULLSCREEN", isFullscreen: next };
-      if (isWeb) {
-        iframeRef.current?.contentWindow?.postMessage(msg, "*");
-      } else {
-        webViewRef.current?.postMessage(JSON.stringify(msg));
-      }
+      postMessageToMap({
+        type: "SET_FULLSCREEN",
+        isFullscreen: next,
+        topInset: Math.max(Math.round(insets.top || 0), 16) + 6,
+      });
       return next;
     });
   };
 
-  const isWeb = Platform.OS === "web";
+  const handleOpenSelectedPinDetails = useCallback(() => {
+    if (!selectedPin) return;
+    setShowDetailModal(false);
+    router.push({
+      pathname: "/user/box-details",
+      params: {
+        code: selectedPin.code,
+        id: selectedPin.id,
+        ...(selectedPinProximity?.distanceMeters !== null &&
+        selectedPinProximity?.distanceMeters !== undefined
+          ? {
+              distanceMeters: String(selectedPinProximity.distanceMeters),
+              locationVerified: String(selectedPinProximity.isVerified),
+              proximityStatus: selectedPinProximity.status,
+            }
+          : {}),
+      },
+    });
+  }, [selectedPin, selectedPinProximity]);
+
+  const mapRawBoxToPin = useCallback((b: any): UserMapPin => ({
+    id: String(b.id),
+    code: String(b.code || "BOX"),
+    category: b.category === "MAIN_BOX" ? "MAIN_BOX" : "SUB_BOX",
+    status:
+      b.status === "ACTIVE" ||
+      b.status === "NEEDS_TAG" ||
+      b.status === "ISSUE"
+        ? b.status
+        : "ACTIVE",
+    siteName: String(b.siteName || "Distribution Site"),
+    address: String(b.address || "Iligan City"),
+    parentCode: b.parentCode || null,
+    equipmentItems: Array.isArray(b.equipmentItems)
+      ? b.equipmentItems
+      : Array.isArray(b.equipment)
+      ? b.equipment.map((e: any) =>
+          typeof e === "string" ? e : e.name || "Equipment",
+        )
+      : ["Optical Splitter", "Terminal Block"],
+    clientsCount: Number(b.clientsCount ?? b.clients?.length ?? 0),
+    latitude: Number(b.latitude) || 8.232,
+    longitude:
+      Number(b.longitude) >= 20 && Number(b.longitude) <= 35
+        ? Number(b.longitude) + 100
+        : Number(b.longitude) || 124.248,
+    zone: String(b.zone || "Poblacion"),
+    tier: String(
+      b.tier ||
+        (b.category === "MAIN_BOX"
+          ? "Tier 1 · Main Feeder"
+          : "Tier 2 · Sub-Distribution"),
+    ),
+    portsUsed: Number(b.portsUsed ?? b.activePorts ?? 0),
+    totalPorts: Number(b.totalPorts ?? 24),
+    opticalLoss: String(b.opticalLoss || "-18.5 dBm"),
+    circuitBreaker: String(b.circuitBreaker || "20A 1P MCB"),
+    voltage: String(b.voltage || "228.4 V"),
+    temperature: String(b.temperature || "31.2 °C"),
+    lastScannedBy: b.lastScannedBy ? String(b.lastScannedBy) : "Unverified",
+    lastScannedAt: b.lastScannedAt
+      ? String(b.lastScannedAt)
+      : "Pending Field Audit",
+    latestIssue: b.latestIssue || null,
+  }), []);
 
   const fetchMapBoxes = useCallback(async () => {
     try {
       const res = await boxService.getAll();
       if (res.success && Array.isArray(res.boxes)) {
-        const mapped: UserMapPin[] = res.boxes.map((b: any) => ({
-          id: String(b.id),
-          code: String(b.code || "BOX"),
-          category: b.category === "MAIN_BOX" ? "MAIN_BOX" : "SUB_BOX",
-          status:
-            b.status === "ACTIVE" ||
-            b.status === "NEEDS_TAG" ||
-            b.status === "ISSUE"
-              ? b.status
-              : "ACTIVE",
-          siteName: String(b.siteName || "Distribution Site"),
-          address: String(b.address || "Iligan City"),
-          parentCode: b.parentCode || null,
-          equipmentItems: Array.isArray(b.equipmentItems)
-            ? b.equipmentItems
-            : Array.isArray(b.equipment)
-            ? b.equipment.map((e: any) =>
-                typeof e === "string" ? e : e.name || "Equipment",
-              )
-            : ["Optical Splitter", "Terminal Block"],
-          clientsCount: Number(b.clientsCount ?? b.clients?.length ?? 0),
-          latitude: Number(b.latitude) || 8.232,
-          longitude:
-            Number(b.longitude) >= 20 && Number(b.longitude) <= 35
-              ? Number(b.longitude) + 100
-              : Number(b.longitude) || 124.248,
-          zone: String(b.zone || "Poblacion"),
-          tier: String(
-            b.tier ||
-              (b.category === "MAIN_BOX"
-                ? "Tier 1 · Main Feeder"
-                : "Tier 2 · Sub-Distribution"),
-          ),
-          portsUsed: Number(b.portsUsed ?? b.activePorts ?? 0),
-          totalPorts: Number(b.totalPorts ?? 24),
-          opticalLoss: String(b.opticalLoss || "-18.5 dBm"),
-          circuitBreaker: String(b.circuitBreaker || "20A 1P MCB"),
-          voltage: String(b.voltage || "228.4 V"),
-          temperature: String(b.temperature || "31.2 °C"),
-          lastScannedBy: b.lastScannedBy ? String(b.lastScannedBy) : "Unverified",
-          lastScannedAt: b.lastScannedAt
-            ? String(b.lastScannedAt)
-            : "Pending Field Audit",
-          latestIssue: b.latestIssue || null,
-        }));
-        return { boxes: mapped, error: null };
+        settingsService.saveOfflineBoxes(res.boxes).catch(() => {});
+        const mapped: UserMapPin[] = res.boxes.map(mapRawBoxToPin);
+        return { boxes: mapped, error: null, isOffline: false, syncTime: null };
       }
-      return { boxes: [], error: res.message || "Failed to load map nodes" };
+
+      const [cached, syncTs] = await Promise.all([
+        settingsService.getOfflineBoxes(),
+        settingsService.getLastSyncTimestamp(),
+      ]);
+      if (cached.length > 0) {
+        return {
+          boxes: cached.map(mapRawBoxToPin),
+          error: null,
+          isOffline: true,
+          syncTime: settingsService.formatLastSyncTime(syncTs),
+        };
+      }
+      return {
+        boxes: [],
+        error: res.message || "Failed to load map nodes",
+        isOffline: Boolean(res.isNetworkError),
+        syncTime: settingsService.formatLastSyncTime(syncTs),
+      };
     } catch (err: any) {
+      const [cached, syncTs] = await Promise.all([
+        settingsService.getOfflineBoxes(),
+        settingsService.getLastSyncTimestamp(),
+      ]);
+      if (cached.length > 0) {
+        return {
+          boxes: cached.map(mapRawBoxToPin),
+          error: null,
+          isOffline: true,
+          syncTime: settingsService.formatLastSyncTime(syncTs),
+        };
+      }
       return {
         boxes: [],
         error: err.message || "Network error loading map nodes",
+        isOffline: true,
+        syncTime: settingsService.formatLastSyncTime(syncTs),
       };
     }
-  }, []);
+  }, [mapRawBoxToPin]);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function load() {
+  const reloadMapData = useCallback(
+    async (isManualRetry = false) => {
+      if (isManualRetry) setRefreshing(true);
       try {
-        const { boxes: fetched, error: fetchErr } = await fetchMapBoxes();
-        if (!isMounted) return;
-        if (fetched) setBoxes(fetched);
-        if (fetchErr) setError(fetchErr);
+        const {
+          boxes: fetched,
+          error: fetchErr,
+          isOffline,
+          syncTime,
+        } = await fetchMapBoxes();
+        setBoxes(fetched);
+        setError(fetchErr);
+        setIsOfflineCache(isOffline);
+        setLastSyncTime(syncTime);
+        setSelectedPin((prev) =>
+          prev ? fetched.find((b) => b.id === prev.id) || prev : null,
+        );
       } finally {
-        if (isMounted) setLoading(false);
+        setLoading(false);
+        if (isManualRetry) setRefreshing(false);
       }
+    },
+    [fetchMapBoxes],
+  );
+
+  // Refresh boxes & live GPS coordinates every time the Map comes into focus
+  useFocusEffect(
+    useCallback(() => {
+      reloadMapData(false);
+      refreshUserLocation(false);
+    }, [reloadMapData, refreshUserLocation]),
+  );
+
+  const filteredPins = useMemo(() => {
+    const query = debouncedSearch.toLowerCase().trim();
+    return boxes.filter((pin) => {
+      const matchesFilter = activeFilter === "ALL" || pin.status === activeFilter;
+      const matchesSearch =
+        query === "" ||
+        pin.code.toLowerCase().includes(query) ||
+        pin.siteName.toLowerCase().includes(query) ||
+        pin.address.toLowerCase().includes(query) ||
+        pin.zone.toLowerCase().includes(query);
+      return matchesFilter && matchesSearch;
+    });
+  }, [boxes, activeFilter, debouncedSearch]);
+
+  const activeCount = useMemo(
+    () => boxes.filter((b) => b.status === "ACTIVE").length,
+    [boxes],
+  );
+  const needsTagCount = useMemo(
+    () => boxes.filter((b) => b.status === "NEEDS_TAG").length,
+    [boxes],
+  );
+  const issueCount = useMemo(
+    () => boxes.filter((b) => b.status === "ISSUE").length,
+    [boxes],
+  );
+
+  // Push filtered pins to the mounted Leaflet map via postMessage without reloading the WebView
+  useEffect(() => {
+    if (!isMapReady) return;
+
+    const filterKey = `${activeFilter}::${debouncedSearch.trim().toLowerCase()}`;
+    const filterChanged = prevFilterKeyRef.current !== filterKey;
+    const shouldFit =
+      (!hasInitialFitRef.current && filteredPins.length > 0) ||
+      (filterChanged && hasInitialFitRef.current);
+
+    if (filteredPins.length > 0) {
+      hasInitialFitRef.current = true;
     }
+    prevFilterKeyRef.current = filterKey;
 
-    load();
+    postMessageToMap({
+      type: "SET_PINS",
+      pins: filteredPins,
+      fitBounds: shouldFit,
+    });
+  }, [isMapReady, filteredPins, activeFilter, debouncedSearch, postMessageToMap]);
 
-    return () => {
-      isMounted = false;
-    };
-  }, [fetchMapBoxes]);
+  // Push user GPS position into Leaflet whenever map becomes ready or coords refresh
+  useEffect(() => {
+    if (!isMapReady || !userCoords) return;
+    postMessageToMap({
+      type: "SET_USER_LOCATION",
+      latitude: userCoords.latitude,
+      longitude: userCoords.longitude,
+      flyTo: false,
+    });
+  }, [isMapReady, userCoords, postMessageToMap]);
 
-  const filteredPins = boxes.filter((pin) => {
-    const matchesFilter = activeFilter === "ALL" || pin.status === activeFilter;
-    const query = searchQuery.toLowerCase().trim();
-    const matchesSearch =
-      query === "" ||
-      pin.code.toLowerCase().includes(query) ||
-      pin.siteName.toLowerCase().includes(query) ||
-      pin.address.toLowerCase().includes(query) ||
-      pin.zone.toLowerCase().includes(query);
-    return matchesFilter && matchesSearch;
-  });
-
-  const activeCount = boxes.filter((b) => b.status === "ACTIVE").length;
-  const needsTagCount = boxes.filter((b) => b.status === "NEEDS_TAG").length;
-  const issueCount = boxes.filter((b) => b.status === "ISSUE").length;
-
-  // Listen for pin clicks from Web iframe
+  // Listen for pin clicks, layer changes, and MAP_READY from Web iframe
   useEffect(() => {
     if (isWeb && typeof window !== "undefined") {
       const handleMessage = (event: MessageEvent) => {
-        if (event.data?.type === "SELECT_PIN") {
+        if (event.data?.type === "MAP_READY") {
+          setIsMapReady(true);
+        } else if (event.data?.type === "SELECT_PIN") {
           const found = boxes.find((p) => p.id === event.data.pinId);
           if (found) {
             setSelectedPin(found);
@@ -245,7 +399,9 @@ export default function UserMapScreen() {
   const handleNativeMessage = (event: { nativeEvent: { data: string } }) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
-      if (data?.type === "SELECT_PIN") {
+      if (data?.type === "MAP_READY") {
+        setIsMapReady(true);
+      } else if (data?.type === "SELECT_PIN") {
         const found = boxes.find((p) => p.id === data.pinId);
         if (found) {
           setSelectedPin(found);
@@ -293,8 +449,8 @@ export default function UserMapScreen() {
     }
   };
 
-  // Generate interactive Leaflet Map HTML with Google Maps Tiles & Field Pins
-  const generateMapHtml = () => {
+  // Memoized Leaflet HTML — mounts once; pins, GPS, mode & fullscreen update via postMessage
+  const initialMapHtml = useMemo(() => {
     return `
       <!DOCTYPE html>
       <html>
@@ -400,6 +556,42 @@ export default function UserMapScreen() {
           }
           .pin-ground-dot.needs-tag { box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.6); }
           .pin-ground-dot.issue { box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.6); }
+
+          /* Live Technician GPS Blue Dot */
+          .user-gps-marker {
+            background: transparent !important;
+            border: none !important;
+          }
+          .user-gps-wrap {
+            position: relative;
+            width: 28px;
+            height: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+          }
+          .user-gps-pulse {
+            position: absolute;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: rgba(37, 99, 235, 0.25);
+            animation: gpsPulse 2s ease-out infinite;
+          }
+          .user-gps-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #2563eb;
+            border: 2.5px solid #ffffff;
+            box-shadow: 0 2px 8px rgba(37, 99, 235, 0.6);
+            z-index: 2;
+          }
+          @keyframes gpsPulse {
+            0% { transform: scale(0.7); opacity: 0.85; }
+            70% { transform: scale(1.45); opacity: 0; }
+            100% { transform: scale(1.45); opacity: 0; }
+          }
           
           /* Hide default Leaflet Zoom (+/-) */
           .leaflet-control-zoom {
@@ -413,11 +605,10 @@ export default function UserMapScreen() {
             transition: top 0.2s ease;
           }
           body.fullscreen-mode .leaflet-top {
-            top: ${Math.max(Math.round(insets.top || 0), 16) + 6}px !important;
+            top: var(--fullscreen-top, 22px) !important;
             right: 12px !important;
           }
 
-          /* Custom styling for Leaflet Layers Control matching Image 2 & Image 3 */
           .leaflet-control-layers {
             border-radius: 12px !important;
             border: 1px solid rgba(0, 0, 0, 0.08) !important;
@@ -473,45 +664,43 @@ export default function UserMapScreen() {
           }
         </style>
       </head>
-      <body class="${isFullscreen ? "fullscreen-mode" : ""}">
+      <body>
         <div id="map"></div>
         <script>
-          var pins = ${JSON.stringify(filteredPins)};
+          function postToHost(payload) {
+            if (window.parent && window.parent.postMessage) {
+              window.parent.postMessage(payload, '*');
+            }
+            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+              window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+            }
+          }
 
-          // Compute dynamic centroid center
-          var defaultCenter = pins.length > 0
-            ? [
-                pins.reduce(function(acc, p) { return acc + Number(p.latitude); }, 0) / pins.length,
-                pins.reduce(function(acc, p) { return acc + Number(p.longitude); }, 0) / pins.length
-              ]
-            : [8.2276, 124.2385];
+          function escapeHtml(str) {
+            return String(str == null ? '' : str)
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
+          }
 
           var map = L.map('map', {
-            center: defaultCenter,
+            center: [8.2276, 124.2385],
             zoom: 15,
             zoomControl: false
           });
 
-          // Primary Google Maps Street Layer
           var googleStreet = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
             maxZoom: 21,
             attribution: 'Map data &copy; Google'
-          });
+          }).addTo(map);
 
-          // Google Maps Satellite + Streets Hybrid Layer
           var googleHybrid = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
             maxZoom: 21,
             attribution: 'Imagery &copy; Google'
           });
 
-          var activeMode = '${mapMode}';
-          if (activeMode === 'SATELLITE') {
-            googleHybrid.addTo(map);
-          } else {
-            googleStreet.addTo(map);
-          }
-
-          // Layer Control configured with exact labels from Image 3
           var baseLayers = {
             "Google Streets": googleStreet,
             "Google Satellite": googleHybrid
@@ -522,18 +711,11 @@ export default function UserMapScreen() {
             collapsed: true
           }).addTo(map);
 
-          // Synchronize React Native state when layer is clicked in Leaflet
           map.on('baselayerchange', function(e) {
             var mode = e.name === 'Google Satellite' ? 'SATELLITE' : 'STREET_PINS';
-            if (window.parent && window.parent.postMessage) {
-              window.parent.postMessage({ type: 'LAYER_CHANGED', mode: mode }, '*');
-            }
-            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-              window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'LAYER_CHANGED', mode: mode }));
-            }
+            postToHost({ type: 'LAYER_CHANGED', mode: mode });
           });
 
-          // Mobile touch toggle helper: tap toggle button to open/close, tap map to close
           var layersContainer = layerControl.getContainer();
           var toggleBtn = layersContainer ? layersContainer.querySelector('.leaflet-control-layers-toggle') : null;
           if (toggleBtn) {
@@ -550,7 +732,6 @@ export default function UserMapScreen() {
             layerControl.collapse();
           });
 
-          // Dynamic layer switching without reloading page or losing pan/zoom
           function setMapLayer(mode) {
             if (mode === 'SATELLITE') {
               if (map.hasLayer(googleStreet)) map.removeLayer(googleStreet);
@@ -561,15 +742,97 @@ export default function UserMapScreen() {
             }
           }
 
-          function handleModeMessage(event) {
+          var userLocationMarker = null;
+
+          function setUserLocation(lat, lng, shouldFly) {
+            if (lat === undefined || lng === undefined || lat === null || lng === null) return;
+            var latNum = Number(lat);
+            var lngNum = Number(lng);
+            if (isNaN(latNum) || isNaN(lngNum)) return;
+
+            if (!userLocationMarker) {
+              var userIcon = L.divIcon({
+                className: 'user-gps-marker',
+                html: '<div class="user-gps-wrap"><div class="user-gps-pulse"></div><div class="user-gps-dot"></div></div>',
+                iconSize: [28, 28],
+                iconAnchor: [14, 14]
+              });
+              userLocationMarker = L.marker([latNum, lngNum], {
+                icon: userIcon,
+                zIndexOffset: 900,
+                interactive: false
+              }).addTo(map);
+            } else {
+              userLocationMarker.setLatLng([latNum, lngNum]);
+            }
+
+            if (shouldFly) {
+              map.flyTo([latNum, lngNum], Math.max(map.getZoom(), 17), { duration: 0.65 });
+            }
+          }
+
+          var markerGroup = L.featureGroup().addTo(map);
+
+          function updatePins(newPins, shouldFit) {
+            markerGroup.clearLayers();
+            if (!Array.isArray(newPins) || newPins.length === 0) return;
+
+            newPins.forEach(function(pin) {
+              var lat = Number(pin.latitude);
+              var lng = Number(pin.longitude);
+              if (isNaN(lat) || isNaN(lng)) return;
+
+              var statusClass = pin.status === 'ACTIVE' ? 'active' : (pin.status === 'NEEDS_TAG' ? 'needs-tag' : 'issue');
+              var rawName = pin.siteName ? String(pin.siteName).split('-')[0].split('/')[0].trim() : pin.code;
+              var safeCode = escapeHtml(pin.code);
+              var safeName = escapeHtml(rawName);
+              var safeId = escapeHtml(pin.id);
+
+              var icon = L.divIcon({
+                className: 'custom-pin-container',
+                html: '<div class="custom-pin-badge" id="badge-' + safeId + '">' +
+                        '<div class="pin-pill ' + statusClass + '">' +
+                          '<span class="pin-dot"></span>' +
+                          '<span>' + safeCode + '</span>' +
+                        '</div>' +
+                        '<div class="pin-sublabel">' + safeName + '</div>' +
+                        '<div class="pin-needle ' + statusClass + '"></div>' +
+                        '<div class="pin-ground-dot ' + statusClass + '"></div>' +
+                      '</div>',
+                iconSize: [120, 56],
+                iconAnchor: [60, 56]
+              });
+
+              var marker = L.marker([lat, lng], { icon: icon });
+              marker.on('click', function() {
+                map.flyTo([lat, lng], Math.max(map.getZoom(), 17), { duration: 0.6 });
+                postToHost({ type: 'SELECT_PIN', pinId: pin.id });
+              });
+              markerGroup.addLayer(marker);
+            });
+
+            if (shouldFit && markerGroup.getLayers().length > 0) {
+              map.fitBounds(markerGroup.getBounds().pad(0.18), { maxZoom: 17 });
+            }
+          }
+
+          function handleHostMessage(event) {
             var data = event.data;
             if (typeof data === 'string') {
               try { data = JSON.parse(data); } catch(e) {}
             }
-            if (data && data.type === 'SET_MAP_MODE') {
+            if (!data || !data.type) return;
+
+            if (data.type === 'SET_PINS') {
+              updatePins(data.pins || [], Boolean(data.fitBounds));
+            } else if (data.type === 'SET_MAP_MODE') {
               setMapLayer(data.mode);
-            }
-            if (data && data.type === 'SET_FULLSCREEN') {
+            } else if (data.type === 'SET_USER_LOCATION') {
+              setUserLocation(data.latitude, data.longitude, Boolean(data.flyTo));
+            } else if (data.type === 'SET_FULLSCREEN') {
+              if (typeof data.topInset === 'number') {
+                document.documentElement.style.setProperty('--fullscreen-top', data.topInset + 'px');
+              }
               if (data.isFullscreen) {
                 document.body.classList.add('fullscreen-mode');
               } else {
@@ -581,61 +844,13 @@ export default function UserMapScreen() {
             }
           }
 
-          window.addEventListener('message', handleModeMessage);
-          document.addEventListener('message', handleModeMessage);
-
-          var markerGroup = L.featureGroup();
-
-          function notifySelection(pinId) {
-            if (window.parent && window.parent.postMessage) {
-              window.parent.postMessage({ type: 'SELECT_PIN', pinId: pinId }, '*');
-            }
-            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-              window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'SELECT_PIN', pinId: pinId }));
-            }
-          }
-
-          pins.forEach(function(pin) {
-            var statusClass = pin.status === 'ACTIVE' ? 'active' : (pin.status === 'NEEDS_TAG' ? 'needs-tag' : 'issue');
-            var displayName = pin.siteName ? pin.siteName.split('-')[0].split('/')[0].trim() : pin.code;
-
-            var icon = L.divIcon({
-              className: 'custom-pin-container',
-              html: '<div class="custom-pin-badge" id="badge-' + pin.id + '">' +
-                      '<div class="pin-pill ' + statusClass + '">' +
-                        '<span class="pin-dot"></span>' +
-                        '<span>' + pin.code + '</span>' +
-                      '</div>' +
-                      '<div class="pin-sublabel">' + displayName + '</div>' +
-                      '<div class="pin-needle ' + statusClass + '"></div>' +
-                      '<div class="pin-ground-dot ' + statusClass + '"></div>' +
-                    '</div>',
-              iconSize: [120, 56],
-              iconAnchor: [60, 56]
-            });
-
-            var marker = L.marker([Number(pin.latitude), Number(pin.longitude)], { icon: icon });
-            marker.on('click', function() {
-              map.flyTo([Number(pin.latitude), Number(pin.longitude)], Math.max(map.getZoom(), 17), { duration: 0.6 });
-              notifySelection(pin.id);
-            });
-            markerGroup.addLayer(marker);
-          });
-
-          markerGroup.addTo(map);
-
-          function fitMarkers() {
-            if (pins.length > 0) {
-              map.fitBounds(markerGroup.getBounds().pad(0.18), { maxZoom: 17 });
-            }
-          }
-
-          fitMarkers();
+          window.addEventListener('message', handleHostMessage);
+          document.addEventListener('message', handleHostMessage);
 
           setTimeout(function() {
             map.invalidateSize();
-            fitMarkers();
-          }, 200);
+            postToHost({ type: 'MAP_READY' });
+          }, 150);
 
           window.addEventListener('resize', function() {
             map.invalidateSize();
@@ -644,11 +859,13 @@ export default function UserMapScreen() {
       </body>
       </html>
     `;
-  };
+  }, []);
+
+  const webViewSource = useMemo(() => ({ html: initialMapHtml }), [initialMapHtml]);
 
   return (
     <SafeAreaView
-      edges={isFullscreen ? ["left", "right"] : ["top", "bottom", "left", "right"]}
+      edges={isFullscreen ? ["left", "right"] : ["top", "left", "right"]}
       className="flex-1 bg-[#f8fafc]"
     >
       <StatusBar
@@ -786,6 +1003,16 @@ export default function UserMapScreen() {
                 </Text>
               </TouchableOpacity>
             </ScrollView>
+
+            {/* Offline Cache Status Banner */}
+            {isOfflineCache && (
+              <OfflineCacheBanner
+                lastSyncTime={lastSyncTime}
+                onRetry={() => reloadMapData(true)}
+                retrying={refreshing}
+                className="mt-2.5"
+              />
+            )}
           </View>
         )}
 
@@ -831,12 +1058,37 @@ export default function UserMapScreen() {
             </TouchableOpacity>
           )}
 
+          {/* Floating Locate Me GPS Button (stacked neatly below Leaflet layer toggle) */}
+          <TouchableOpacity
+            onPress={() => refreshUserLocation(true)}
+            disabled={isLocating}
+            style={{
+              top: isFullscreen ? Math.max(insets.top, 16) + 56 : 62,
+              right: 12,
+              width: 40,
+              height: 40,
+            }}
+            className="absolute z-30 bg-white rounded-xl border border-slate-200/90 shadow-md items-center justify-center active:bg-slate-50"
+            activeOpacity={0.8}
+            accessibilityLabel="Locate my position"
+          >
+            {isLocating ? (
+              <ActivityIndicator size="small" color="#2563eb" />
+            ) : (
+              <Ionicons
+                name="locate"
+                size={20}
+                color={userCoords ? "#2563eb" : "#475569"}
+              />
+            )}
+          </TouchableOpacity>
+
           {isWeb ? (
             <iframe
               ref={iframeRef}
-              key={`user-map-${activeFilter}-${boxes.length}`}
               title="Technician Distribution Box Map"
-              srcDoc={generateMapHtml()}
+              srcDoc={initialMapHtml}
+              onLoad={() => setIsMapReady(true)}
               style={{
                 width: "100%",
                 height: "100%",
@@ -846,10 +1098,10 @@ export default function UserMapScreen() {
           ) : (
             <WebView
               ref={webViewRef}
-              key={`native-user-map-${activeFilter}-${boxes.length}`}
               originWhitelist={["*"]}
-              source={{ html: generateMapHtml() }}
+              source={webViewSource}
               onMessage={handleNativeMessage}
+              onLoadEnd={() => setIsMapReady(true)}
               style={{ flex: 1 }}
               javaScriptEnabled
               domStorageEnabled
@@ -913,19 +1165,31 @@ export default function UserMapScreen() {
 
               {/* Action Buttons */}
               <View className="flex-row gap-2">
-                <TouchableOpacity
-                  onPress={() => router.push("/user/scanner")}
-                  className="flex-1 bg-[#4d6029] py-2.5 rounded-xl flex-row items-center justify-center shadow-xs active:opacity-90"
-                >
-                  <Image
-                    source={require("@/assets/images/app-logo-white.png")}
-                    style={{ width: 16, height: 16 }}
-                    resizeMode="contain"
-                  />
-                  <Text className="text-xs font-poppins-bold text-white ml-1.5">
-                    Scan Box QR
-                  </Text>
-                </TouchableOpacity>
+                {selectedPin.status === "NEEDS_TAG" ? (
+                  <TouchableOpacity
+                    onPress={() => router.push("/user/scanner")}
+                    className="flex-1 bg-[#4d6029] py-2.5 rounded-xl flex-row items-center justify-center shadow-xs active:opacity-90"
+                  >
+                    <Image
+                      source={require("@/assets/images/app-logo-white.png")}
+                      style={{ width: 16, height: 16 }}
+                      resizeMode="contain"
+                    />
+                    <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                      Scan Box QR
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    onPress={handleOpenSelectedPinDetails}
+                    className="flex-1 bg-[#4d6029] py-2.5 rounded-xl flex-row items-center justify-center shadow-xs active:opacity-90"
+                  >
+                    <Ionicons name="cube-outline" size={15} color="#ffffff" />
+                    <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                      Open Details
+                    </Text>
+                  </TouchableOpacity>
+                )}
 
                 <TouchableOpacity
                   onPress={() => {
@@ -1154,29 +1418,38 @@ export default function UserMapScreen() {
                   />
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  onPress={() => {
-                    setShowDetailModal(false);
-                    router.push("/user/scanner");
-                  }}
-                  className="flex-1 bg-[#4d6029] py-3 rounded-xl flex-row items-center justify-center shadow-xs active:opacity-90"
-                >
-                  <Image
-                    source={require("@/assets/images/app-logo-white.png")}
-                    style={{ width: 17, height: 17 }}
-                    resizeMode="contain"
-                  />
-                  <Text className="text-xs font-poppins-bold text-white ml-2">
-                    Scan QR
-                  </Text>
-                </TouchableOpacity>
+                {selectedPin?.status === "NEEDS_TAG" ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowDetailModal(false);
+                      router.push("/user/scanner");
+                    }}
+                    className="flex-1 bg-[#4d6029] py-3 rounded-xl flex-row items-center justify-center shadow-xs active:opacity-90"
+                  >
+                    <Image
+                      source={require("@/assets/images/app-logo-white.png")}
+                      style={{ width: 17, height: 17 }}
+                      resizeMode="contain"
+                    />
+                    <Text className="text-xs font-poppins-bold text-white ml-2">
+                      Scan QR
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    onPress={handleOpenSelectedPinDetails}
+                    className="flex-1 bg-[#4d6029] py-3 rounded-xl flex-row items-center justify-center shadow-xs active:opacity-90"
+                  >
+                    <Ionicons name="cube-outline" size={16} color="#ffffff" />
+                    <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                      Open Details
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           </View>
         </Modal>
-
-        {/* BOTTOM USER NAVIGATION (Hidden in fullscreen mode) */}
-        {!isFullscreen && <UserBottomNavigation activeRoute="/user/map" />}
       </View>
     </SafeAreaView>
   );

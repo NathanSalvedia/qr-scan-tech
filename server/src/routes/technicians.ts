@@ -1,5 +1,5 @@
 import { Router, Response } from 'express';
-import { requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
+import { requireAuth, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 import { db, withDbRetry } from '../db/index.js';
 import { users, distributionBoxes, scanAuditLogs } from '../db/schema.js';
 import { eq, ne, desc, and } from 'drizzle-orm';
@@ -127,7 +127,7 @@ function extractMaintenanceActionTitle(
 // =========================================================================
 // GET ALL TECHNICIANS (Excludes Admins)
 // =========================================================================
-router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const fetchTechnicianData = async () => {
       const rawTechs = await db
@@ -292,7 +292,7 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
 // =========================================================================
 // GET SINGLE TECHNICIAN BY ID
 // =========================================================================
-router.get('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const [user] = await db

@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { db } from '../db/index.js';
 import { systemSettings } from '../db/schema.js';
 import { eq } from 'drizzle-orm';
-import { requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
+import { requireAuth, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -20,9 +20,9 @@ export const DEFAULT_SYSTEM_SETTINGS = {
 };
 
 // =================================================================
-// 1. GET SYSTEM SETTINGS (Public/Authenticated)
+// 1. GET SYSTEM SETTINGS (Authenticated Session)
 // =================================================================
-router.get('/', async (req, res: Response) => {
+router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     let settings = await db.query.systemSettings.findFirst({
       where: eq(systemSettings.id, 'default'),
@@ -63,9 +63,9 @@ router.get('/', async (req, res: Response) => {
 });
 
 // =================================================================
-// 2. UPDATE SYSTEM SETTINGS (Authenticated Session)
+// 2. UPDATE SYSTEM SETTINGS (Admin Only)
 // =================================================================
-router.put('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const {
       companyName,
@@ -144,9 +144,9 @@ router.put('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
 });
 
 // =================================================================
-// 3. RESET SYSTEM SETTINGS (Authenticated Session)
+// 3. RESET SYSTEM SETTINGS (Admin Only)
 // =================================================================
-router.post('/reset', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/reset', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const existing = await db.query.systemSettings.findFirst({
       where: eq(systemSettings.id, 'default'),

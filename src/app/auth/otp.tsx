@@ -157,7 +157,7 @@ export default function OtpVerificationScreen() {
         if (userRole === "admin") {
           router.replace("/admin/dashboard");
         } else {
-          router.replace("/user/dashboard");
+          router.replace("/user/tabs/dashboard");
         }
       } else {
         const res = await authService.verifyOtp(userEmail, codeToVerify, mode);
@@ -171,6 +171,13 @@ export default function OtpVerificationScreen() {
         setIsVerifying(false);
 
         if (mode === "reset") {
+          if (!res.resetToken) {
+            setErrorMessage(
+              "Verification succeeded, but no reset token was returned. Please request a new code."
+            );
+            return;
+          }
+          authState.setResetToken(res.resetToken);
           router.replace("/auth/reset-password");
         } else {
           const userRole = res.user?.role?.toLowerCase();
@@ -183,7 +190,7 @@ export default function OtpVerificationScreen() {
           if (userRole === "admin") {
             router.replace("/admin/dashboard");
           } else {
-            router.replace("/user/dashboard");
+            router.replace("/user/tabs/dashboard");
           }
         }
       }

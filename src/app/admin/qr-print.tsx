@@ -34,6 +34,7 @@ export interface PrintableBox {
 }
 
 type FilterType = "ALL" | "NEEDS_TAG" | "MAIN_BOX" | "SUB_BOX";
+type SheetLayoutMode = 4 | 2;
 
 /**
  * Standard Placard Component (Reference Design)
@@ -43,53 +44,85 @@ type FilterType = "ALL" | "NEEDS_TAG" | "MAIN_BOX" | "SUB_BOX";
  * 4. Box Code (e.g. DB-MN-01)
  * 5. Classification (e.g. MAIN DISTRIBUTION BOX)
  * 6. Site Name / Location
- * 7. Security Token ID
  */
 function PlacardCard({
   box,
   placardHeader = "MULTIFACTORS · ILIGAN",
+  compact = false,
 }: {
   box: PrintableBox;
   placardHeader?: string;
+  compact?: boolean;
 }) {
   return (
-    <View className="w-full max-w-[360px] self-center border-2 border-dashed border-slate-300 rounded-[32px] p-6 bg-white flex-col items-center justify-between shadow-xs my-2">
+    <View
+      className={
+        compact
+          ? "flex-1 border-2 border-dashed border-slate-300 rounded-[24px] px-4 py-6 bg-white flex-col items-center justify-center gap-4 shadow-xs min-h-[340px] print-placard-card"
+          : "w-full max-w-[380px] self-center border-2 border-dashed border-slate-300 rounded-[32px] px-6 py-7 bg-white flex-col items-center justify-center gap-5 shadow-xs my-2 print-placard-card-large"
+      }
+    >
       {/* 1. Header: Brand Logo & City Name */}
-      <View className="flex-row items-center justify-center mb-2">
-        <View className="w-6 h-6 rounded-lg bg-[#4d6029] items-center justify-center mr-2 shadow-xs">
+      <View className="flex-row items-center justify-center">
+        <View
+          className={`${
+            compact ? "w-5 h-5 rounded-md mr-1.5" : "w-6 h-6 rounded-lg mr-2"
+          } bg-[#4d6029] items-center justify-center shadow-xs`}
+        >
           <MaterialCommunityIcons
             name="qrcode-scan"
-            size={13}
+            size={compact ? 11 : 13}
             color="#ffffff"
           />
         </View>
-        <Text className="text-xs font-poppins-bold text-[#0f172a] uppercase tracking-wider">
+        <Text
+          className={`${
+            compact ? "text-[10px]" : "text-xs"
+          } font-poppins-bold text-[#0f172a] uppercase tracking-wider`}
+          numberOfLines={1}
+        >
           {placardHeader}
         </Text>
       </View>
 
       {/* 2. QR Code Frame Container */}
-      <View className="w-44 h-44 bg-[#f8fafc] border border-slate-200/80 rounded-3xl items-center justify-center p-2.5 my-2 shadow-inner">
+      <View
+        className={`${
+          compact
+            ? "w-44 h-44 rounded-2xl p-2"
+            : "w-52 h-52 rounded-3xl p-2.5"
+        } bg-[#f8fafc] border border-slate-200/80 items-center justify-center`}
+      >
         <Image
           source={{
-            uri: `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(
+            uri: `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(
               box.qrToken,
             )}`,
           }}
-          className="w-36 h-36"
+          className={compact ? "w-40 h-40" : "w-44 h-44"}
           resizeMode="contain"
         />
       </View>
 
       {/* 3. Centered Identification Block */}
-      <View className="items-center text-center w-full px-2 mt-1">
+      <View className="items-center text-center w-full px-1">
         {/* Box Code */}
-        <Text className="text-2xl font-poppins-bold text-[#0f172a] tracking-wide">
+        <Text
+          className={`${
+            compact ? "text-xl" : "text-2xl"
+          } font-poppins-bold text-[#0f172a] tracking-wide`}
+          numberOfLines={1}
+        >
           {box.code}
         </Text>
 
         {/* Classification Tier */}
-        <Text className="text-xs font-poppins-bold text-[#4d6029] uppercase tracking-wider mt-0.5">
+        <Text
+          className={`${
+            compact ? "text-[10px]" : "text-xs"
+          } font-poppins-bold text-[#4d6029] uppercase tracking-wider mt-0.5`}
+          numberOfLines={1}
+        >
           {box.category === "MAIN_BOX"
             ? "MAIN DISTRIBUTION BOX"
             : "SUB-DISTRIBUTION BOX"}
@@ -97,13 +130,48 @@ function PlacardCard({
 
         {/* Site Location Name */}
         <Text
-          className="text-xs font-poppins-medium text-[#475569] text-center mt-1 max-w-[95%]"
+          className={`${
+            compact ? "text-[11px]" : "text-xs"
+          } font-poppins-medium text-[#475569] text-center mt-1 max-w-[95%]`}
           numberOfLines={2}
         >
           {box.siteName}
         </Text>
       </View>
+    </View>
+  );
+}
 
+function BlankPlacardSlot({ compact = false }: { compact?: boolean }) {
+  return (
+    <View
+      className={
+        compact
+          ? "flex-1 border-2 border-dashed border-slate-300 rounded-[24px] p-4 bg-slate-50/50 items-center justify-center min-h-[340px] print-placard-card"
+          : "w-full max-w-[380px] self-center border-2 border-dashed border-slate-300 rounded-[32px] p-8 bg-slate-50/50 items-center justify-center my-2 min-h-[260px] print-placard-card-large"
+      }
+    >
+      <Ionicons
+        name="document-outline"
+        size={compact ? 24 : 32}
+        color="#94a3b8"
+      />
+      <Text
+        className={`${
+          compact ? "text-[11px]" : "text-xs"
+        } font-poppins-bold text-[#64748b] mt-2 text-center`}
+      >
+        {compact ? "Blank Slot" : "Blank Bottom Half (Reserved for 2nd Box)"}
+      </Text>
+      <Text
+        className={`${
+          compact ? "text-[10px]" : "text-[11px]"
+        } font-poppins text-[#94a3b8] mt-1 text-center`}
+      >
+        {compact
+          ? "Select more boxes or enable duplicate auto-fill."
+          : 'Select an even number of boxes or check "Auto-fill blank slots with duplicate backups" above.'}
+      </Text>
     </View>
   );
 }
@@ -116,6 +184,7 @@ export default function QRPrintScreen() {
   const [activeFilter, setActiveFilter] = useState<FilterType>("NEEDS_TAG");
   const { isCollapsed: isSidebarCollapsed, toggleSidebar: toggleSidebarCollapse } = useSidebarCollapse();
   const [activeSheetIndex, setActiveSheetIndex] = useState(0);
+  const [placardsPerSheet, setPlacardsPerSheet] = useState<SheetLayoutMode>(4);
   const [showDuplicateIfSingle, setShowDuplicateIfSingle] = useState(true);
   const [placardHeader, setPlacardHeader] = useState("MULTIFACTORS · ILIGAN");
 
@@ -203,23 +272,27 @@ export default function QRPrintScreen() {
   // Selected boxes in order
   const selectedBoxes = boxes.filter((box) => selectedBoxIds.includes(box.id));
 
-  // Partition selected boxes into A4 Sheets (2 boxes per sheet)
-  const a4Sheets: { top: PrintableBox; bottom: PrintableBox | null }[] = [];
-  for (let i = 0; i < selectedBoxes.length; i += 2) {
-    const top = selectedBoxes[i];
-    const bottom =
-      i + 1 < selectedBoxes.length
-        ? selectedBoxes[i + 1]
-        : showDuplicateIfSingle
-          ? top
-          : null;
-    a4Sheets.push({ top, bottom });
+  // Partition selected boxes into A4 Sheets (4 per sheet 2x2 grid, or 2 per sheet 1x2)
+  const a4Sheets: (PrintableBox | null)[][] = [];
+  for (let i = 0; i < selectedBoxes.length; i += placardsPerSheet) {
+    const chunk = selectedBoxes.slice(i, i + placardsPerSheet);
+    const slots: (PrintableBox | null)[] = Array.from(
+      { length: placardsPerSheet },
+      (_, slotIdx) => {
+        if (slotIdx < chunk.length) return chunk[slotIdx];
+        if (showDuplicateIfSingle && chunk.length > 0) {
+          return chunk[slotIdx % chunk.length];
+        }
+        return null;
+      },
+    );
+    a4Sheets.push(slots);
   }
 
+  const safeActiveSheetIndex =
+    a4Sheets.length > 0 ? Math.min(activeSheetIndex, a4Sheets.length - 1) : 0;
   const currentSheet =
-    a4Sheets.length > 0
-      ? a4Sheets[Math.min(activeSheetIndex, a4Sheets.length - 1)]
-      : null;
+    a4Sheets.length > 0 ? a4Sheets[safeActiveSheetIndex] : null;
 
   const handleToggleSelectBox = (id: string) => {
     if (selectedBoxIds.includes(id)) {
@@ -256,7 +329,7 @@ export default function QRPrintScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#f0f3f6]">
+    <SafeAreaView className="flex-1 bg-[#f0f3f6] print-safe-area">
       <StatusBar style="dark" />
 
       {/* Web Print Media Styles for Native A4 Output */}
@@ -264,39 +337,111 @@ export default function QRPrintScreen() {
         <style
           dangerouslySetInnerHTML={{
             __html: `
+              .print-hidden-sheet {
+                display: none !important;
+              }
               @media print {
-                body, html {
-                  background: #ffffff !important;
-                  margin: 0 !important;
-                  padding: 0 !important;
+                @page {
+                  size: A4 portrait;
+                  margin: 0;
+                }
+                html, body {
                   -webkit-print-color-adjust: exact !important;
                   print-color-adjust: exact !important;
+                }
+                html, body, #root, #root > div,
+                .print-safe-area, .print-shell, .print-main,
+                .print-scroll, .print-scroll > div,
+                .print-workspace, .print-canvas-wrapper, .print-sheet-list {
+                  background: #ffffff !important;
+                  background-color: #ffffff !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  width: 100% !important;
+                  max-width: none !important;
+                  height: auto !important;
+                  min-height: 0 !important;
+                  max-height: none !important;
+                  overflow: visible !important;
+                  border: none !important;
+                  box-shadow: none !important;
+                }
+                #root div:has(.print-canvas-wrapper) {
+                  background: #ffffff !important;
+                  background-color: #ffffff !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  height: auto !important;
+                  min-height: 0 !important;
+                  max-height: none !important;
+                  overflow: visible !important;
+                  position: static !important;
+                }
+                body * {
+                  scrollbar-width: none !important;
+                }
+                body *::-webkit-scrollbar {
+                  display: none !important;
+                  width: 0 !important;
+                  height: 0 !important;
                 }
                 .no-print, nav, aside, header {
                   display: none !important;
                 }
                 .print-canvas-wrapper {
                   display: block !important;
-                  width: 100% !important;
-                  margin: 0 !important;
-                  padding: 0 !important;
+                }
+                .print-hidden-sheet {
+                  display: flex !important;
                 }
                 .a4-print-page {
+                  display: flex !important;
+                  flex-direction: column !important;
+                  justify-content: space-between !important;
+                  gap: 10mm !important;
                   page-break-after: always !important;
+                  break-after: page !important;
+                  page-break-inside: avoid !important;
+                  break-inside: avoid !important;
                   box-shadow: none !important;
                   border: none !important;
+                  border-radius: 0 !important;
                   margin: 0 auto !important;
-                  width: 100% !important;
+                  width: 210mm !important;
                   max-width: 210mm !important;
-                  height: 297mm !important;
-                  max-height: 297mm !important;
-                  padding: 10mm 12mm !important;
-                  background: white !important;
+                  height: 296mm !important;
+                  min-height: 296mm !important;
+                  max-height: 296mm !important;
+                  padding: 12mm !important;
+                  background: #ffffff !important;
                   box-sizing: border-box !important;
+                  overflow: hidden !important;
                 }
-                @page {
-                  size: A4 portrait;
-                  margin: 0;
+                .a4-print-page:last-child {
+                  page-break-after: auto !important;
+                  break-after: auto !important;
+                }
+                .print-placard-row {
+                  display: flex !important;
+                  flex-direction: row !important;
+                  flex: 1 1 0% !important;
+                  gap: 10mm !important;
+                  width: 100% !important;
+                }
+                .print-placard-card {
+                  flex: 1 1 0% !important;
+                  height: 100% !important;
+                  min-height: 0 !important;
+                  margin: 0 !important;
+                  box-shadow: none !important;
+                }
+                .print-placard-card-large {
+                  width: 100% !important;
+                  max-width: 155mm !important;
+                  flex: 1 1 0% !important;
+                  min-height: 0 !important;
+                  margin: 0 auto !important;
+                  box-shadow: none !important;
                 }
               }
             `,
@@ -304,7 +449,7 @@ export default function QRPrintScreen() {
         />
       )}
 
-      <View className="flex-1 flex-row h-full">
+      <View className="flex-1 flex-row h-full print-shell">
         {/* Collapsible Sidebar Navigation */}
         {isWeb && (
           <SidebarNavigation
@@ -316,10 +461,10 @@ export default function QRPrintScreen() {
         )}
 
         {/* Main Content Area */}
-        <View className="flex-1 flex-col h-full overflow-hidden">
+        <View className="flex-1 flex-col h-full overflow-hidden print-main">
           <ScrollView
             showsVerticalScrollIndicator={true}
-            className="flex-1 p-4 md:p-6"
+            className="flex-1 p-4 md:p-6 print-scroll"
             contentContainerStyle={{ paddingBottom: 40 }}
           >
             {/* Top Page Header */}
@@ -421,7 +566,7 @@ export default function QRPrintScreen() {
                       Paper Layout Specification
                     </Text>
                     <Text className="text-xs font-poppins-bold text-[#0f172a]">
-                      A4 (210 x 297mm) · 2 Placards / Sheet
+                      A4 (210 × 297mm) · {placardsPerSheet} Placards / Sheet
                     </Text>
                   </View>
                 </View>
@@ -441,30 +586,61 @@ export default function QRPrintScreen() {
                       Selected for Printing
                     </Text>
                     <Text className="text-xs font-poppins-bold text-[#4d6029]">
-                      {selectedBoxIds.length} Boxes ({a4Sheets.length} Sheets)
+                      {selectedBoxIds.length} Boxes ({a4Sheets.length}{" "}
+                      {a4Sheets.length === 1 ? "Sheet" : "Sheets"})
                     </Text>
                   </View>
                 </View>
               </View>
 
-              {/* Single Box Odd-number toggle */}
-              <TouchableOpacity
-                onPress={() => setShowDuplicateIfSingle(!showDuplicateIfSingle)}
-                className="flex-row items-center bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200"
-              >
-                <Ionicons
-                  name={showDuplicateIfSingle ? "checkbox" : "square-outline"}
-                  size={16}
-                  color={showDuplicateIfSingle ? "#4d6029" : "#94a3b8"}
-                />
-                <Text className="text-[11px] font-poppins-medium text-[#475569] ml-1.5">
-                  Auto-fill blank half with duplicate backup
-                </Text>
-              </TouchableOpacity>
+              {/* Sheet Density Toggle (4 per A4 vs 2 per A4) + Auto-fill Toggle */}
+              <View className="flex-row items-center flex-wrap gap-2">
+                <View className="flex-row items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                  {([4, 2] as const).map((mode) => {
+                    const isSelected = placardsPerSheet === mode;
+                    return (
+                      <TouchableOpacity
+                        key={mode}
+                        onPress={() => {
+                          setPlacardsPerSheet(mode);
+                          setActiveSheetIndex(0);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg ${
+                          isSelected ? "bg-[#4d6029] shadow-xs" : ""
+                        }`}
+                      >
+                        <Text
+                          className={`text-[11px] font-poppins-bold ${
+                            isSelected ? "text-white" : "text-[#475569]"
+                          }`}
+                        >
+                          {mode} / Sheet ({mode === 4 ? "2×2" : "1×2"})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <TouchableOpacity
+                  onPress={() =>
+                    setShowDuplicateIfSingle(!showDuplicateIfSingle)
+                  }
+                  className="flex-row items-center bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200"
+                >
+                  <Ionicons
+                    name={showDuplicateIfSingle ? "checkbox" : "square-outline"}
+                    size={16}
+                    color={showDuplicateIfSingle ? "#4d6029" : "#94a3b8"}
+                  />
+                  <Text className="text-[11px] font-poppins-medium text-[#475569] ml-1.5">
+                    Auto-fill blank slots with duplicate backups
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* 2-COLUMN WORKSPACE: LEFT SELECTOR | RIGHT LIVE A4 SHEET PREVIEW */}
-            <View className="flex-col lg:flex-row gap-6">
+            <View className="flex-col lg:flex-row gap-6 print-workspace">
               {/* LEFT COLUMN: Box Selection & Batch Queue (40% width) */}
               <View className="w-full lg:w-5/12 flex-col gap-4 no-print">
                 {/* Filter & Search Box Card */}
@@ -679,7 +855,7 @@ export default function QRPrintScreen() {
                     {a4Sheets.length > 0 && (
                       <View className="bg-slate-100 px-2 py-0.5 rounded-full ml-2">
                         <Text className="text-[10px] font-poppins-bold text-[#475569]">
-                          Sheet {activeSheetIndex + 1} of {a4Sheets.length}
+                          Sheet {safeActiveSheetIndex + 1} of {a4Sheets.length}
                         </Text>
                       </View>
                     )}
@@ -760,55 +936,150 @@ export default function QRPrintScreen() {
                   >
                     <Ionicons name="print-outline" size={15} color="#ffffff" />
                     <Text className="text-xs font-poppins-bold text-white ml-1.5">
-                      Print A4 Sheet
+                      {a4Sheets.length > 1
+                        ? `Print All ${a4Sheets.length} A4 Sheets`
+                        : "Print A4 Sheet"}
                     </Text>
                   </TouchableOpacity>
                 </View>
 
-                {/* THE ACTUAL A4 BONDPAPER SHEET CANVAS */}
-                {currentSheet ? (
-                  <View className="bg-white rounded-3xl shadow-xl border border-slate-300 p-6 md:p-8 a4-print-page w-full min-h-[780px] flex-col justify-between">
-                    {/* PLACARD 1: TOP HALF (210mm x 148.5mm reference design) */}
-                    <PlacardCard box={currentSheet.top} placardHeader={placardHeader} />
+                {/* THE ACTUAL A4 BONDPAPER SHEET CANVAS (Previews active sheet on screen; prints ALL sheets on window.print()) */}
+                {a4Sheets.length > 0 ? (
+                  <View className="w-full print-sheet-list">
+                    {a4Sheets.map((slots, sheetIdx) => {
+                      const isActivePreview = sheetIdx === safeActiveSheetIndex;
+                      const sheetKey = `a4-sheet-${placardsPerSheet}-${sheetIdx}-${slots
+                        .map((s) => s?.id || "blank")
+                        .join("-")}`;
 
-                    {/* CENTER CUT GUIDE (Exact Middle 148.5mm line) */}
-                    <View className="my-2.5 flex-row items-center justify-center no-print">
-                      <View className="flex-1 border-b border-dashed border-slate-300" />
-                      <View className="flex-row items-center bg-slate-50 px-3 py-1 rounded-full mx-2 border border-slate-200">
-                        <MaterialCommunityIcons
-                          name="content-cut"
-                          size={12}
-                          color="#64748b"
-                        />
-                        <Text className="text-[9px] font-poppins-medium text-[#64748b] uppercase tracking-wider ml-1">
-                          Cut Along Line (A4 Center 148.5mm)
-                        </Text>
-                      </View>
-                      <View className="flex-1 border-b border-dashed border-slate-300" />
-                    </View>
+                      if (placardsPerSheet === 4) {
+                        const [topLeft, topRight, bottomLeft, bottomRight] =
+                          slots;
+                        return (
+                          <View
+                            key={sheetKey}
+                            className={`bg-white rounded-3xl shadow-xl border border-slate-300 p-5 md:p-6 a4-print-page w-full min-h-[780px] flex-col justify-between ${
+                              isActivePreview ? "" : "print-hidden-sheet"
+                            }`}
+                          >
+                            {/* TOP ROW (2 Placards Side-by-Side) */}
+                            <View className="flex-row items-stretch gap-3 flex-1 print-placard-row">
+                              {topLeft ? (
+                                <PlacardCard
+                                  box={topLeft}
+                                  placardHeader={placardHeader}
+                                  compact
+                                />
+                              ) : (
+                                <BlankPlacardSlot compact />
+                              )}
 
-                    {/* PLACARD 2: BOTTOM HALF (210mm x 148.5mm reference design) */}
-                    {currentSheet.bottom ? (
-                      <PlacardCard box={currentSheet.bottom} placardHeader={placardHeader} />
-                    ) : (
+                              {/* Vertical Center Cut Line */}
+                              <View className="w-[1px] border-r border-dashed border-slate-300 my-3 no-print" />
 
-                      /* Blank Half State */
-                      <View className="w-full max-w-[360px] self-center border-2 border-dashed border-slate-300 rounded-[32px] p-8 bg-slate-50/50 items-center justify-center my-2 min-h-[260px]">
-                        <Ionicons
-                          name="document-outline"
-                          size={32}
-                          color="#94a3b8"
-                        />
-                        <Text className="text-xs font-poppins-bold text-[#64748b] mt-2">
-                          Blank Bottom Half (Reserved for 2nd Box)
-                        </Text>
-                        <Text className="text-[11px] font-poppins text-[#94a3b8] mt-1 text-center">
-                          Select an even number of boxes or check
-                          &quot;Auto-fill blank half with duplicate backup&quot;
-                          above.
-                        </Text>
-                      </View>
-                    )}
+                              {topRight ? (
+                                <PlacardCard
+                                  box={topRight}
+                                  placardHeader={placardHeader}
+                                  compact
+                                />
+                              ) : (
+                                <BlankPlacardSlot compact />
+                              )}
+                            </View>
+
+                            {/* HORIZONTAL CENTER CUT GUIDE (A4 Center 148.5mm) */}
+                            <View className="my-3 flex-row items-center justify-center no-print">
+                              <View className="flex-1 border-b border-dashed border-slate-300" />
+                              <View className="flex-row items-center bg-slate-50 px-3 py-1 rounded-full mx-2 border border-slate-200">
+                                <MaterialCommunityIcons
+                                  name="content-cut"
+                                  size={12}
+                                  color="#64748b"
+                                />
+                                <Text className="text-[9px] font-poppins-medium text-[#64748b] uppercase tracking-wider ml-1">
+                                  2×2 A4 Cut Lines (105mm × 148.5mm)
+                                </Text>
+                              </View>
+                              <View className="flex-1 border-b border-dashed border-slate-300" />
+                            </View>
+
+                            {/* BOTTOM ROW (2 Placards Side-by-Side) */}
+                            <View className="flex-row items-stretch gap-3 flex-1 print-placard-row">
+                              {bottomLeft ? (
+                                <PlacardCard
+                                  box={bottomLeft}
+                                  placardHeader={placardHeader}
+                                  compact
+                                />
+                              ) : (
+                                <BlankPlacardSlot compact />
+                              )}
+
+                              {/* Vertical Center Cut Line */}
+                              <View className="w-[1px] border-r border-dashed border-slate-300 my-3 no-print" />
+
+                              {bottomRight ? (
+                                <PlacardCard
+                                  box={bottomRight}
+                                  placardHeader={placardHeader}
+                                  compact
+                                />
+                              ) : (
+                                <BlankPlacardSlot compact />
+                              )}
+                            </View>
+                          </View>
+                        );
+                      }
+
+                      // 2-per-sheet (1x2 Large) layout
+                      const [topBox, bottomBox] = slots;
+                      return (
+                        <View
+                          key={sheetKey}
+                          className={`bg-white rounded-3xl shadow-xl border border-slate-300 p-6 md:p-8 a4-print-page w-full min-h-[780px] flex-col justify-between ${
+                            isActivePreview ? "" : "print-hidden-sheet"
+                          }`}
+                        >
+                          {/* PLACARD 1: TOP HALF (210mm x 148.5mm reference design) */}
+                          {topBox ? (
+                            <PlacardCard
+                              box={topBox}
+                              placardHeader={placardHeader}
+                            />
+                          ) : (
+                            <BlankPlacardSlot />
+                          )}
+
+                          {/* CENTER CUT GUIDE (Exact Middle 148.5mm line) */}
+                          <View className="my-2.5 flex-row items-center justify-center no-print">
+                            <View className="flex-1 border-b border-dashed border-slate-300" />
+                            <View className="flex-row items-center bg-slate-50 px-3 py-1 rounded-full mx-2 border border-slate-200">
+                              <MaterialCommunityIcons
+                                name="content-cut"
+                                size={12}
+                                color="#64748b"
+                              />
+                              <Text className="text-[9px] font-poppins-medium text-[#64748b] uppercase tracking-wider ml-1">
+                                Cut Along Line (A4 Center 148.5mm)
+                              </Text>
+                            </View>
+                            <View className="flex-1 border-b border-dashed border-slate-300" />
+                          </View>
+
+                          {/* PLACARD 2: BOTTOM HALF (210mm x 148.5mm reference design) */}
+                          {bottomBox ? (
+                            <PlacardCard
+                              box={bottomBox}
+                              placardHeader={placardHeader}
+                            />
+                          ) : (
+                            <BlankPlacardSlot />
+                          )}
+                        </View>
+                      );
+                    })}
                   </View>
                 ) : (
                   <View className="bg-white rounded-3xl p-16 border border-slate-200/80 shadow-sm items-center justify-center min-h-[580px]">

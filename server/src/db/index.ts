@@ -222,6 +222,12 @@ export async function syncNeonToLocal(verbose = false): Promise<boolean> {
       );
 
       ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS evidence_photo TEXT;
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS scan_latitude NUMERIC;
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS scan_longitude NUMERIC;
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS distance_meters INTEGER;
+      ALTER TABLE scan_audit_logs ADD COLUMN IF NOT EXISTS location_verified BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE client_connections ADD COLUMN IF NOT EXISTS client_type VARCHAR(50) DEFAULT 'RESIDENTIAL';
+      ALTER TABLE client_connections ADD COLUMN IF NOT EXISTS signal_dbm VARCHAR(50);
     `);
 
     // 2. Fetch current live data from Neon Cloud DB
@@ -251,7 +257,35 @@ export async function syncNeonToLocal(verbose = false): Promise<boolean> {
       ])
     );
 
-    // 3. Replace local tables in a transaction so local qr_scan_tech mirrors Neon 1:1
+    // 3. Sanitize foreign key references so orphaned child rows in Neon never roll back the local sync transaction
+    const validUserIds = new Set(neonUsers.map((u) => u.id));
+    const validCatalogIds = new Set(neonCatalog.map((c) => c.id));
+    const validBoxIds = new Set(neonBoxes.map((b) => b.id));
+
+    // Sort boxes so parent boxes (parentBoxId === null) are inserted before sub-boxes, and null out missing parent references
+    const sanitizedBoxes = neonBoxes
+      .map((b) => ({
+        ...b,
+        parentBoxId: b.parentBoxId && validBoxIds.has(b.parentBoxId) ? b.parentBoxId : null,
+      }))
+      .sort((a, b) => (a.parentBoxId ? 1 : 0) - (b.parentBoxId ? 1 : 0));
+
+    const validClients = neonClients.filter((c) => validBoxIds.has(c.boxId));
+    const validBoxEquip = neonBoxEquip.filter(
+      (e) => validBoxIds.has(e.boxId) && (!e.catalogId || validCatalogIds.has(e.catalogId))
+    );
+    const validDispatches = neonDispatches.filter(
+      (d) => validBoxIds.has(d.boxId) && validUserIds.has(d.dispatchedBy)
+    );
+    const validScanLogs = neonScanLogs.filter(
+      (l) => validBoxIds.has(l.boxId) && validUserIds.has(l.technicianId)
+    );
+    const sanitizedSubscribers = neonSubscribers.map((s) => ({
+      ...s,
+      assignedBoxId: s.assignedBoxId && validBoxIds.has(s.assignedBoxId) ? s.assignedBoxId : null,
+    }));
+
+    // 4. Replace local tables in a transaction so local qr_scan_tech mirrors Neon 1:1
     await localDb.transaction(async (tx) => {
       await tx.execute(sql`
         TRUNCATE TABLE
@@ -271,18 +305,18 @@ export async function syncNeonToLocal(verbose = false): Promise<boolean> {
       if (neonUsers.length > 0) await tx.insert(schema.users).values(neonUsers);
       if (neonZones.length > 0) await tx.insert(schema.zones).values(neonZones);
       if (neonCatalog.length > 0) await tx.insert(schema.equipmentCatalog).values(neonCatalog);
-      if (neonBoxes.length > 0) await tx.insert(schema.distributionBoxes).values(neonBoxes);
-      if (neonClients.length > 0) await tx.insert(schema.clientConnections).values(neonClients);
-      if (neonBoxEquip.length > 0) await tx.insert(schema.boxEquipment).values(neonBoxEquip);
-      if (neonDispatches.length > 0) await tx.insert(schema.qrDispatches).values(neonDispatches);
-      if (neonScanLogs.length > 0) await tx.insert(schema.scanAuditLogs).values(neonScanLogs);
+      if (sanitizedBoxes.length > 0) await tx.insert(schema.distributionBoxes).values(sanitizedBoxes);
+      if (validClients.length > 0) await tx.insert(schema.clientConnections).values(validClients);
+      if (validBoxEquip.length > 0) await tx.insert(schema.boxEquipment).values(validBoxEquip);
+      if (validDispatches.length > 0) await tx.insert(schema.qrDispatches).values(validDispatches);
+      if (validScanLogs.length > 0) await tx.insert(schema.scanAuditLogs).values(validScanLogs);
       if (neonSettings.length > 0) await tx.insert(schema.systemSettings).values(neonSettings);
-      if (neonSubscribers.length > 0) await tx.insert(schema.subscribers).values(neonSubscribers);
+      if (sanitizedSubscribers.length > 0) await tx.insert(schema.subscribers).values(sanitizedSubscribers);
     });
 
     if (verbose) {
       console.log(
-        `🔄 [DB Mirror] Synced Neon -> Local (qr_scan_tech): ${neonBoxes.length} boxes, ${neonClients.length} clients, ${neonSubscribers.length} subscribers, ${neonUsers.length} users.`
+        `🔄 [DB Mirror] Synced Neon -> Local (qr_scan_tech): ${sanitizedBoxes.length} boxes, ${validClients.length} clients, ${sanitizedSubscribers.length} subscribers, ${neonUsers.length} users.`
       );
     }
     return true;

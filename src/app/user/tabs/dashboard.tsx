@@ -1,4 +1,4 @@
-import { UserBottomNavigation } from "@/components/user-bottom-navigation";
+import { OfflineCacheBanner } from "@/components/offline-cache-banner";
 import { useAuth } from "@/services/auth-state";
 import { boxService, type DistributionBox } from "@/services/boxes";
 import { logsService, type RecentScanItem } from "@/services/logs";
@@ -111,6 +111,8 @@ export default function UserDashboardScreen() {
   const [outboxItems, setOutboxItems] = useState<OutboxItem[]>([]);
   const [outboxModalOpen, setOutboxModalOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isOfflineCache, setIsOfflineCache] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
 
   // Dynamically update greeting every 30 seconds and whenever app returns to active
   useEffect(() => {
@@ -156,7 +158,7 @@ export default function UserDashboardScreen() {
               closest = {
                 ...b,
                 distanceMeters: d,
-                distanceText: formatDistance(d),
+                distanceText: `${formatDistance(d)} away`,
               };
             }
           }
@@ -196,12 +198,29 @@ export default function UserDashboardScreen() {
       settingsService.getOutboxItems(),
     ]);
 
-    const boxes: DistributionBox[] | null =
-      boxesRes.success && Array.isArray(boxesRes.boxes)
-        ? (boxesRes.boxes as DistributionBox[])
-        : null;
+    const isOnline = boxesRes.success && Array.isArray(boxesRes.boxes);
+    let boxes: DistributionBox[] | null = isOnline
+      ? (boxesRes.boxes as DistributionBox[])
+      : null;
+    let offlineSyncLabel: string | null = null;
+
+    if (isOnline && boxes) {
+      settingsService.saveOfflineBoxes(boxes).catch(() => {});
+    } else {
+      const [cached, syncTs] = await Promise.all([
+        settingsService.getOfflineBoxes(),
+        settingsService.getLastSyncTimestamp(),
+      ]);
+      offlineSyncLabel = settingsService.formatLastSyncTime(syncTs);
+      if (cached.length > 0) {
+        boxes = cached;
+      }
+    }
 
     return {
+      isOnline,
+      isOfflineCache: !isOnline && Boolean(boxesRes.isNetworkError || boxes),
+      offlineSyncLabel,
       boxes,
       stats: boxes
         ? {
@@ -216,33 +235,32 @@ export default function UserDashboardScreen() {
     };
   }, []);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function load() {
+  const drainOutboxInBackground = useCallback(
+    async (isOnline: boolean, pendingCount: number, isActiveRef: () => boolean) => {
+      if (!isOnline || pendingCount === 0) return;
       try {
-        const data = await fetchDashboard();
-        if (!isMounted) return;
-        if (data.boxes) {
-          locateNearestBox(data.boxes);
+        const syncRes = await settingsService.syncOutboxQueue();
+        if (!isActiveRef()) return;
+        const [count, items] = await Promise.all([
+          settingsService.getOutboxCount(),
+          settingsService.getOutboxItems(),
+        ]);
+        if (!isActiveRef()) return;
+        setOutboxCount(count);
+        setOutboxItems(items);
+        if (syncRes.syncedCount > 0) {
+          const refreshed = await fetchDashboard();
+          if (!isActiveRef()) return;
+          if (refreshed.boxes) locateNearestBox(refreshed.boxes);
+          if (refreshed.stats) setStats(refreshed.stats);
+          if (refreshed.scans) setRecentScans(refreshed.scans);
         }
-        if (data.stats) setStats(data.stats);
-        if (data.scans) setRecentScans(data.scans);
-        if (data.outbox) {
-          setOutboxItems(data.outbox);
-          setOutboxCount(data.outbox.length);
-        }
-      } finally {
-        if (isMounted) setLoading(false);
+      } catch {
+        // Keep queued items for next attempt
       }
-    }
-
-    load();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [fetchDashboard, locateNearestBox]);
+    },
+    [fetchDashboard, locateNearestBox]
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -251,6 +269,8 @@ export default function UserDashboardScreen() {
         try {
           const data = await fetchDashboard();
           if (!isMounted) return;
+          setIsOfflineCache(data.isOfflineCache);
+          setLastSyncTime(data.offlineSyncLabel);
           if (data.boxes) {
             locateNearestBox(data.boxes);
           }
@@ -259,22 +279,50 @@ export default function UserDashboardScreen() {
           if (data.outbox) {
             setOutboxItems(data.outbox);
             setOutboxCount(data.outbox.length);
+            drainOutboxInBackground(data.isOnline, data.outbox.length, () => isMounted);
           }
         } catch (e) {
           console.warn("Dashboard focus refresh error:", e);
+        } finally {
+          if (isMounted) setLoading(false);
         }
       })();
       return () => {
         isMounted = false;
       };
-    }, [fetchDashboard, locateNearestBox])
+    }, [fetchDashboard, locateNearestBox, drainOutboxInBackground])
   );
+
+  // Also auto-drain outbox when returning to the foreground
+  useEffect(() => {
+    let isMounted = true;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        fetchDashboard()
+          .then((data) => {
+            if (!isMounted) return;
+            if (data.outbox) {
+              setOutboxItems(data.outbox);
+              setOutboxCount(data.outbox.length);
+              drainOutboxInBackground(data.isOnline, data.outbox.length, () => isMounted);
+            }
+          })
+          .catch(() => {});
+      }
+    });
+    return () => {
+      isMounted = false;
+      sub.remove();
+    };
+  }, [fetchDashboard, drainOutboxInBackground]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     setGreeting(getGreeting());
     try {
       const data = await fetchDashboard();
+      setIsOfflineCache(data.isOfflineCache);
+      setLastSyncTime(data.offlineSyncLabel);
       if (data.boxes) {
         locateNearestBox(data.boxes);
       }
@@ -367,7 +415,7 @@ export default function UserDashboardScreen() {
   }, [recentScans]);
 
   return (
-    <SafeAreaView className="flex-1 bg-[#f8fafc]">
+    <SafeAreaView edges={["top", "left", "right"]} className="flex-1 bg-[#f8fafc]">
       <StatusBar style="dark" />
 
       <ScrollView
@@ -395,7 +443,7 @@ export default function UserDashboardScreen() {
             <Text className="text-[11px] font-poppins-semibold tracking-wider text-[#64748b] uppercase">
               MultiFactors Sales
             </Text>
-            <Text className="text-1xl font-poppins-bold text-[#0f172a] mt-0.5">
+            <Text className="text-xl font-poppins-bold text-[#0f172a] mt-0.5">
               {greeting}, {displayName}!
             </Text>
           </View>
@@ -438,6 +486,16 @@ export default function UserDashboardScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Offline Cache Indicator */}
+        {isOfflineCache && (
+          <OfflineCacheBanner
+            lastSyncTime={lastSyncTime}
+            onRetry={handleRefresh}
+            retrying={refreshing}
+            className="mb-4"
+          />
+        )}
+
         {/* Hero Quick Scan Card */}
         <View className="bg-[#4d6029] rounded-2xl p-5 mb-5 shadow-md shadow-[#4d6029]/20 relative overflow-hidden">
           {/* Background Decorative Watermark */}
@@ -468,7 +526,7 @@ export default function UserDashboardScreen() {
           </Text>
 
           <TouchableOpacity
-            onPress={() => router.replace("/user/scanner")}
+            onPress={() => router.push("/user/scanner")}
             className="bg-white rounded-xl py-3 px-4 flex-row items-center justify-center active:scale-[0.98] transition-all shadow-sm"
             activeOpacity={0.88}
           >
@@ -506,7 +564,7 @@ export default function UserDashboardScreen() {
               </View>
               <View className="px-2.5 py-1 rounded-full bg-[#4d6029]/10 border border-[#4d6029]/20 shrink-0">
                 <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
-                  {nearestBox.distanceText} away
+                  {nearestBox.distanceText}
                 </Text>
               </View>
             </View>
@@ -671,7 +729,7 @@ export default function UserDashboardScreen() {
               Recent Scanned Boxes
             </Text>
             <TouchableOpacity
-              onPress={() => router.replace("/user/boxes")}
+              onPress={() => router.navigate("/user/tabs/boxes")}
               activeOpacity={0.7}
             >
               <Text className="text-xs font-poppins-semibold text-[#4d6029]">
@@ -786,9 +844,6 @@ export default function UserDashboardScreen() {
           )}
         </View>
       </ScrollView>
-
-      {/* Steady Bottom Navigation Bar */}
-      <UserBottomNavigation activeRoute="/user/dashboard" />
 
       {/* Outbox Offline Sync Modal */}
       <Modal

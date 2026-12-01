@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { db, withDbRetry } from '../db/index.js';
 import { subscribers, clientConnections } from '../db/schema.js';
 import { eq, or, ilike, sql, desc } from 'drizzle-orm';
-import { requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
+import { requireAuth, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -43,7 +43,7 @@ export function format10DigitAccount(seqNumber: number, branchCode: string = '08
 // =========================================================================
 // 1. GENERATE NEXT ATOMIC 10-DIGIT ACCOUNT NUMBER
 // =========================================================================
-router.get('/next-account', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/next-account', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     let nextAcc = '';
     let isUnique = false;
@@ -229,7 +229,7 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
 // =========================================================================
 // 4. CREATE NEW SUBSCRIBER
 // =========================================================================
-router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { accountNumber, customerName, subscriberType, servicePlan, contactNumber, email, address } = req.body;
 

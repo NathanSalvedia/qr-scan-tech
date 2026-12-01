@@ -26,6 +26,7 @@ class AuthStateManager {
   private otpType: 'sms' | 'email' = 'email';
   private confirmationResult: any = null;
   private pendingRegistration: any = null;
+  private resetToken: string | null = null;
   private user: AuthUser | null = null;
   private token: string | null = null;
   private isHydrated: boolean = false;
@@ -98,6 +99,19 @@ class AuthStateManager {
     this.phone = phone.trim();
     this.mode = mode;
     this.otpType = otpType;
+    this.resetToken = null;
+  }
+
+  setResetToken(token: string | null) {
+    this.resetToken = token;
+  }
+
+  getResetToken(): string | null {
+    return this.resetToken;
+  }
+
+  clearResetToken() {
+    this.resetToken = null;
   }
 
   setPendingRegistration(data: any, confirmationResult: any) {
@@ -193,6 +207,7 @@ class AuthStateManager {
     this.user = null;
     this.token = null;
     this.email = '';
+    this.resetToken = null;
     this.clearPersisted();
     this.notify();
   }
