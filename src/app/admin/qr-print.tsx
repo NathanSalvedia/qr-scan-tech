@@ -1,10 +1,11 @@
 import { SidebarNavigation, useSidebarCollapse } from "@/components/sidebar-navigation";
+import { useAdminToast } from "@/context/admin-toast-context";
 import { boxService } from "@/services/boxes";
 import { settingsService } from "@/services/settings";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -177,8 +178,14 @@ function BlankPlacardSlot({ compact = false }: { compact?: boolean }) {
 }
 
 export default function QRPrintScreen() {
+  const { codes: initialCodesParam } = useLocalSearchParams<{
+    codes?: string;
+  }>();
+  const { showToast } = useAdminToast();
   const [boxes, setBoxes] = useState<PrintableBox[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isPrinting, setIsPrinting] = useState(false);
   const [selectedBoxIds, setSelectedBoxIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterType>("NEEDS_TAG");
@@ -188,14 +195,45 @@ export default function QRPrintScreen() {
   const [showDuplicateIfSingle, setShowDuplicateIfSingle] = useState(true);
   const [placardHeader, setPlacardHeader] = useState("MULTIFACTORS · ILIGAN");
 
+  const mapPrintableBox = (b: any): PrintableBox => ({
+    id: b.id,
+    code: b.code,
+    category: b.category,
+    parentCode: b.parentCode || b.parentBoxId,
+    siteName: b.siteName || b.site_name,
+    address: b.address,
+    zone: b.zone || (b.poleNumber ? `Pole ${b.poleNumber}` : "Iligan City"),
+    latitude: Number(b.latitude) || 8.232,
+    longitude: Number(b.longitude) || 124.248,
+    status: b.status || "NEEDS_TAG",
+    totalPorts: Number(b.totalPorts || b.total_ports) || 24,
+    activePorts: Number(b.activePorts) || 0,
+    qrToken: b.qrToken || b.qr_token || `ScanOps-Box-${b.code}`,
+  });
+
+  const handleRefreshBoxes = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await boxService.getAll();
+      if (res.success && Array.isArray(res.boxes)) {
+        setBoxes(res.boxes.map(mapPrintableBox));
+      } else {
+        setLoadError(res.message || "Failed to load distribution boxes.");
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || "Network error loading distribution boxes.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   // Load real boxes & system settings from API
   useEffect(() => {
     let isMounted = true;
 
     async function loadData() {
       try {
-        setLoading(true);
-
         // Fetch system settings
         try {
           const sys = await settingsService.getSystemSettings();
@@ -214,29 +252,38 @@ export default function QRPrintScreen() {
         const res = await boxService.getAll();
         if (!isMounted) return;
         if (res.success && Array.isArray(res.boxes)) {
-          const mapped: PrintableBox[] = res.boxes.map((b: any) => ({
-            id: b.id,
-            code: b.code,
-            category: b.category,
-            parentCode: b.parentCode || b.parentBoxId,
-            siteName: b.siteName || b.site_name,
-            address: b.address,
-            zone: b.zone || (b.poleNumber ? `Pole ${b.poleNumber}` : "Iligan City"),
-            latitude: Number(b.latitude) || 8.232,
-            longitude: Number(b.longitude) || 124.248,
-            status: b.status || "NEEDS_TAG",
-            totalPorts: Number(b.totalPorts || b.total_ports) || 24,
-            activePorts: Number(b.activePorts) || 0,
-            qrToken: b.qrToken || b.qr_token || `ScanOps-Box-${b.code}`,
-          }));
+          const mapped = res.boxes.map(mapPrintableBox);
           setBoxes(mapped);
-          setSelectedBoxIds([]);
+          setLoadError(null);
+
+          // Pre-select boxes when deep-linked from Box Management bulk selection (?codes=DB-SB-01,DB-SB-02)
+          if (initialCodesParam) {
+            const targetCodes = new Set(
+              String(initialCodesParam)
+                .split(",")
+                .map((c) => c.trim().toUpperCase())
+                .filter(Boolean),
+            );
+            const matchedIds = mapped
+              .filter((b) => targetCodes.has(b.code.trim().toUpperCase()))
+              .map((b) => b.id);
+            setSelectedBoxIds(matchedIds);
+            if (matchedIds.length > 0) {
+              setActiveFilter("ALL");
+              setActiveSheetIndex(0);
+            }
+          } else {
+            setSelectedBoxIds([]);
+          }
         } else {
           setBoxes([]);
+          setLoadError(res.message || "Failed to load distribution boxes.");
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (!isMounted) return;
         console.error("Failed to load boxes for QR print:", err);
         setBoxes([]);
+        setLoadError(err?.message || "Network error loading distribution boxes.");
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -246,7 +293,7 @@ export default function QRPrintScreen() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [initialCodesParam]);
 
 
   const isWeb = Platform.OS === "web";
@@ -310,23 +357,52 @@ export default function QRPrintScreen() {
     setSelectedBoxIds(newSelected);
   };
 
+  const handleSelectAllPendingTags = () => {
+    const pendingIds = boxes
+      .filter((b) => b.status === "NEEDS_TAG")
+      .map((b) => b.id);
+    if (pendingIds.length === 0) return;
+    setSelectedBoxIds((prev) => Array.from(new Set([...prev, ...pendingIds])));
+    setActiveSheetIndex(0);
+  };
+
   const handleClearSelection = () => {
     setSelectedBoxIds([]);
     setActiveSheetIndex(0);
   };
 
   const handlePrint = async () => {
-    if (selectedBoxIds.length > 0) {
-      try {
-        await boxService.recordBatchDispatch(selectedBoxIds);
-      } catch (err) {
-        console.warn("Failed to log batch qr_dispatch:", err);
+    if (selectedBoxIds.length === 0 || isPrinting) return;
+    setIsPrinting(true);
+    try {
+      const res = await boxService.recordBatchDispatch(selectedBoxIds);
+      if (res.success) {
+        showToast({
+          title: "Batch QR Dispatch Logged",
+          description: `Recorded ${selectedBoxIds.length} QR placard${selectedBoxIds.length === 1 ? "" : "s"} across ${a4Sheets.length} A4 sheet${a4Sheets.length === 1 ? "" : "s"}.`,
+          category: "INFO",
+        });
+      } else {
+        showToast({
+          title: "Dispatch Log Warning",
+          description:
+            res.message ||
+            "Could not log dispatch record, proceeding to print preview.",
+          category: "ALARM",
+        });
       }
+    } catch (err) {
+      console.warn("Failed to log batch qr_dispatch:", err);
+    } finally {
+      setIsPrinting(false);
     }
     if (isWeb) {
       window.print();
     }
   };
+
+  const pendingTagCount = boxes.filter((b) => b.status === "NEEDS_TAG").length;
+  const issueCount = boxes.filter((b) => b.status === "ISSUE").length;
 
   return (
     <SafeAreaView className="flex-1 bg-[#f0f3f6] print-safe-area">
@@ -457,6 +533,11 @@ export default function QRPrintScreen() {
             collapsed={isSidebarCollapsed}
             onToggleCollapse={toggleSidebarCollapse}
             className="hidden md:flex no-print"
+            badgeCounts={{
+              boxes: boxes.length > 0 ? boxes.length : undefined,
+              newQr: pendingTagCount > 0 ? `${pendingTagCount} New` : undefined,
+              logs: issueCount > 0 ? String(issueCount) : undefined,
+            }}
           />
         )}
 
@@ -483,16 +564,34 @@ export default function QRPrintScreen() {
                   </Text>
                 </View>
                 <Text className="text-xs font-poppins text-[#64748b] mt-1 ml-12">
-                  Batch format standard A4 bondpaper sheets with 2
-                  high-resolution QR placards per page.
+                  Batch format standard A4 bondpaper sheets with{" "}
+                  {placardsPerSheet} high-resolution QR placards per page.
                 </Text>
               </View>
 
               {/* Action Buttons */}
-              <View className="flex-row items-center space-x-2.5">
+              <View className="flex-row items-center flex-wrap gap-2">
+                <TouchableOpacity
+                  onPress={handleRefreshBoxes}
+                  disabled={loading}
+                  className="bg-white border border-slate-200/80 px-3.5 py-2.5 rounded-2xl flex-row items-center shadow-sm"
+                  activeOpacity={0.8}
+                  accessibilityLabel="Refresh boxes"
+                >
+                  {loading ? (
+                    <ActivityIndicator size="small" color="#475569" />
+                  ) : (
+                    <Ionicons
+                      name="refresh-outline"
+                      size={16}
+                      color="#475569"
+                    />
+                  )}
+                </TouchableOpacity>
+
                 <TouchableOpacity
                   onPress={() => router.push("/admin/box-management")}
-                  className="bg-white border border-slate-200/80 px-4 py-2.5 rounded-2xl flex-row items-center shadow-sm mr-2"
+                  className="bg-white border border-slate-200/80 px-4 py-2.5 rounded-2xl flex-row items-center shadow-sm"
                   activeOpacity={0.8}
                 >
                   <MaterialCommunityIcons
@@ -507,27 +606,58 @@ export default function QRPrintScreen() {
 
                 <TouchableOpacity
                   onPress={handlePrint}
-                  disabled={selectedBoxIds.length === 0}
+                  disabled={selectedBoxIds.length === 0 || isPrinting}
                   className={`px-5 py-2.5 rounded-2xl flex-row items-center shadow-md ${
-                    selectedBoxIds.length === 0
+                    selectedBoxIds.length === 0 || isPrinting
                       ? "bg-slate-300 shadow-none"
                       : "bg-[#4d6029] shadow-[#4d6029]/25"
                   }`}
                   activeOpacity={0.85}
                 >
-                  <MaterialCommunityIcons
-                    name="printer"
-                    size={18}
-                    color="#ffffff"
-                  />
+                  {isPrinting ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <MaterialCommunityIcons
+                      name="printer"
+                      size={18}
+                      color="#ffffff"
+                    />
+                  )}
                   <Text className="text-xs font-poppins-bold text-white ml-1.5">
-                    Print {a4Sheets.length} A4 Sheet
-                    {a4Sheets.length > 1 ? "s" : ""} ({selectedBoxIds.length}{" "}
-                    QR)
+                    {isPrinting
+                      ? "Preparing Print..."
+                      : `Print ${a4Sheets.length} A4 ${a4Sheets.length === 1 ? "Sheet" : "Sheets"} (${selectedBoxIds.length} QR)`}
                   </Text>
                 </TouchableOpacity>
               </View>
             </View>
+
+            {/* API Load Error Banner */}
+            {loadError && (
+              <View className="mb-5 bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 flex-row items-center justify-between gap-3 no-print">
+                <View className="flex-row items-center flex-1">
+                  <Ionicons name="alert-circle" size={18} color="#dc2626" />
+                  <View className="ml-2.5 flex-1">
+                    <Text className="text-xs font-poppins-bold text-rose-800">
+                      Failed to load distribution boxes for printing
+                    </Text>
+                    <Text className="text-[11px] font-poppins text-rose-700">
+                      {loadError}
+                    </Text>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  onPress={handleRefreshBoxes}
+                  disabled={loading}
+                  className="bg-rose-600 px-3.5 py-1.5 rounded-xl"
+                  activeOpacity={0.85}
+                >
+                  <Text className="text-[11px] font-poppins-bold text-white">
+                    Retry
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Quick Status Bar */}
             <View className="flex-row flex-wrap items-center justify-between bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm mb-5 gap-3 no-print">
@@ -706,23 +836,41 @@ export default function QRPrintScreen() {
                   </View>
 
                   {/* Batch Select Controls */}
-                  <View className="flex-row items-center justify-between pt-2 border-t border-slate-100">
-                    <TouchableOpacity
-                      onPress={handleSelectAllFiltered}
-                      className="flex-row items-center"
-                    >
-                      <Ionicons
-                        name="checkmark-done-outline"
-                        size={14}
-                        color="#4d6029"
-                      />
-                      <Text className="text-[11px] font-poppins-bold text-[#4d6029] ml-1">
-                        Select All Filtered ({filteredBoxes.length})
-                      </Text>
-                    </TouchableOpacity>
+                  <View className="flex-row items-center justify-between flex-wrap gap-2 pt-2 border-t border-slate-100">
+                    <View className="flex-row items-center flex-wrap gap-3">
+                      <TouchableOpacity
+                        onPress={handleSelectAllFiltered}
+                        className="flex-row items-center"
+                      >
+                        <Ionicons
+                          name="checkmark-done-outline"
+                          size={14}
+                          color="#4d6029"
+                        />
+                        <Text className="text-[11px] font-poppins-bold text-[#4d6029] ml-1">
+                          Select Filtered ({filteredBoxes.length})
+                        </Text>
+                      </TouchableOpacity>
+
+                      {pendingTagCount > 0 && activeFilter !== "NEEDS_TAG" && (
+                        <TouchableOpacity
+                          onPress={handleSelectAllPendingTags}
+                          className="flex-row items-center bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg"
+                        >
+                          <Ionicons
+                            name="pricetag-outline"
+                            size={11}
+                            color="#b45309"
+                          />
+                          <Text className="text-[10px] font-poppins-bold text-amber-800 ml-1">
+                            Queue Pending ({pendingTagCount})
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
 
                     <TouchableOpacity onPress={handleClearSelection}>
-                      <Text className="text-[11px] font-poppins-medium text-[#64748b]">
+                      <Text className="text-[11px] font-poppins-medium text-[#64748b] hover:text-rose-600">
                         Clear Selection
                       </Text>
                     </TouchableOpacity>
@@ -740,13 +888,39 @@ export default function QRPrintScreen() {
                     </Text>
                   </View>
 
-                  <View className="divide-y divide-slate-100 max-h-[580px] overflow-y-auto">
+                  <ScrollView
+                    nestedScrollEnabled={true}
+                    showsVerticalScrollIndicator={true}
+                    className="max-h-[580px]"
+                  >
                     {loading ? (
                       <View className="py-12 items-center justify-center">
                         <ActivityIndicator size="small" color="#4d6029" />
                         <Text className="text-xs font-poppins-medium text-[#64748b] mt-2">
                           Loading distribution boxes from database...
                         </Text>
+                      </View>
+                    ) : loadError && boxes.length === 0 ? (
+                      <View className="py-12 px-4 items-center justify-center">
+                        <Ionicons
+                          name="cloud-offline-outline"
+                          size={28}
+                          color="#dc2626"
+                        />
+                        <Text className="text-xs font-poppins-bold text-[#0f172a] mt-2 text-center">
+                          Could not load enclosures
+                        </Text>
+                        <Text className="text-[11px] font-poppins text-[#64748b] mt-1 text-center">
+                          {loadError}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={handleRefreshBoxes}
+                          className="mt-3 bg-[#4d6029] px-3.5 py-1.5 rounded-xl"
+                        >
+                          <Text className="text-xs font-poppins-bold text-white">
+                            Retry
+                          </Text>
+                        </TouchableOpacity>
                       </View>
                     ) : filteredBoxes.length === 0 ? (
                       <View className="py-12 px-4 items-center justify-center">
@@ -765,7 +939,7 @@ export default function QRPrintScreen() {
                             key={box.id}
                             onPress={() => handleToggleSelectBox(box.id)}
                             activeOpacity={0.7}
-                            className={`p-4 flex-row items-center justify-between transition-colors ${
+                            className={`p-4 flex-row items-center justify-between border-b border-slate-100 last:border-b-0 transition-colors ${
                               isSelected ? "bg-[#4d6029]/5" : "hover:bg-slate-50"
                             }`}
                           >
@@ -839,14 +1013,14 @@ export default function QRPrintScreen() {
                         );
                       })
                     )}
-                  </View>
+                  </ScrollView>
                 </View>
               </View>
 
               {/* RIGHT COLUMN: LIVE A4 BONDPAPER SHEET PREVIEW (60% width) */}
               <View className="w-full lg:w-7/12 flex-col gap-4 print-canvas-wrapper">
                 {/* Preview Toolbar */}
-                <View className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm flex-row items-center justify-between no-print">
+                <View className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm flex-row items-center justify-between flex-wrap gap-2 no-print">
                   <View className="flex-row items-center">
                     <Ionicons name="eye-outline" size={16} color="#475569" />
                     <Text className="text-xs font-poppins-bold text-[#0f172a] ml-1.5">
@@ -861,16 +1035,18 @@ export default function QRPrintScreen() {
                     )}
                   </View>
 
-                  {/* Sheet Navigation Pills */}
+                  {/* Sheet Navigation Pills (using clamped safeActiveSheetIndex) */}
                   {a4Sheets.length > 1 && (
                     <View className="flex-row items-center space-x-1">
                       <TouchableOpacity
                         onPress={() =>
-                          setActiveSheetIndex(Math.max(0, activeSheetIndex - 1))
+                          setActiveSheetIndex(
+                            Math.max(0, safeActiveSheetIndex - 1),
+                          )
                         }
-                        disabled={activeSheetIndex === 0}
+                        disabled={safeActiveSheetIndex === 0}
                         className={`p-1.5 rounded-lg border ${
-                          activeSheetIndex === 0
+                          safeActiveSheetIndex === 0
                             ? "bg-slate-50 border-slate-200 opacity-40"
                             : "bg-white border-slate-200"
                         }`}
@@ -887,14 +1063,14 @@ export default function QRPrintScreen() {
                           key={idx}
                           onPress={() => setActiveSheetIndex(idx)}
                           className={`w-7 h-7 rounded-lg items-center justify-center border mx-0.5 ${
-                            activeSheetIndex === idx
+                            safeActiveSheetIndex === idx
                               ? "bg-[#4d6029] border-[#4d6029]"
                               : "bg-white border-slate-200"
                           }`}
                         >
                           <Text
                             className={`text-xs font-poppins-bold ${
-                              activeSheetIndex === idx
+                              safeActiveSheetIndex === idx
                                 ? "text-white"
                                 : "text-[#475569]"
                             }`}
@@ -907,12 +1083,15 @@ export default function QRPrintScreen() {
                       <TouchableOpacity
                         onPress={() =>
                           setActiveSheetIndex(
-                            Math.min(a4Sheets.length - 1, activeSheetIndex + 1),
+                            Math.min(
+                              a4Sheets.length - 1,
+                              safeActiveSheetIndex + 1,
+                            ),
                           )
                         }
-                        disabled={activeSheetIndex === a4Sheets.length - 1}
+                        disabled={safeActiveSheetIndex === a4Sheets.length - 1}
                         className={`p-1.5 rounded-lg border ${
-                          activeSheetIndex === a4Sheets.length - 1
+                          safeActiveSheetIndex === a4Sheets.length - 1
                             ? "bg-slate-50 border-slate-200 opacity-40"
                             : "bg-white border-slate-200"
                         }`}
@@ -929,16 +1108,28 @@ export default function QRPrintScreen() {
                   {/* Direct Print Button */}
                   <TouchableOpacity
                     onPress={handlePrint}
-                    disabled={!currentSheet}
+                    disabled={!currentSheet || isPrinting}
                     className={`px-4 py-2 rounded-xl flex-row items-center ${
-                      !currentSheet ? "bg-slate-300" : "bg-[#4d6029]"
+                      !currentSheet || isPrinting
+                        ? "bg-slate-300"
+                        : "bg-[#4d6029]"
                     }`}
                   >
-                    <Ionicons name="print-outline" size={15} color="#ffffff" />
+                    {isPrinting ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <Ionicons
+                        name="print-outline"
+                        size={15}
+                        color="#ffffff"
+                      />
+                    )}
                     <Text className="text-xs font-poppins-bold text-white ml-1.5">
-                      {a4Sheets.length > 1
-                        ? `Print All ${a4Sheets.length} A4 Sheets`
-                        : "Print A4 Sheet"}
+                      {isPrinting
+                        ? "Preparing..."
+                        : a4Sheets.length > 1
+                          ? `Print All ${a4Sheets.length} A4 Sheets`
+                          : "Print A4 Sheet"}
                     </Text>
                   </TouchableOpacity>
                 </View>

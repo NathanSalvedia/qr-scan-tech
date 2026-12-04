@@ -8,7 +8,7 @@ import {
   qrDispatches,
   clientConnections,
 } from '../db/schema.js';
-import { desc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, or, sql } from 'drizzle-orm';
 
 const router = Router();
 
@@ -655,7 +655,39 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
       scanLongitude,
       distanceMeters,
       locationVerified,
+      gpsAccuracyMeters,
+      clientEventId,
     } = req.body;
+
+    // Idempotency key: if client provides a valid UUID clientEventId, reuse it as scan_audit_logs.id
+    // so retried offline outbox uploads never create duplicate records on flaky networks.
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const validClientEventId =
+      typeof clientEventId === 'string' && uuidPattern.test(clientEventId.trim())
+        ? clientEventId.trim().toLowerCase()
+        : null;
+
+    if (validClientEventId) {
+      const [existingLog] = await db
+        .select()
+        .from(scanAuditLogs)
+        .where(
+          and(
+            eq(scanAuditLogs.id, validClientEventId),
+            eq(scanAuditLogs.technicianId, technicianId)
+          )
+        )
+        .limit(1);
+
+      if (existingLog) {
+        return res.status(200).json({
+          success: true,
+          deduplicated: true,
+          message: 'Scan audit record already recorded',
+          auditLog: existingLog,
+        });
+      }
+    }
 
     let targetBoxId = boxId;
     let resolvedBox: any = null;
@@ -694,7 +726,8 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
 
     if (finalScanLat && finalScanLon && resolvedBox?.latitude && resolvedBox?.longitude) {
       const bLat = Number(resolvedBox.latitude);
-      const bLon = Number(resolvedBox.longitude);
+      const rawBLon = Number(resolvedBox.longitude);
+      const bLon = rawBLon >= 20 && rawBLon <= 35 ? rawBLon + 100 : rawBLon;
       const sLat = Number(finalScanLat);
       const sLon = Number(finalScanLon);
 
@@ -705,10 +738,33 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
       }
     }
 
+    // Reject device-local file:// URIs that cannot be viewed across clients
+    const rawEvidencePhoto = evidencePhoto ? String(evidencePhoto).trim() : null;
+    const safeEvidencePhoto =
+      rawEvidencePhoto &&
+      (rawEvidencePhoto.startsWith('data:image/') ||
+        rawEvidencePhoto.startsWith('http://') ||
+        rawEvidencePhoto.startsWith('https://'))
+        ? rawEvidencePhoto
+        : null;
+
+    const parsedGpsAccuracy =
+      typeof gpsAccuracyMeters === 'number' &&
+      Number.isFinite(gpsAccuracyMeters) &&
+      gpsAccuracyMeters > 0
+        ? Math.round(gpsAccuracyMeters)
+        : null;
+
     let finalNotes = auditNotes ? String(auditNotes) : null;
     if (finalDistanceMeters !== null && !finalLocationVerified) {
       const distLabel = formatDistanceLabel(finalDistanceMeters);
-      const flagNotice = `[⚠️ LOCATION MISMATCH: Scanned ${distLabel} away from registered pole]`;
+      const accuracySuffix =
+        parsedGpsAccuracy !== null
+          ? parsedGpsAccuracy > 50 && finalDistanceMeters - parsedGpsAccuracy <= 150
+            ? ` · GPS ±${parsedGpsAccuracy}m (low GPS accuracy)`
+            : ` · GPS ±${parsedGpsAccuracy}m`
+          : '';
+      const flagNotice = `[⚠️ LOCATION MISMATCH: Scanned ${distLabel} away from registered pole${accuracySuffix}]`;
       finalNotes = finalNotes ? `${finalNotes} ${flagNotice}` : flagNotice;
     }
 
@@ -736,22 +792,51 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
       ? String(boxStatusAtScan || resolvedBox?.status || 'ACTIVE')
       : String(resolvedBox?.status || boxStatusAtScan || 'ACTIVE');
 
-    const [newLog] = await db
-      .insert(scanAuditLogs)
-      .values({
-        boxId: targetBoxId,
-        technicianId,
-        scanType: safeScanType,
-        padlockVerified: Boolean(padlockVerified),
-        auditNotes: finalNotes,
-        evidencePhoto: evidencePhoto ? String(evidencePhoto) : null,
-        boxStatusAtScan: effectiveStatusAtScan,
-        scanLatitude: finalScanLat,
-        scanLongitude: finalScanLon,
-        distanceMeters: finalDistanceMeters,
-        locationVerified: finalLocationVerified,
-      })
-      .returning();
+    let newLog: typeof scanAuditLogs.$inferSelect;
+    try {
+      const [inserted] = await db
+        .insert(scanAuditLogs)
+        .values({
+          ...(validClientEventId ? { id: validClientEventId } : {}),
+          boxId: targetBoxId,
+          technicianId,
+          scanType: safeScanType,
+          padlockVerified: Boolean(padlockVerified),
+          auditNotes: finalNotes,
+          evidencePhoto: safeEvidencePhoto,
+          boxStatusAtScan: effectiveStatusAtScan,
+          scanLatitude: finalScanLat,
+          scanLongitude: finalScanLon,
+          distanceMeters: finalDistanceMeters,
+          locationVerified: finalLocationVerified,
+        })
+        .returning();
+      newLog = inserted;
+    } catch (insertErr: any) {
+      // Handle concurrent duplicate retry race on unique primary key id
+      const pgCode = insertErr?.code || insertErr?.cause?.code;
+      if (validClientEventId && pgCode === '23505') {
+        const [existingLog] = await db
+          .select()
+          .from(scanAuditLogs)
+          .where(
+            and(
+              eq(scanAuditLogs.id, validClientEventId),
+              eq(scanAuditLogs.technicianId, technicianId)
+            )
+          )
+          .limit(1);
+        if (existingLog) {
+          return res.status(200).json({
+            success: true,
+            deduplicated: true,
+            message: 'Scan audit record already recorded',
+            auditLog: existingLog,
+          });
+        }
+      }
+      throw insertErr;
+    }
 
     // Automatically synchronize box status when an explicit inspection/tag audit changes it
     if (
@@ -765,6 +850,19 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
         .update(distributionBoxes)
         .set({ status: boxStatusAtScan, updatedAt: new Date() })
         .where(eq(distributionBoxes.id, targetBoxId));
+    }
+
+    // Mark pending QR dispatch records as AFFIXED when a technician confirms physical tag affixing
+    if (safeScanType === 'TAG_AFFIXED') {
+      await db
+        .update(qrDispatches)
+        .set({ tagStatus: 'AFFIXED', affixedAt: new Date() })
+        .where(
+          and(
+            eq(qrDispatches.boxId, targetBoxId),
+            eq(qrDispatches.tagStatus, 'PENDING_AFFIX')
+          )
+        );
     }
 
     return res.status(201).json({

@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
   Image,
   Modal,
   Platform,
@@ -66,7 +67,12 @@ export default function UserMapScreen() {
   const [isOfflineCache, setIsOfflineCache] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
-  const [isMapReady, setIsMapReady] = useState(false);
+  const [mapReadyTick, setMapReadyTick] = useState(0);
+  const [mapLoadError, setMapLoadError] = useState(false);
+  const [mapNotice, setMapNotice] = useState<string | null>(null);
+  const mapNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFlyToRef = useRef(false);
+  const isMountedRef = useRef(true);
 
   const [activeFilter, setActiveFilter] = useState<FilterType>("ALL");
   const [mapMode, setMapMode] = useState<"STREET_PINS" | "SATELLITE">(
@@ -91,6 +97,27 @@ export default function UserMapScreen() {
   const isWeb = Platform.OS === "web";
 
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (mapNoticeTimerRef.current) {
+        clearTimeout(mapNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showMapNotice = useCallback((msg: string) => {
+    if (mapNoticeTimerRef.current) {
+      clearTimeout(mapNoticeTimerRef.current);
+    }
+    setMapNotice(msg);
+    mapNoticeTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) setMapNotice(null);
+      mapNoticeTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery);
     }, 200);
@@ -101,6 +128,9 @@ export default function UserMapScreen() {
     navigation.setOptions({
       tabBarStyle: isFullscreen ? { display: "none" } : undefined,
     });
+    return () => {
+      navigation.setOptions({ tabBarStyle: undefined });
+    };
   }, [navigation, isFullscreen]);
 
   const postMessageToMap = useCallback(
@@ -114,26 +144,49 @@ export default function UserMapScreen() {
     [isWeb],
   );
 
+  // Notify WebView of fullscreen layout changes cleanly (never inside a state updater)
+  useEffect(() => {
+    if (mapReadyTick === 0) return;
+    postMessageToMap({
+      type: "SET_FULLSCREEN",
+      isFullscreen,
+      topInset: Math.max(Math.round(insets.top || 0), 16) + 6,
+    });
+  }, [isFullscreen, insets.top, mapReadyTick, postMessageToMap]);
+
+  // Android hardware back exits fullscreen map before leaving screen
+  useEffect(() => {
+    if (!isFullscreen || Platform.OS === "web") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setIsFullscreen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [isFullscreen]);
+
   // Refresh technician GPS coordinates and optionally center map on them
   const refreshUserLocation = useCallback(
     async (flyTo = false) => {
       try {
         if (flyTo) setIsLocating(true);
         const coords = await getCurrentLocationAsync(flyTo ? 5500 : 4000);
+        if (!isMountedRef.current) return;
         if (coords) {
-          setUserCoords(coords);
-          postMessageToMap({
-            type: "SET_USER_LOCATION",
+          pendingFlyToRef.current = flyTo;
+          setUserCoords({
             latitude: coords.latitude,
             longitude: coords.longitude,
-            flyTo,
           });
+        } else if (flyTo) {
+          showMapNotice(
+            "Unable to acquire GPS fix. Check Location Services and permissions.",
+          );
         }
       } finally {
-        if (flyTo) setIsLocating(false);
+        if (flyTo && isMountedRef.current) setIsLocating(false);
       }
     },
-    [postMessageToMap],
+    [showMapNotice],
   );
 
   // Compute live proximity to selected box
@@ -150,21 +203,14 @@ export default function UserMapScreen() {
       userCoords.latitude,
       userCoords.longitude,
       Number(selectedPin.latitude),
-      Number(selectedPin.longitude)
+      Number(selectedPin.longitude),
     );
+    if (!Number.isFinite(dist)) return null;
     return evaluateProximity(dist);
   }, [selectedPin, userCoords]);
 
   const toggleFullscreen = () => {
-    setIsFullscreen((prev) => {
-      const next = !prev;
-      postMessageToMap({
-        type: "SET_FULLSCREEN",
-        isFullscreen: next,
-        topInset: Math.max(Math.round(insets.top || 0), 16) + 6,
-      });
-      return next;
-    });
+    setIsFullscreen((prev) => !prev);
   };
 
   const handleOpenSelectedPinDetails = useCallback(() => {
@@ -310,8 +356,16 @@ export default function UserMapScreen() {
   // Refresh boxes & live GPS coordinates every time the Map comes into focus
   useFocusEffect(
     useCallback(() => {
-      reloadMapData(false);
-      refreshUserLocation(false);
+      let isCurrent = true;
+      (async () => {
+        if (!isCurrent) return;
+        await reloadMapData(false);
+        if (!isCurrent) return;
+        refreshUserLocation(false);
+      })();
+      return () => {
+        isCurrent = false;
+      };
     }, [reloadMapData, refreshUserLocation]),
   );
 
@@ -344,7 +398,7 @@ export default function UserMapScreen() {
 
   // Push filtered pins to the mounted Leaflet map via postMessage without reloading the WebView
   useEffect(() => {
-    if (!isMapReady) return;
+    if (mapReadyTick === 0) return;
 
     const filterKey = `${activeFilter}::${debouncedSearch.trim().toLowerCase()}`;
     const filterChanged = prevFilterKeyRef.current !== filterKey;
@@ -362,25 +416,28 @@ export default function UserMapScreen() {
       pins: filteredPins,
       fitBounds: shouldFit,
     });
-  }, [isMapReady, filteredPins, activeFilter, debouncedSearch, postMessageToMap]);
+  }, [mapReadyTick, filteredPins, activeFilter, debouncedSearch, postMessageToMap]);
 
   // Push user GPS position into Leaflet whenever map becomes ready or coords refresh
   useEffect(() => {
-    if (!isMapReady || !userCoords) return;
+    if (mapReadyTick === 0 || !userCoords) return;
+    const shouldFly = pendingFlyToRef.current;
+    pendingFlyToRef.current = false;
     postMessageToMap({
       type: "SET_USER_LOCATION",
       latitude: userCoords.latitude,
       longitude: userCoords.longitude,
-      flyTo: false,
+      flyTo: shouldFly,
     });
-  }, [isMapReady, userCoords, postMessageToMap]);
+  }, [mapReadyTick, userCoords, postMessageToMap]);
 
   // Listen for pin clicks, layer changes, and MAP_READY from Web iframe
   useEffect(() => {
     if (isWeb && typeof window !== "undefined") {
       const handleMessage = (event: MessageEvent) => {
         if (event.data?.type === "MAP_READY") {
-          setIsMapReady(true);
+          setMapLoadError(false);
+          setMapReadyTick((t) => t + 1);
         } else if (event.data?.type === "SELECT_PIN") {
           const found = boxes.find((p) => p.id === event.data.pinId);
           if (found) {
@@ -400,7 +457,8 @@ export default function UserMapScreen() {
     try {
       const data = JSON.parse(event.nativeEvent.data);
       if (data?.type === "MAP_READY") {
-        setIsMapReady(true);
+        setMapLoadError(false);
+        setMapReadyTick((t) => t + 1);
       } else if (data?.type === "SELECT_PIN") {
         const found = boxes.find((p) => p.id === data.pinId);
         if (found) {
@@ -1038,6 +1096,48 @@ export default function UserMapScreen() {
             </View>
           )}
 
+          {!loading && boxes.length > 0 && filteredPins.length === 0 && (
+            <View className="absolute top-16 left-4 right-4 z-20 bg-white/95 rounded-2xl p-3.5 shadow-md border border-slate-200 flex-row items-center justify-between">
+              <View className="flex-1 mr-2">
+                <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                  No matching boxes on map
+                </Text>
+                <Text className="text-[11px] font-poppins text-slate-500">
+                  Clear search or status filter to show all {boxes.length} boxes.
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  setSearchQuery("");
+                  setActiveFilter("ALL");
+                }}
+                className="bg-[#4d6029] px-3 py-1.5 rounded-xl"
+              >
+                <Text className="text-[11px] font-poppins-bold text-white">
+                  Reset
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Floating Map Notice Banner (GPS / Maps errors) */}
+          {mapNotice && (
+            <View
+              style={{
+                top: isFullscreen ? Math.max(insets.top, 16) + 56 : 12,
+              }}
+              className="absolute left-14 right-14 z-40 bg-slate-900/95 px-3.5 py-2.5 rounded-2xl shadow-lg flex-row items-center justify-between border border-slate-700"
+            >
+              <Ionicons name="alert-circle" size={16} color="#fbbf24" />
+              <Text className="text-[11px] font-poppins-medium text-white ml-2 flex-1">
+                {mapNotice}
+              </Text>
+              <TouchableOpacity onPress={() => setMapNotice(null)}>
+                <Ionicons name="close" size={15} color="#cbd5e1" />
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* Floating Exit Fullscreen Button (Fullscreen mode) */}
           {isFullscreen && (
             <TouchableOpacity
@@ -1058,13 +1158,13 @@ export default function UserMapScreen() {
             </TouchableOpacity>
           )}
 
-          {/* Floating Locate Me GPS Button (stacked neatly below Leaflet layer toggle) */}
+          {/* Floating Locate Me GPS Button (positioned top-left to never collide with top-right Leaflet layer switcher) */}
           <TouchableOpacity
             onPress={() => refreshUserLocation(true)}
             disabled={isLocating}
             style={{
-              top: isFullscreen ? Math.max(insets.top, 16) + 56 : 62,
-              right: 12,
+              top: isFullscreen ? Math.max(insets.top, 16) + 58 : 12,
+              left: 12,
               width: 40,
               height: 40,
             }}
@@ -1083,12 +1183,67 @@ export default function UserMapScreen() {
             )}
           </TouchableOpacity>
 
-          {isWeb ? (
+          {/* Offline Fallback List when map tiles / Leaflet CDN cannot load */}
+          {(mapLoadError || (isOfflineCache && mapReadyTick === 0)) &&
+          filteredPins.length > 0 ? (
+            <ScrollView
+              className="flex-1 bg-[#f8fafc] px-3.5 pt-14"
+              contentContainerStyle={{ paddingBottom: 32 }}
+            >
+              <View className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-3 flex-row items-center">
+                <Ionicons name="cloud-offline" size={18} color="#d97706" />
+                <Text className="text-[11px] font-poppins-medium text-amber-900 ml-2 flex-1">
+                  Offline Map Fallback — Showing {filteredPins.length} cached
+                  pole locations. Tap any box to inspect or navigate.
+                </Text>
+              </View>
+              {filteredPins.map((pin) => {
+                const sc = getStatusColor(pin.status);
+                return (
+                  <TouchableOpacity
+                    key={pin.id}
+                    onPress={() => setSelectedPin(pin)}
+                    activeOpacity={0.8}
+                    className="bg-white border border-slate-200 rounded-2xl p-3.5 mb-2.5 flex-row items-center justify-between shadow-sm"
+                  >
+                    <View className="flex-1 mr-2">
+                      <View className="flex-row items-center gap-2">
+                        <Text className="text-xs font-mono font-bold text-[#0f172a]">
+                          {pin.code}
+                        </Text>
+                        <View
+                          className={`px-2 py-0.5 rounded-md border ${sc.lightBg} ${sc.border}`}
+                        >
+                          <Text className={`text-[9px] font-poppins-bold ${sc.text}`}>
+                            {sc.label}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text
+                        className="text-xs font-poppins-semibold text-[#334155] mt-0.5"
+                        numberOfLines={1}
+                      >
+                        {pin.siteName}
+                      </Text>
+                      <Text
+                        className="text-[10px] font-poppins text-[#64748b]"
+                        numberOfLines={1}
+                      >
+                        {pin.address} · {pin.latitude.toFixed(4)},{" "}
+                        {pin.longitude.toFixed(4)}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={16} color="#94a3b8" />
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          ) : isWeb ? (
             <iframe
               ref={iframeRef}
               title="Technician Distribution Box Map"
               srcDoc={initialMapHtml}
-              onLoad={() => setIsMapReady(true)}
+              onLoad={() => setMapReadyTick((t) => t + 1)}
               style={{
                 width: "100%",
                 height: "100%",
@@ -1101,7 +1256,26 @@ export default function UserMapScreen() {
               originWhitelist={["*"]}
               source={webViewSource}
               onMessage={handleNativeMessage}
-              onLoadEnd={() => setIsMapReady(true)}
+              onLoadEnd={() => setMapReadyTick((t) => t + 1)}
+              onError={() => setMapLoadError(true)}
+              onRenderProcessGone={() => {
+                webViewRef.current?.reload();
+              }}
+              onContentProcessDidTerminate={() => {
+                webViewRef.current?.reload();
+              }}
+              onShouldStartLoadWithRequest={(req) => {
+                const url = req.url || "";
+                if (
+                  url === "about:blank" ||
+                  url.startsWith("data:") ||
+                  url.startsWith("https://unpkg.com") ||
+                  url.startsWith("https://mt")
+                ) {
+                  return true;
+                }
+                return false;
+              }}
               style={{ flex: 1 }}
               javaScriptEnabled
               domStorageEnabled
@@ -1192,13 +1366,18 @@ export default function UserMapScreen() {
                 )}
 
                 <TouchableOpacity
-                  onPress={() => {
+                  onPress={async () => {
                     if (selectedPin) {
-                      openGoogleMapsNavigation(
+                      const opened = await openGoogleMapsNavigation(
                         selectedPin.latitude,
                         selectedPin.longitude,
-                        selectedPin.siteName
+                        selectedPin.siteName,
                       );
+                      if (!opened) {
+                        showMapNotice(
+                          "Unable to launch Google Maps for this box.",
+                        );
+                      }
                     }
                   }}
                   className="bg-[#4d6029]/10 border border-[#4d6029]/25 py-2.5 px-3 rounded-xl flex-row items-center justify-center active:bg-[#4d6029]/20"
@@ -1229,6 +1408,7 @@ export default function UserMapScreen() {
         <Modal
           visible={showDetailModal}
           transparent
+          statusBarTranslucent
           animationType="fade"
           onRequestClose={() => setShowDetailModal(false)}
         >
@@ -1263,7 +1443,7 @@ export default function UserMapScreen() {
 
               {selectedPin && (
                 <ScrollView
-                  className="flex-1 my-3"
+                  className="my-3 shrink"
                   showsVerticalScrollIndicator={false}
                 >
                   {/* Active Hardware Issue Alert */}
@@ -1323,35 +1503,36 @@ export default function UserMapScreen() {
                     </View>
                   </View>
 
-                  {/* Electrical & Optical Specs */}
+                  {/* Enclosure Capacity & GIS Summary */}
                   <View className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 mb-3">
                     <Text className="text-[10px] font-poppins-bold text-[#64748b] uppercase tracking-wider mb-2">
-                      Field Diagnostics & Metrics
+                      Enclosure Summary
                     </Text>
-                    <View className="space-y-1.5">
+                    <View className="gap-1.5">
                       <View className="flex-row justify-between">
                         <Text className="text-xs font-poppins text-[#64748b]">
                           Port Capacity:
                         </Text>
                         <Text className="text-xs font-mono font-bold text-[#0f172a]">
                           {selectedPin.portsUsed} / {selectedPin.totalPorts}{" "}
-                          Assigned
+                          Active
                         </Text>
                       </View>
                       <View className="flex-row justify-between">
                         <Text className="text-xs font-poppins text-[#64748b]">
-                          Circuit Breaker:
+                          Registered Subscribers:
                         </Text>
                         <Text className="text-xs font-mono font-bold text-[#0f172a]">
-                          {selectedPin.circuitBreaker}
+                          {selectedPin.clientsCount}
                         </Text>
                       </View>
                       <View className="flex-row justify-between">
                         <Text className="text-xs font-poppins text-[#64748b]">
-                          Line Voltage:
+                          Pole Coordinates:
                         </Text>
                         <Text className="text-xs font-mono font-bold text-[#0f172a]">
-                          {selectedPin.voltage}
+                          {selectedPin.latitude.toFixed(4)},{" "}
+                          {selectedPin.longitude.toFixed(4)}
                         </Text>
                       </View>
                     </View>

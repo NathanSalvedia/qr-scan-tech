@@ -3,7 +3,9 @@ import { useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   Text,
   TextInput,
@@ -51,6 +53,8 @@ interface FieldAuditModalProps {
   evidencePhoto: string | null;
   isCapturingPhoto: boolean;
   isSubmitting: boolean;
+  feedbackBanner?: { message: string; type: "success" | "error" } | null;
+  onDismissFeedback?: () => void;
   onTogglePadlock: () => void;
   onSelectStatus: (status: "ACTIVE" | "NEEDS_TAG" | "ISSUE") => void;
   onSelectIssueType: (issueId: string) => void;
@@ -75,6 +79,8 @@ export function FieldAuditModal({
   evidencePhoto,
   isCapturingPhoto,
   isSubmitting,
+  feedbackBanner,
+  onDismissFeedback,
   onTogglePadlock,
   onSelectStatus,
   onSelectIssueType,
@@ -119,7 +125,10 @@ export function FieldAuditModal({
         }
       }}
     >
-      <View className="flex-1 bg-black/75 items-center justify-center p-4 relative">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        className="flex-1 bg-black/75 items-center justify-center p-4 relative"
+      >
         <View className="bg-white rounded-3xl p-5 max-w-lg w-full max-h-[88%] shadow-2xl border border-slate-100">
           {/* Modal Header */}
           <View className="flex-row items-center justify-between pb-3 border-b border-slate-100 mb-3 shrink-0">
@@ -138,6 +147,46 @@ export function FieldAuditModal({
               <Ionicons name="close" size={18} color="#475569" />
             </TouchableOpacity>
           </View>
+
+          {feedbackBanner && (
+            <View
+              className={`mb-3 px-3.5 py-2.5 rounded-2xl flex-row items-center justify-between border ${
+                feedbackBanner.type === "error"
+                  ? "bg-rose-50 border-rose-200"
+                  : "bg-emerald-50 border-emerald-200"
+              }`}
+            >
+              <View className="flex-row items-center flex-1 mr-2">
+                <Ionicons
+                  name={
+                    feedbackBanner.type === "error"
+                      ? "alert-circle"
+                      : "checkmark-circle"
+                  }
+                  size={16}
+                  color={feedbackBanner.type === "error" ? "#dc2626" : "#059669"}
+                />
+                <Text
+                  className={`text-[11px] font-poppins-semibold ml-2 flex-1 ${
+                    feedbackBanner.type === "error"
+                      ? "text-rose-800"
+                      : "text-emerald-800"
+                  }`}
+                >
+                  {feedbackBanner.message}
+                </Text>
+              </View>
+              {onDismissFeedback && (
+                <TouchableOpacity onPress={onDismissFeedback}>
+                  <Ionicons
+                    name="close"
+                    size={15}
+                    color={feedbackBanner.type === "error" ? "#dc2626" : "#059669"}
+                  />
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {/* Modal Body */}
           <ScrollView
@@ -392,6 +441,32 @@ export function FieldAuditModal({
                     />
                   </View>
                 )}
+              </View>
+            ) : auditStatus === "NEEDS_TAG" ? (
+              <View
+                style={{
+                  marginBottom: 12,
+                  backgroundColor: "#fffbeb",
+                  borderColor: "#fcd34d",
+                  borderWidth: 1,
+                  borderRadius: 16,
+                  padding: 12,
+                  flexDirection: "row",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons name="pricetag-outline" size={18} color="#d97706" />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontFamily: "Poppins_400Regular",
+                    color: "#92400e",
+                    marginLeft: 8,
+                    flex: 1,
+                  }}
+                >
+                  This enclosure will be marked as Pending QR Tagging until a replacement physical placard is affixed on-site.
+                </Text>
               </View>
             ) : (
               <View
@@ -798,7 +873,7 @@ export function FieldAuditModal({
             </View>
           </View>
         )}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

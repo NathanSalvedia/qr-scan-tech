@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -20,46 +20,67 @@ import {
 export default function ScanSoundScreen() {
   const router = useRouter();
   const [beepOnScan, setBeepOnScan] = useState(true);
+  const [vibrateOnScan, setVibrateOnScan] = useState(true);
   const [selectedStyle, setSelectedStyle] = useState<BeepSoundStyle>('tech-chirp');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const auditionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    let isMounted = true;
+    isMountedRef.current = true;
     (async () => {
       try {
         const prefs = await settingsService.getScannerPreferences();
-        if (!isMounted) return;
+        if (!isMountedRef.current) return;
         setBeepOnScan(prefs.beepOnScan);
+        setVibrateOnScan(prefs.vibrateOnScan);
         if (prefs.beepSoundStyle) {
           setSelectedStyle(prefs.beepSoundStyle);
         }
+      } catch (e) {
+        console.warn('Failed to load scan sound preferences:', e);
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMountedRef.current) setLoading(false);
       }
     })();
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
+      if (auditionTimerRef.current) {
+        clearTimeout(auditionTimerRef.current);
+      }
     };
   }, []);
+
+  const handleGoBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/user/tabs/profile');
+    }
+  };
 
   const handleToggleBeep = async (val: boolean) => {
     setBeepOnScan(val);
     await settingsService.setScannerPreferences({ beepOnScan: val });
   };
 
+  const handleAudition = (style: BeepSoundStyle) => {
+    if (auditionTimerRef.current) {
+      clearTimeout(auditionTimerRef.current);
+    }
+    setPlayingId(style);
+    playScanConfirmationBeep(style);
+    auditionTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) setPlayingId(null);
+      auditionTimerRef.current = null;
+    }, 450);
+  };
+
   const handleSelectSound = async (style: BeepSoundStyle) => {
     setSelectedStyle(style);
     await settingsService.setScannerPreferences({ beepSoundStyle: style });
     handleAudition(style);
-  };
-
-  const handleAudition = (style: BeepSoundStyle) => {
-    setPlayingId(style);
-    playScanConfirmationBeep(style);
-    setTimeout(() => {
-      setPlayingId(null);
-    }, 450);
   };
 
   return (
@@ -72,7 +93,8 @@ export default function ScanSoundScreen() {
         <View className="flex-row items-center justify-between mb-4">
           <View className="flex-row items-center flex-1">
             <TouchableOpacity
-              onPress={() => router.back()}
+              onPress={handleGoBack}
+              accessibilityLabel="Go back"
               className="w-10 h-10 rounded-2xl bg-white border border-slate-200/80 items-center justify-center mr-3 shadow-sm active:bg-slate-100"
               activeOpacity={0.7}
             >
@@ -128,7 +150,9 @@ export default function ScanSoundScreen() {
                   <Text className="text-[11px] font-poppins-medium text-[#64748b] mt-0.5">
                     {beepOnScan
                       ? 'Audio tone will play upon successful QR scan'
-                      : 'Scanner is muted (vibration only)'}
+                      : vibrateOnScan
+                      ? 'Scanner audio muted (vibration only)'
+                      : 'Scanner audio & vibration muted'}
                   </Text>
                 </View>
               </View>
@@ -141,33 +165,37 @@ export default function ScanSoundScreen() {
             </View>
 
             {/* Sound Style Selection Section */}
-            <View className="mb-4">
+            <View className={`mb-4 ${beepOnScan ? '' : 'opacity-65'}`}>
               <View className="flex-row items-center justify-between mb-2.5 ml-1">
                 <Text className="text-[11px] font-poppins-bold text-[#64748b] tracking-wider uppercase">
                   Available Beep Tones
                 </Text>
                 <Text className="text-[10px] font-poppins-medium text-[#64748b]">
-                  Tap to preview & select
+                  {beepOnScan ? 'Tap to preview & select' : 'Audio currently muted'}
                 </Text>
               </View>
 
-              <View className="space-y-3">
+              <View className="gap-3">
                 {BEEP_SOUND_OPTIONS.map((opt) => {
                   const isSelected = selectedStyle === opt.id;
                   const isPlaying = playingId === opt.id;
 
                   return (
-                    <TouchableOpacity
+                    <View
                       key={opt.id}
-                      onPress={() => handleSelectSound(opt.id)}
-                      activeOpacity={0.8}
-                      className={`bg-white rounded-2xl p-4 border transition-all mb-3 ${
+                      className={`rounded-2xl p-4 border shadow-sm ${
                         isSelected
-                          ? 'border-[#4d6029] bg-[#4d6029]/[0.02] shadow-sm'
-                          : 'border-slate-200/80 shadow-sm shadow-slate-200/40 active:bg-slate-50'
+                          ? 'border-[#4d6029] bg-[#f7f9f2]'
+                          : 'border-slate-200/80 bg-white shadow-slate-200/40'
                       }`}
                     >
-                      <View className="flex-row items-start justify-between">
+                      <TouchableOpacity
+                        onPress={() => handleSelectSound(opt.id)}
+                        activeOpacity={0.8}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: isSelected }}
+                        className="flex-row items-start justify-between"
+                      >
                         {/* Left Side: Icon & Details */}
                         <View className="flex-row items-start flex-1 mr-3">
                           <View
@@ -222,9 +250,9 @@ export default function ScanSoundScreen() {
                             <Ionicons name="checkmark" size={14} color="#ffffff" />
                           )}
                         </View>
-                      </View>
+                      </TouchableOpacity>
 
-                      {/* Bottom Action Bar: Audition / Test Button */}
+                      {/* Bottom Action Bar: Audition / Test Button (sibling, never nested) */}
                       <View className="mt-3 pt-3 border-t border-slate-100 flex-row items-center justify-between">
                         <View className="flex-row items-center">
                           <MaterialCommunityIcons
@@ -272,7 +300,7 @@ export default function ScanSoundScreen() {
                           </Text>
                         </TouchableOpacity>
                       </View>
-                    </TouchableOpacity>
+                    </View>
                   );
                 })}
               </View>

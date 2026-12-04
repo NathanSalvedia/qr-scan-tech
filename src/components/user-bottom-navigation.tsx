@@ -143,12 +143,16 @@ export function UserBottomNavigation({
     router.push("/user/scanner");
   };
 
+  const fabOverhang = 10;
+
   return (
     <View
       onLayout={handleLayout}
       className="relative w-full z-40 bg-transparent"
       style={{
-        height: totalHeight,
+        height: totalHeight + fabOverhang,
+        marginTop: -fabOverhang,
+        paddingTop: fabOverhang,
         shadowColor: "#0f172a",
         shadowOffset: { width: 0, height: -4 },
         shadowOpacity: 0.08,
@@ -157,7 +161,11 @@ export function UserBottomNavigation({
       }}
     >
       {/* SVG Background Layer with Rounded Top Corners, Deep Center Cradle & Safe-Area Extension */}
-      <View className="absolute inset-0 z-0">
+      <View
+        pointerEvents="none"
+        className="absolute left-0 right-0 bottom-0 z-0"
+        style={{ top: fabOverhang }}
+      >
         <Svg
           width={w}
           height={totalHeight}
@@ -174,19 +182,20 @@ export function UserBottomNavigation({
         </Svg>
       </View>
 
-      {/* Extra Large Floating Action Button (FAB) with Bold Borderline Circle */}
+      {/* Extra Large Floating Action Button (FAB) fully inside container bounds so Android never clips touches */}
       <View
-        className="absolute z-30 items-center justify-center pointer-events-box-none"
+        pointerEvents="box-none"
+        className="absolute z-30 items-center justify-center"
         style={{
           left: cx - 35,
-          top: -8,
+          top: 2,
           width: 70,
           height: 70,
         }}
       >
         <TouchableOpacity
           onPress={handleOpenScanner}
-          className={`w-[70px] h-[70px] rounded-full items-center justify-center active:scale-95 transition-all border-[4px] border-white ${
+          className={`w-[70px] h-[70px] rounded-full items-center justify-center border-[4px] border-white ${
             activeRoute === "/user/scanner" ? "bg-[#3a481f]" : "bg-[#4d6029]"
           }`}
           style={{
@@ -196,7 +205,7 @@ export function UserBottomNavigation({
             shadowRadius: 10,
             elevation: 14,
           }}
-          activeOpacity={0.88}
+          activeOpacity={0.85}
           accessibilityRole="button"
           accessibilityLabel="Launch QR Scanner"
         >
@@ -221,6 +230,7 @@ export function UserBottomNavigation({
             className="items-center justify-center py-1 px-2 flex-1 active:opacity-75"
             activeOpacity={0.75}
             accessibilityRole="tab"
+            accessibilityState={{ selected: activeRoute === "/user/tabs/dashboard" }}
             accessibilityLabel="Home Dashboard"
           >
             <Ionicons
@@ -245,6 +255,7 @@ export function UserBottomNavigation({
             className="items-center justify-center py-1 px-2 flex-1 active:opacity-75"
             activeOpacity={0.75}
             accessibilityRole="tab"
+            accessibilityState={{ selected: activeRoute === "/user/tabs/map" }}
             accessibilityLabel="Field Map"
           >
             <Ionicons
@@ -275,6 +286,7 @@ export function UserBottomNavigation({
             className="items-center justify-center py-1 px-2 flex-1 active:opacity-75"
             activeOpacity={0.75}
             accessibilityRole="tab"
+            accessibilityState={{ selected: activeRoute === "/user/tabs/boxes" }}
             accessibilityLabel="Distribution Boxes"
           >
             <Ionicons
@@ -301,10 +313,11 @@ export function UserBottomNavigation({
             className="items-center justify-center py-1 px-2 flex-1 active:opacity-75"
             activeOpacity={0.75}
             accessibilityRole="tab"
+            accessibilityState={{ selected: activeRoute === "/user/tabs/profile" }}
             accessibilityLabel="Menu and Settings"
           >
             <Ionicons
-              name="menu-outline"
+              name={activeRoute === "/user/tabs/profile" ? "menu" : "menu-outline"}
               size={24}
               color={activeRoute === "/user/tabs/profile" ? "#4d6029" : "#64748b"}
             />

@@ -49,11 +49,24 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow MultiFactors to access the camera to scan distribution box QR codes."
+          "cameraPermission": "Allow ScanOps to access the camera to scan distribution box QR codes."
         }
       ],
       "expo-audio",
       "expo-asset",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow ScanOps to access your GPS location to verify on-site QR scans and find nearby distribution boxes."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow ScanOps to take field evidence photos during enclosure audits.",
+          "photosPermission": "Allow ScanOps to select field evidence photos from your photo library."
+        }
+      ],
       [
         "expo-build-properties",
         {

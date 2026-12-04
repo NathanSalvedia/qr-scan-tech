@@ -96524,7 +96524,8 @@ router3.get("/:id", requireAuth, async (req, res) => {
       name: c.customerName,
       clientType: c.clientType || "Residential",
       plan: c.servicePlan || "100 Mbps Fiber Plan",
-      status: c.status
+      status: c.status,
+      signalDbm: c.signalDbm || null
     }));
     const equipList = rawEquipment.map((e2) => {
       const match = catalogRows.find((c) => c.id === e2.catalogId);
@@ -96563,12 +96564,14 @@ router3.get("/:id", requireAuth, async (req, res) => {
       ),
       padlockVerified: issueScan.padlockVerified
     } : null;
+    const rawLon = Number(box.longitude);
+    const normalizedLon = rawLon >= 20 && rawLon <= 35 ? rawLon + 100 : rawLon;
     return res.json({
       success: true,
       box: {
         ...box,
         latitude: Number(box.latitude),
-        longitude: Number(box.longitude),
+        longitude: normalizedLon,
         activePorts,
         portsUsed: activePorts,
         clientsCount: mappedClients.length,
@@ -97749,8 +97752,28 @@ router5.post("/scan", requireAuth, async (req, res) => {
       scanLatitude,
       scanLongitude,
       distanceMeters,
-      locationVerified
+      locationVerified,
+      gpsAccuracyMeters,
+      clientEventId
     } = req.body;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const validClientEventId = typeof clientEventId === "string" && uuidPattern.test(clientEventId.trim()) ? clientEventId.trim().toLowerCase() : null;
+    if (validClientEventId) {
+      const [existingLog] = await db.select().from(scanAuditLogs).where(
+        and(
+          eq(scanAuditLogs.id, validClientEventId),
+          eq(scanAuditLogs.technicianId, technicianId)
+        )
+      ).limit(1);
+      if (existingLog) {
+        return res.status(200).json({
+          success: true,
+          deduplicated: true,
+          message: "Scan audit record already recorded",
+          auditLog: existingLog
+        });
+      }
+    }
     let targetBoxId = boxId;
     let resolvedBox = null;
     if (targetBoxId) {
@@ -97778,7 +97801,8 @@ router5.post("/scan", requireAuth, async (req, res) => {
     let finalLocationVerified = typeof locationVerified === "boolean" ? locationVerified : true;
     if (finalScanLat && finalScanLon && resolvedBox?.latitude && resolvedBox?.longitude) {
       const bLat = Number(resolvedBox.latitude);
-      const bLon = Number(resolvedBox.longitude);
+      const rawBLon = Number(resolvedBox.longitude);
+      const bLon = rawBLon >= 20 && rawBLon <= 35 ? rawBLon + 100 : rawBLon;
       const sLat = Number(finalScanLat);
       const sLon = Number(finalScanLon);
       if (!Number.isNaN(bLat) && !Number.isNaN(bLon) && !Number.isNaN(sLat) && !Number.isNaN(sLon)) {
@@ -97786,10 +97810,14 @@ router5.post("/scan", requireAuth, async (req, res) => {
         finalLocationVerified = finalDistanceMeters <= 150;
       }
     }
+    const rawEvidencePhoto = evidencePhoto ? String(evidencePhoto).trim() : null;
+    const safeEvidencePhoto = rawEvidencePhoto && (rawEvidencePhoto.startsWith("data:image/") || rawEvidencePhoto.startsWith("http://") || rawEvidencePhoto.startsWith("https://")) ? rawEvidencePhoto : null;
+    const parsedGpsAccuracy = typeof gpsAccuracyMeters === "number" && Number.isFinite(gpsAccuracyMeters) && gpsAccuracyMeters > 0 ? Math.round(gpsAccuracyMeters) : null;
     let finalNotes = auditNotes ? String(auditNotes) : null;
     if (finalDistanceMeters !== null && !finalLocationVerified) {
       const distLabel = formatDistanceLabel(finalDistanceMeters);
-      const flagNotice = `[\u26A0\uFE0F LOCATION MISMATCH: Scanned ${distLabel} away from registered pole]`;
+      const accuracySuffix = parsedGpsAccuracy !== null ? parsedGpsAccuracy > 50 && finalDistanceMeters - parsedGpsAccuracy <= 150 ? ` \xB7 GPS \xB1${parsedGpsAccuracy}m (low GPS accuracy)` : ` \xB7 GPS \xB1${parsedGpsAccuracy}m` : "";
+      const flagNotice = `[\u26A0\uFE0F LOCATION MISMATCH: Scanned ${distLabel} away from registered pole${accuracySuffix}]`;
       finalNotes = finalNotes ? `${finalNotes} ${flagNotice}` : flagNotice;
     }
     const rawScanType = String(scanType || "CAMERA_QR").toUpperCase().trim();
@@ -97807,21 +97835,53 @@ router5.post("/scan", requireAuth, async (req, res) => {
     }
     const isExplicitStatusChange = safeScanType === "ROUTINE_AUDIT" || safeScanType === "MAINTENANCE" || safeScanType === "TAG_AFFIXED";
     const effectiveStatusAtScan = isExplicitStatusChange ? String(boxStatusAtScan || resolvedBox?.status || "ACTIVE") : String(resolvedBox?.status || boxStatusAtScan || "ACTIVE");
-    const [newLog] = await db.insert(scanAuditLogs).values({
-      boxId: targetBoxId,
-      technicianId,
-      scanType: safeScanType,
-      padlockVerified: Boolean(padlockVerified),
-      auditNotes: finalNotes,
-      evidencePhoto: evidencePhoto ? String(evidencePhoto) : null,
-      boxStatusAtScan: effectiveStatusAtScan,
-      scanLatitude: finalScanLat,
-      scanLongitude: finalScanLon,
-      distanceMeters: finalDistanceMeters,
-      locationVerified: finalLocationVerified
-    }).returning();
+    let newLog;
+    try {
+      const [inserted] = await db.insert(scanAuditLogs).values({
+        ...validClientEventId ? { id: validClientEventId } : {},
+        boxId: targetBoxId,
+        technicianId,
+        scanType: safeScanType,
+        padlockVerified: Boolean(padlockVerified),
+        auditNotes: finalNotes,
+        evidencePhoto: safeEvidencePhoto,
+        boxStatusAtScan: effectiveStatusAtScan,
+        scanLatitude: finalScanLat,
+        scanLongitude: finalScanLon,
+        distanceMeters: finalDistanceMeters,
+        locationVerified: finalLocationVerified
+      }).returning();
+      newLog = inserted;
+    } catch (insertErr) {
+      const pgCode = insertErr?.code || insertErr?.cause?.code;
+      if (validClientEventId && pgCode === "23505") {
+        const [existingLog] = await db.select().from(scanAuditLogs).where(
+          and(
+            eq(scanAuditLogs.id, validClientEventId),
+            eq(scanAuditLogs.technicianId, technicianId)
+          )
+        ).limit(1);
+        if (existingLog) {
+          return res.status(200).json({
+            success: true,
+            deduplicated: true,
+            message: "Scan audit record already recorded",
+            auditLog: existingLog
+          });
+        }
+      }
+      throw insertErr;
+    }
     if (isExplicitStatusChange && boxStatusAtScan && (boxStatusAtScan === "ACTIVE" || boxStatusAtScan === "ISSUE" || boxStatusAtScan === "NEEDS_TAG")) {
       await db.update(distributionBoxes).set({ status: boxStatusAtScan, updatedAt: /* @__PURE__ */ new Date() }).where(eq(distributionBoxes.id, targetBoxId));
+    }
+    if (safeScanType === "TAG_AFFIXED") {
+      await db.update(qrDispatches).set({ tagStatus: "AFFIXED", affixedAt: /* @__PURE__ */ new Date() }).where(
+        and(
+          eq(qrDispatches.boxId, targetBoxId),
+          eq(qrDispatches.tagStatus, "PENDING_AFFIX")
+        )
+      );
     }
     return res.status(201).json({
       success: true,
@@ -98170,7 +98230,7 @@ var app = (0, import_express8.default)();
 app.set("trust proxy", 1);
 var PORT = process.env.PORT || 5e3;
 app.use((0, import_cors.default)());
-app.use(import_express8.default.json());
+app.use(import_express8.default.json({ limit: "10mb" }));
 if (!process.env.VERCEL) {
   app.use((req, res, next) => {
     if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {

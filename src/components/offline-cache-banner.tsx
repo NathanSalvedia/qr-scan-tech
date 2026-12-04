@@ -28,7 +28,7 @@ export function OfflineCacheBanner({
           </Text>
           <Text
             className="text-[10px] font-poppins-medium text-amber-700"
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {lastSyncTime && lastSyncTime !== "Never synced"
               ? `Last synced: ${lastSyncTime}`
@@ -42,6 +42,8 @@ export function OfflineCacheBanner({
           onPress={onRetry}
           disabled={retrying}
           activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Retry syncing live server data"
           className="bg-amber-600 px-3 py-1.5 rounded-xl flex-row items-center shrink-0"
         >
           {retrying ? (

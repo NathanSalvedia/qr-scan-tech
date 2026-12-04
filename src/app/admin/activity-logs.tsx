@@ -1,7 +1,9 @@
 import { SidebarNavigation, useSidebarCollapse } from "@/components/sidebar-navigation";
+import { useAdminToast } from "@/context/admin-toast-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -31,17 +33,128 @@ type CategoryFilter =
   | "BOX_UPDATE"
   | "PRINT"
   | "PORT_CHANGE"
-  | "USER_REGISTER";
+  | "USER_REGISTER"
+  | "OPERATIONS";
+
+type DateRangeFilter = "ALL" | "TODAY" | "7D" | "30D";
+
+const VALID_CATEGORY_FILTERS = new Set<CategoryFilter>([
+  "ALL",
+  "SCAN",
+  "ALARM",
+  "BOX_UPDATE",
+  "PRINT",
+  "PORT_CHANGE",
+  "USER_REGISTER",
+  "OPERATIONS",
+]);
+
+const OPERATIONS_CATEGORIES = new Set<EventCategory>([
+  "USER_REGISTER",
+  "BOX_UPDATE",
+  "PORT_CHANGE",
+  "PRINT",
+]);
+
+const isInspectableBoxCode = (item: AuditLogItem): boolean => {
+  if (item.category === "USER_REGISTER") return false;
+  const code = (item.targetBoxCode || "").trim().toUpperCase();
+  return (
+    Boolean(code) &&
+    code !== "BOX" &&
+    code !== "USER" &&
+    code !== "SYS-ADMIN" &&
+    code !== "SYSTEM" &&
+    code !== "N/A"
+  );
+};
+
+const parseLogTimestampMs = (timestamp?: string): number | null => {
+  if (!timestamp) return null;
+  const normalized = timestamp.replace("·", " ").replace(/\s+/g, " ").trim();
+  const parsed = Date.parse(normalized);
+  if (!Number.isNaN(parsed)) return parsed;
+  const datePart = timestamp.split("·")[0]?.trim();
+  if (!datePart) return null;
+  const fallback = Date.parse(datePart);
+  return Number.isNaN(fallback) ? null : fallback;
+};
+
+const getVisiblePageNumbers = (
+  currentPage: number,
+  totalPages: number,
+): (number | "...")[] => {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages: (number | "...")[] = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(totalPages - 1, currentPage + 1);
+  if (start > 2) pages.push("...");
+  for (let p = start; p <= end; p++) {
+    pages.push(p);
+  }
+  if (end < totalPages - 1) pages.push("...");
+  pages.push(totalPages);
+  return pages;
+};
 
 export default function ActivityLogsScreen() {
+  const { showToast } = useAdminToast();
+  const params = useLocalSearchParams<{
+    boxCode?: string | string[];
+    category?: string | string[];
+  }>();
+
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState("");
+  const rawBoxCodeParam = Array.isArray(params.boxCode)
+    ? params.boxCode[0]
+    : params.boxCode;
+  const rawCategoryParam = Array.isArray(params.category)
+    ? params.category[0]
+    : params.category;
+  const cleanBoxCodeParam = (rawBoxCodeParam || "").trim();
+  const cleanCategoryParam = (rawCategoryParam || "").trim().toUpperCase();
+  const currentParamKey = `${cleanBoxCodeParam}|${cleanCategoryParam}`;
+
+  const [searchQuery, setSearchQuery] = useState(cleanBoxCodeParam);
   const [activeCategoryFilter, setActiveCategoryFilter] =
-    useState<CategoryFilter>("ALL");
+    useState<CategoryFilter>(() =>
+      VALID_CATEGORY_FILTERS.has(cleanCategoryParam as CategoryFilter)
+        ? (cleanCategoryParam as CategoryFilter)
+        : "ALL",
+    );
+  const [onlyGpsMismatches, setOnlyGpsMismatches] = useState(
+    () =>
+      cleanCategoryParam === "MISMATCH" ||
+      cleanCategoryParam === "GPS_MISMATCH",
+  );
+  const [dateRange, setDateRange] = useState<DateRangeFilter>("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [appliedParamKey, setAppliedParamKey] = useState(currentParamKey);
+
+  if (currentParamKey !== appliedParamKey) {
+    setAppliedParamKey(currentParamKey);
+    if (cleanBoxCodeParam) {
+      setSearchQuery(cleanBoxCodeParam);
+    }
+    if (
+      cleanCategoryParam === "MISMATCH" ||
+      cleanCategoryParam === "GPS_MISMATCH"
+    ) {
+      setOnlyGpsMismatches(true);
+      setActiveCategoryFilter("ALL");
+    } else if (VALID_CATEGORY_FILTERS.has(cleanCategoryParam as CategoryFilter)) {
+      setActiveCategoryFilter(cleanCategoryParam as CategoryFilter);
+      setOnlyGpsMismatches(false);
+    }
+    setCurrentPage(1);
+  }
 
   useEffect(() => {
     let isMounted = true;
@@ -149,39 +262,91 @@ export default function ActivityLogsScreen() {
     setLoadingPhoto(false);
   }, []);
 
-  // Pagination State
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
-
   const isWeb = Platform.OS === "web";
 
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    activeCategoryFilter !== "ALL" ||
+    onlyGpsMismatches ||
+    dateRange !== "ALL";
+
+  const handleClearFilters = useCallback(() => {
+    setSearchQuery("");
+    setActiveCategoryFilter("ALL");
+    setOnlyGpsMismatches(false);
+    setDateRange("ALL");
+    setCurrentPage(1);
+  }, []);
+
+  const handleInspectBox = useCallback(
+    (boxCode: string) => {
+      handleCloseLogDetails();
+      router.push(
+        `/admin/box-management?boxCode=${encodeURIComponent(boxCode)}` as any,
+      );
+    },
+    [handleCloseLogDetails],
+  );
+
   // Filter & Search Logic
-  const filteredLogs = logs.filter((item) => {
+  const filteredLogs = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
-    const matchesQuery =
-      query === "" ||
-      item.targetBoxCode.toLowerCase().includes(query) ||
-      item.targetBoxName.toLowerCase().includes(query) ||
-      item.actorName.toLowerCase().includes(query) ||
-      item.title.toLowerCase().includes(query) ||
-      item.description.toLowerCase().includes(query);
+    const now = new Date();
+    const startOfTodayMs = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+    ).getTime();
+    const nowMs = now.getTime();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
-    if (!matchesQuery) return false;
+    return logs.filter((item) => {
+      const matchesQuery =
+        query === "" ||
+        item.id.toLowerCase().includes(query) ||
+        item.targetBoxCode.toLowerCase().includes(query) ||
+        item.targetBoxName.toLowerCase().includes(query) ||
+        item.actorName.toLowerCase().includes(query) ||
+        item.title.toLowerCase().includes(query) ||
+        item.description.toLowerCase().includes(query);
 
-    if (
-      activeCategoryFilter !== "ALL" &&
-      item.category !== activeCategoryFilter
-    ) {
-      return false;
-    }
-    return true;
-  });
+      if (!matchesQuery) return false;
+
+      if (activeCategoryFilter === "OPERATIONS") {
+        if (!OPERATIONS_CATEGORIES.has(item.category)) return false;
+      } else if (
+        activeCategoryFilter !== "ALL" &&
+        item.category !== activeCategoryFilter
+      ) {
+        return false;
+      }
+
+      if (onlyGpsMismatches && item.locationVerified !== false) {
+        return false;
+      }
+
+      if (dateRange !== "ALL") {
+        const tsMs = parseLogTimestampMs(item.timestamp);
+        if (tsMs === null) return false;
+        if (dateRange === "TODAY" && tsMs < startOfTodayMs) return false;
+        if (dateRange === "7D" && nowMs - tsMs > sevenDaysMs) return false;
+        if (dateRange === "30D" && nowMs - tsMs > thirtyDaysMs) return false;
+      }
+
+      return true;
+    });
+  }, [logs, searchQuery, activeCategoryFilter, onlyGpsMismatches, dateRange]);
 
   const totalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const startIndex = (safeCurrentPage - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, filteredLogs.length);
   const paginatedLogs = filteredLogs.slice(startIndex, endIndex);
+  const visiblePageNumbers = useMemo(
+    () => getVisiblePageNumbers(safeCurrentPage, totalPages),
+    [safeCurrentPage, totalPages],
+  );
 
   const getCategoryBadge = (cat: EventCategory) => {
     switch (cat) {
@@ -234,16 +399,17 @@ export default function ActivityLogsScreen() {
   };
 
   const handleExportLogs = () => {
-    if (logs.length === 0) {
-      if (isWeb) {
-        window.alert("No audit logs available to export.");
-      } else {
-        Alert.alert("Export Audit Log", "No audit logs available to export.");
-      }
+    if (filteredLogs.length === 0) {
+      showToast({
+        title: "Nothing to Export",
+        description: "No audit logs match the current search or filter criteria.",
+        category: "INFO",
+      });
       return;
     }
 
     const headers = [
+      "Event ID",
       "Timestamp",
       "Category",
       "Actor Name",
@@ -256,7 +422,8 @@ export default function ActivityLogsScreen() {
       "Distance to Pole",
       "Location Verified",
     ];
-    const rows = logs.map((l) => [
+    const rows = filteredLogs.map((l) => [
+      `"${(l.id || "").replace(/"/g, '""')}"`,
       `"${(l.timestamp || "").replace(/"/g, '""')}"`,
       `"${(l.category || "").replace(/"/g, '""')}"`,
       `"${(l.actorName || "").replace(/"/g, '""')}"`,
@@ -271,24 +438,28 @@ export default function ActivityLogsScreen() {
     ]);
 
     const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const filename = `audit_logs_${hasActiveFilters ? "filtered_" : ""}${new Date().toISOString().slice(0, 10)}.csv`;
 
     if (isWeb && typeof document !== "undefined") {
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.setAttribute("href", url);
-      link.setAttribute(
-        "download",
-        `audit_logs_${new Date().toISOString().slice(0, 10)}.csv`,
-      );
+      link.setAttribute("download", filename);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
+
+      showToast({
+        title: "Audit Log Exported",
+        description: `Downloaded ${filteredLogs.length} audit record${filteredLogs.length === 1 ? "" : "s"} (${filename}).`,
+        category: "INFO",
+      });
     } else {
       Alert.alert(
         "Audit Log Export",
-        `Generated CSV report with ${logs.length} records.`,
+        `Generated CSV report with ${filteredLogs.length} matching records.`,
       );
     }
   };
@@ -303,6 +474,11 @@ export default function ActivityLogsScreen() {
   const userRegCount = logs.filter(
     (l) => l.category === "USER_REGISTER",
   ).length;
+  const operationsCount =
+    userRegCount + printCount + updateCount + portChangeCount;
+  const gpsMismatchCount = logs.filter(
+    (l) => l.locationVerified === false,
+  ).length;
 
   return (
     <SafeAreaView className="flex-1 bg-[#f0f3f6]">
@@ -316,6 +492,9 @@ export default function ActivityLogsScreen() {
             collapsed={isSidebarCollapsed}
             onToggleCollapse={toggleSidebarCollapse}
             className="hidden md:flex"
+            badgeCounts={{
+              logs: alarmCount > 0 ? String(alarmCount) : undefined,
+            }}
           />
         )}
 
@@ -372,7 +551,9 @@ export default function ActivityLogsScreen() {
                 >
                   <Ionicons name="download-outline" size={16} color="#475569" />
                   <Text className="text-xs font-poppins-bold text-[#334155] ml-1.5">
-                    Export Audit Log
+                    {hasActiveFilters
+                      ? `Export Filtered (${filteredLogs.length})`
+                      : "Export Audit Log"}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -395,11 +576,23 @@ export default function ActivityLogsScreen() {
               </View>
             )}
 
-            {/* 1. TOP ROW OF 4 SUMMARY METRIC CARDS */}
+            {/* 1. TOP ROW OF 4 INTERACTIVE SUMMARY METRIC CARDS */}
             <View className="flex-row flex-wrap -mx-2 mb-5">
               {/* Card 1: Total Events */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setActiveCategoryFilter("ALL");
+                    setOnlyGpsMismatches(false);
+                    setCurrentPage(1);
+                  }}
+                  className={`bg-white p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeCategoryFilter === "ALL" && !onlyGpsMismatches
+                      ? "border-2 border-[#4d6029]"
+                      : "border border-slate-200/80"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Total Events Logged
@@ -423,14 +616,30 @@ export default function ActivityLogsScreen() {
                     </View>
                   </View>
                   <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    Recorded Operational Events
+                    {activeCategoryFilter === "ALL" && !onlyGpsMismatches
+                      ? "Showing all categories"
+                      : "Click to show all events"}
                   </Text>
-                </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 2: Field QR Scans */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setOnlyGpsMismatches(false);
+                    setActiveCategoryFilter((prev) =>
+                      prev === "SCAN" ? "ALL" : "SCAN",
+                    );
+                    setCurrentPage(1);
+                  }}
+                  className={`bg-white p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeCategoryFilter === "SCAN"
+                      ? "border-2 border-[#4d6029]"
+                      : "border border-slate-200/80"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Verified QR Scans
@@ -454,16 +663,30 @@ export default function ActivityLogsScreen() {
                     </View>
                   </View>
                   <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    On-Site Field Scans
+                    {activeCategoryFilter === "SCAN"
+                      ? "Filtered to QR scans"
+                      : "Click to filter on-site scans"}
                   </Text>
-                </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 3: Hardware Alarms */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setOnlyGpsMismatches(false);
+                    setActiveCategoryFilter((prev) =>
+                      prev === "ALARM" ? "ALL" : "ALARM",
+                    );
+                    setCurrentPage(1);
+                  }}
                   className={`bg-white p-5 rounded-3xl border-2 ${
-                    alarmCount > 0 ? "border-rose-500/30" : "border-slate-200/80"
+                    activeCategoryFilter === "ALARM"
+                      ? "border-rose-600"
+                      : alarmCount > 0
+                      ? "border-rose-500/30"
+                      : "border-slate-200/80"
                   } shadow-sm justify-between h-32`}
                 >
                   <View className="flex-row items-center justify-between">
@@ -501,16 +724,32 @@ export default function ActivityLogsScreen() {
                     </View>
                   </View>
                   <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    {alarmCount > 0
-                      ? "Hardware & Optical Alarms"
+                    {activeCategoryFilter === "ALARM"
+                      ? "Filtered to hardware alarms"
+                      : alarmCount > 0
+                      ? "Click to filter active alarms"
                       : "Zero Active Anomalies"}
                   </Text>
-                </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 4: Registrations & System Activity */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setOnlyGpsMismatches(false);
+                    setActiveCategoryFilter((prev) =>
+                      prev === "OPERATIONS" ? "ALL" : "OPERATIONS",
+                    );
+                    setCurrentPage(1);
+                  }}
+                  className={`bg-white p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeCategoryFilter === "OPERATIONS"
+                      ? "border-2 border-[#4d6029]"
+                      : "border border-slate-200/80"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Registrations & Prints
@@ -525,7 +764,7 @@ export default function ActivityLogsScreen() {
                   </View>
                   <View className="flex-row items-baseline space-x-2">
                     <Text className="text-3xl font-poppins-bold text-[#0f172a] mr-2">
-                      {userRegCount + printCount + updateCount + portChangeCount}
+                      {operationsCount}
                     </Text>
                     <View className="bg-[#4d6029]/10 px-2.5 py-0.5 rounded-full border border-[#4d6029]/20">
                       <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
@@ -534,74 +773,169 @@ export default function ActivityLogsScreen() {
                     </View>
                   </View>
                   <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    Users, Nodes & Placards
+                    {activeCategoryFilter === "OPERATIONS"
+                      ? "Filtered to ops & prints"
+                      : "Click to filter users, nodes & prints"}
                   </Text>
-                </View>
+                </TouchableOpacity>
               </View>
             </View>
 
             {/* 2. SEARCH & FILTER CONTROLS BAR */}
-            <View className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm mb-5 flex-col md:flex-row md:items-center justify-between gap-3">
-              {/* Search Bar Input */}
-              <View className="flex-1 flex-row items-center bg-[#f8fafc] border border-slate-200/80 rounded-2xl px-3.5 py-2.5">
-                <Ionicons name="search" size={17} color="#64748b" />
-                <TextInput
-                  placeholder="Search by box code (e.g. DB-MN-01), user name, or action keyword..."
-                  placeholderTextColor="#94a3b8"
-                  value={searchQuery}
-                  onChangeText={(text) => {
-                    setSearchQuery(text);
-                    setCurrentPage(1);
-                  }}
-                  className="flex-1 ml-2.5 text-xs font-poppins-medium text-[#0f172a]"
-                />
-                {searchQuery.length > 0 && (
-                  <TouchableOpacity
-                    onPress={() => {
-                      setSearchQuery("");
+            <View className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm mb-5 gap-3">
+              {/* Row 1: Search Bar + Date Range + GPS Mismatch Filter */}
+              <View className="flex-col lg:flex-row lg:items-center justify-between gap-3">
+                {/* Search Bar Input */}
+                <View className="flex-1 flex-row items-center bg-[#f8fafc] border border-slate-200/80 rounded-2xl px-3.5 py-2.5">
+                  <Ionicons name="search" size={17} color="#64748b" />
+                  <TextInput
+                    placeholder="Search by box code (e.g. DB-MN-01), user name, event ID, or keyword..."
+                    placeholderTextColor="#94a3b8"
+                    value={searchQuery}
+                    onChangeText={(text) => {
+                      setSearchQuery(text);
                       setCurrentPage(1);
                     }}
-                  >
-                    <Ionicons name="close-circle" size={16} color="#94a3b8" />
-                  </TouchableOpacity>
-                )}
-              </View>
+                    className="flex-1 ml-2.5 text-xs font-poppins-medium text-[#0f172a]"
+                  />
+                  {searchQuery.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setSearchQuery("");
+                        setCurrentPage(1);
+                      }}
+                    >
+                      <Ionicons name="close-circle" size={16} color="#94a3b8" />
+                    </TouchableOpacity>
+                  )}
+                </View>
 
-              {/* Filter Tabs */}
-              <View className="flex-row items-center flex-wrap gap-1.5">
-                {[
-                  { id: "ALL", label: `All Events (${logs.length})` },
-                  { id: "SCAN", label: `📱 Scans (${scanCount})` },
-                  { id: "ALARM", label: `🚨 Alarms (${alarmCount})` },
-                  { id: "USER_REGISTER", label: `👤 Registrations (${userRegCount})` },
-                  { id: "BOX_UPDATE", label: `📦 Updates (${updateCount})` },
-                  { id: "PORT_CHANGE", label: `🔌 Ports (${portChangeCount})` },
-                  { id: "PRINT", label: `🖨️ Prints (${printCount})` },
-                ].map((filter) => (
+                {/* Date Range & GPS Mismatch Controls */}
+                <View className="flex-row items-center flex-wrap gap-2">
+                  {/* Date Range Quick Filter */}
+                  <View className="flex-row items-center bg-slate-100 p-1 rounded-xl">
+                    {(
+                      [
+                        { id: "ALL", label: "All Time" },
+                        { id: "TODAY", label: "Today" },
+                        { id: "7D", label: "7 Days" },
+                        { id: "30D", label: "30 Days" },
+                      ] as { id: DateRangeFilter; label: string }[]
+                    ).map((range) => (
+                      <TouchableOpacity
+                        key={range.id}
+                        onPress={() => {
+                          setDateRange(range.id);
+                          setCurrentPage(1);
+                        }}
+                        activeOpacity={0.8}
+                        className={`px-2.5 py-1 rounded-lg ${
+                          dateRange === range.id ? "bg-white shadow-xs" : ""
+                        }`}
+                      >
+                        <Text
+                          className={`text-[11px] font-poppins-bold ${
+                            dateRange === range.id
+                              ? "text-[#0f172a]"
+                              : "text-[#64748b]"
+                          }`}
+                        >
+                          {range.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  {/* GPS Mismatches Toggle Pill */}
                   <TouchableOpacity
-                    key={filter.id}
                     onPress={() => {
-                      setActiveCategoryFilter(filter.id as CategoryFilter);
+                      setOnlyGpsMismatches((prev) => !prev);
                       setCurrentPage(1);
                     }}
                     activeOpacity={0.8}
-                    className={`px-3 py-1.5 rounded-xl border ${
-                      activeCategoryFilter === filter.id
-                        ? "bg-[#4d6029] border-[#4d6029]"
-                        : "bg-white border-slate-200/80 hover:bg-slate-50"
+                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ${
+                      onlyGpsMismatches
+                        ? "bg-rose-600 border-rose-600"
+                        : gpsMismatchCount > 0
+                        ? "bg-rose-50 border-rose-200"
+                        : "bg-white border-slate-200/80"
                     }`}
                   >
+                    <Ionicons
+                      name="warning-outline"
+                      size={13}
+                      color={
+                        onlyGpsMismatches
+                          ? "#ffffff"
+                          : gpsMismatchCount > 0
+                          ? "#dc2626"
+                          : "#64748b"
+                      }
+                    />
                     <Text
-                      className={`text-xs font-poppins-bold ${
-                        activeCategoryFilter === filter.id
+                      className={`text-xs font-poppins-bold ml-1 ${
+                        onlyGpsMismatches
                           ? "text-white"
+                          : gpsMismatchCount > 0
+                          ? "text-rose-700"
                           : "text-[#475569]"
                       }`}
                     >
-                      {filter.label}
+                      GPS Mismatches ({gpsMismatchCount})
                     </Text>
                   </TouchableOpacity>
-                ))}
+                </View>
+              </View>
+
+              {/* Row 2: Category Filter Tabs + Clear Button */}
+              <View className="flex-row items-center justify-between flex-wrap gap-2 pt-1 border-t border-slate-100">
+                <View className="flex-row items-center flex-wrap gap-1.5">
+                  {[
+                    { id: "ALL", label: `All Events (${logs.length})` },
+                    { id: "SCAN", label: `📱 Scans (${scanCount})` },
+                    { id: "ALARM", label: `🚨 Alarms (${alarmCount})` },
+                    { id: "USER_REGISTER", label: `👤 Registrations (${userRegCount})` },
+                    { id: "BOX_UPDATE", label: `📦 Updates (${updateCount})` },
+                    { id: "PORT_CHANGE", label: `🔌 Ports (${portChangeCount})` },
+                    { id: "PRINT", label: `🖨️ Prints (${printCount})` },
+                  ].map((filter) => (
+                    <TouchableOpacity
+                      key={filter.id}
+                      onPress={() => {
+                        setActiveCategoryFilter(filter.id as CategoryFilter);
+                        setCurrentPage(1);
+                      }}
+                      activeOpacity={0.8}
+                      className={`px-3 py-1.5 rounded-xl border ${
+                        activeCategoryFilter === filter.id
+                          ? "bg-[#4d6029] border-[#4d6029]"
+                          : "bg-white border-slate-200/80 hover:bg-slate-50"
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-poppins-bold ${
+                          activeCategoryFilter === filter.id
+                            ? "text-white"
+                            : "text-[#475569]"
+                        }`}
+                      >
+                        {filter.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {hasActiveFilters && (
+                  <TouchableOpacity
+                    onPress={handleClearFilters}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 flex-row items-center"
+                  >
+                    <Ionicons name="close-circle-outline" size={14} color="#475569" />
+                    <Text className="text-[11px] font-poppins-bold text-[#475569] ml-1">
+                      Reset Filters
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
 
@@ -631,7 +965,7 @@ export default function ActivityLogsScreen() {
                 className="w-full"
                 contentContainerStyle={{ minWidth: "100%", flexGrow: 1 }}
               >
-                <View className="w-full flex-1 min-w-[1120px]">
+                <View className="w-full flex-1 min-w-[1140px]">
                   {/* Table Column Header */}
                   <View className="flex-row bg-[#f8fafc] border-b border-slate-200/80 px-6 py-3.5 items-center w-full">
                     <View className="flex-[1.4] min-w-[140px] pr-2">
@@ -654,7 +988,7 @@ export default function ActivityLogsScreen() {
                         Target Box
                       </Text>
                     </View>
-                    <View className="flex-[3] min-w-[280px] pr-3">
+                    <View className="flex-[3] min-w-[300px] pr-3">
                       <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider">
                         Activity Summary & Notes
                       </Text>
@@ -687,17 +1021,13 @@ export default function ActivityLogsScreen() {
                         No activity records found
                       </Text>
                       <Text className="text-xs font-poppins text-slate-500 text-center max-w-sm mt-1">
-                        {searchQuery || activeCategoryFilter !== "ALL"
-                          ? "Try adjusting your search terms or clearing category filters to find records."
+                        {hasActiveFilters
+                          ? "Try adjusting your search terms, date range, or category filters to find matching records."
                           : "No activity records have been logged in the system yet."}
                       </Text>
-                      {(searchQuery || activeCategoryFilter !== "ALL") && (
+                      {hasActiveFilters && (
                         <TouchableOpacity
-                          onPress={() => {
-                            setSearchQuery("");
-                            setActiveCategoryFilter("ALL");
-                            setCurrentPage(1);
-                          }}
+                          onPress={handleClearFilters}
                           className="mt-4 px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl"
                         >
                           <Text className="text-xs font-poppins-bold text-slate-700">
@@ -709,6 +1039,7 @@ export default function ActivityLogsScreen() {
                   ) : (
                     paginatedLogs.map((item, index) => {
                       const catMeta = getCategoryBadge(item.category);
+                      const canInspectBox = isInspectableBoxCode(item);
 
                       return (
                         <View
@@ -808,18 +1139,36 @@ export default function ActivityLogsScreen() {
 
                           {/* 4. Target Box */}
                           <View className="flex-[1.8] min-w-[180px] pr-2">
-                            <View className="flex-row items-center">
-                              <View
-                                className={`px-2 py-0.5 rounded-md mr-1.5 ${
-                                  item.category === "USER_REGISTER"
-                                    ? "bg-[#4d6029]"
-                                    : "bg-[#0f172a]"
-                                }`}
-                              >
-                                <Text className="text-[10px] font-poppins-bold text-white">
-                                  {item.targetBoxCode}
-                                </Text>
-                              </View>
+                            <View className="flex-row items-center flex-wrap gap-1">
+                              {canInspectBox ? (
+                                <TouchableOpacity
+                                  onPress={() => handleInspectBox(item.targetBoxCode)}
+                                  activeOpacity={0.8}
+                                  className="px-2 py-0.5 rounded-md bg-[#0f172a] hover:bg-[#4d6029] flex-row items-center"
+                                >
+                                  <Text className="text-[10px] font-poppins-bold text-white">
+                                    {item.targetBoxCode}
+                                  </Text>
+                                  <Ionicons
+                                    name="open-outline"
+                                    size={10}
+                                    color="#cbd5e1"
+                                    style={{ marginLeft: 3 }}
+                                  />
+                                </TouchableOpacity>
+                              ) : (
+                                <View
+                                  className={`px-2 py-0.5 rounded-md ${
+                                    item.category === "USER_REGISTER"
+                                      ? "bg-[#4d6029]"
+                                      : "bg-[#0f172a]"
+                                  }`}
+                                >
+                                  <Text className="text-[10px] font-poppins-bold text-white">
+                                    {item.targetBoxCode}
+                                  </Text>
+                                </View>
+                              )}
                               {(item.hasEvidencePhoto || item.evidencePhoto) && (
                                 <View className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 flex-row items-center">
                                   <Ionicons name="camera" size={10} color="#d97706" />
@@ -898,7 +1247,7 @@ export default function ActivityLogsScreen() {
                     <Text className="text-[10px] font-poppins-medium text-[#64748b] mr-1.5">
                       Show:
                     </Text>
-                    {[5, 10, 20].map((size) => (
+                    {[5, 10, 20, 50].map((size) => (
                       <TouchableOpacity
                         key={size}
                         onPress={() => {
@@ -921,15 +1270,26 @@ export default function ActivityLogsScreen() {
                   </View>
                 </View>
 
-                {/* Right: Previous / Next */}
-                <View className="flex-row items-center space-x-1">
+                {/* Right: Page Indicator + Page Pills + Previous / Next */}
+                <View className="flex-row items-center flex-wrap gap-1.5">
+                  <Text className="text-[11px] font-poppins-medium text-[#64748b] mr-2">
+                    Page{" "}
+                    <Text className="font-poppins-bold text-[#0f172a]">
+                      {safeCurrentPage}
+                    </Text>{" "}
+                    of{" "}
+                    <Text className="font-poppins-bold text-[#0f172a]">
+                      {totalPages}
+                    </Text>
+                  </Text>
+
                   {/* Previous Button */}
                   <TouchableOpacity
                     onPress={() =>
                       setCurrentPage((prev) => Math.max(prev - 1, 1))
                     }
                     disabled={safeCurrentPage === 1}
-                    className={`px-3 py-1.5 rounded-xl border flex-row items-center mr-1 ${
+                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ${
                       safeCurrentPage === 1
                         ? "bg-slate-50 border-slate-200 opacity-40"
                         : "bg-white border-slate-200 hover:bg-slate-50"
@@ -941,6 +1301,40 @@ export default function ActivityLogsScreen() {
                     </Text>
                   </TouchableOpacity>
 
+                  {/* Page Number Pills */}
+                  <View className="flex-row items-center gap-1">
+                    {visiblePageNumbers.map((page, idx) =>
+                      page === "..." ? (
+                        <Text
+                          key={`ellipsis-${idx}`}
+                          className="px-1.5 text-xs font-poppins-bold text-slate-400"
+                        >
+                          …
+                        </Text>
+                      ) : (
+                        <TouchableOpacity
+                          key={page}
+                          onPress={() => setCurrentPage(page)}
+                          className={`min-w-[30px] h-[30px] px-2 rounded-xl items-center justify-center border ${
+                            safeCurrentPage === page
+                              ? "bg-[#4d6029] border-[#4d6029]"
+                              : "bg-white border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs font-poppins-bold ${
+                              safeCurrentPage === page
+                                ? "text-white"
+                                : "text-[#475569]"
+                            }`}
+                          >
+                            {page}
+                          </Text>
+                        </TouchableOpacity>
+                      ),
+                    )}
+                  </View>
+
                   {/* Next Button */}
                   <TouchableOpacity
                     onPress={() =>
@@ -949,7 +1343,7 @@ export default function ActivityLogsScreen() {
                     disabled={
                       safeCurrentPage === totalPages || totalPages === 0
                     }
-                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ml-1 ${
+                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ${
                       safeCurrentPage === totalPages || totalPages === 0
                         ? "bg-slate-50 border-slate-200 opacity-40"
                         : "bg-white border-slate-200 hover:bg-slate-50"
@@ -1041,25 +1435,55 @@ export default function ActivityLogsScreen() {
                 </View>
 
                 {/* Target Box & Actor Grid */}
-                <View className="grid grid-cols-2 gap-2.5 mb-3">
-                  <View className="bg-slate-50 p-3 rounded-xl border border-slate-200/70">
-                    <Text className="text-[10px] font-poppins-semibold text-[#64748b]">
-                      {selectedLogForDetails.category === "USER_REGISTER"
-                        ? "Account Role"
-                        : "Target Enclosure"}
-                    </Text>
-                    <Text className="text-xs font-poppins-bold text-[#0f172a] mt-0.5">
-                      {selectedLogForDetails.targetBoxCode}
-                    </Text>
-                    <Text
-                      className="text-[10px] font-poppins text-[#64748b]"
-                      numberOfLines={1}
+                <View className="flex-row gap-2.5 mb-3">
+                  {isInspectableBoxCode(selectedLogForDetails) ? (
+                    <TouchableOpacity
+                      onPress={() =>
+                        handleInspectBox(selectedLogForDetails.targetBoxCode)
+                      }
+                      activeOpacity={0.8}
+                      className="flex-1 bg-slate-50 hover:bg-[#4d6029]/5 p-3 rounded-xl border border-slate-200/70"
                     >
-                      {selectedLogForDetails.targetBoxName}
-                    </Text>
-                  </View>
+                      <View className="flex-row items-center justify-between">
+                        <Text className="text-[10px] font-poppins-semibold text-[#64748b]">
+                          Target Enclosure
+                        </Text>
+                        <Ionicons
+                          name="open-outline"
+                          size={12}
+                          color="#4d6029"
+                        />
+                      </View>
+                      <Text className="text-xs font-poppins-bold text-[#4d6029] mt-0.5">
+                        {selectedLogForDetails.targetBoxCode}
+                      </Text>
+                      <Text
+                        className="text-[10px] font-poppins text-[#64748b]"
+                        numberOfLines={1}
+                      >
+                        {selectedLogForDetails.targetBoxName}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View className="flex-1 bg-slate-50 p-3 rounded-xl border border-slate-200/70">
+                      <Text className="text-[10px] font-poppins-semibold text-[#64748b]">
+                        {selectedLogForDetails.category === "USER_REGISTER"
+                          ? "Account Role"
+                          : "Target Enclosure"}
+                      </Text>
+                      <Text className="text-xs font-poppins-bold text-[#0f172a] mt-0.5">
+                        {selectedLogForDetails.targetBoxCode}
+                      </Text>
+                      <Text
+                        className="text-[10px] font-poppins text-[#64748b]"
+                        numberOfLines={1}
+                      >
+                        {selectedLogForDetails.targetBoxName}
+                      </Text>
+                    </View>
+                  )}
 
-                  <View className="bg-slate-50 p-3 rounded-xl border border-slate-200/70">
+                  <View className="flex-1 bg-slate-50 p-3 rounded-xl border border-slate-200/70">
                     <Text className="text-[10px] font-poppins-semibold text-[#64748b]">
                       {selectedLogForDetails.category === "USER_REGISTER"
                         ? "Registered User"
@@ -1268,7 +1692,23 @@ export default function ActivityLogsScreen() {
               </ScrollView>
 
               {/* Footer */}
-              <View className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex-row items-center justify-end">
+              <View className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex-row items-center justify-between gap-2">
+                {isInspectableBoxCode(selectedLogForDetails) ? (
+                  <TouchableOpacity
+                    onPress={() =>
+                      handleInspectBox(selectedLogForDetails.targetBoxCode)
+                    }
+                    className="px-4 py-2.5 bg-[#4d6029]/10 border border-[#4d6029]/30 rounded-xl flex-row items-center"
+                  >
+                    <Ionicons name="cube-outline" size={14} color="#4d6029" />
+                    <Text className="text-xs font-poppins-bold text-[#4d6029] ml-1.5">
+                      Inspect {selectedLogForDetails.targetBoxCode}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View />
+                )}
+
                 <TouchableOpacity
                   onPress={handleCloseLogDetails}
                   className="px-5 py-2.5 bg-slate-900 rounded-xl"

@@ -60,28 +60,24 @@ class AuthStateManager {
         STORAGE_KEYS.TOKEN,
       ]);
 
-      let changed = false;
       if (tokenVal && tokenVal !== this.token) {
         this.token = tokenVal;
-        changed = true;
       }
       if (userVal) {
         try {
           const parsed = JSON.parse(userVal);
           if (JSON.stringify(parsed) !== JSON.stringify(this.user)) {
             this.user = parsed;
-            changed = true;
           }
         } catch {
           // ignore corrupted json
         }
       }
       this.isHydrated = true;
-      if (changed) {
-        this.notify();
-      }
+      this.notify();
     } catch {
       this.isHydrated = true;
+      this.notify();
     }
   }
 

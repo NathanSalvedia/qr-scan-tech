@@ -3,7 +3,9 @@ import {
   useSidebarCollapse,
 } from "@/components/sidebar-navigation";
 import { STANDARD_HARDWARE_CATALOG } from "@/constants/distribution-boxes";
+import { useAdminToast } from "@/context/admin-toast-context";
 import { boxService } from "@/services/boxes";
+import { AuditLogItem, logsService } from "@/services/logs";
 import { SubscriberRecord, subscriberService } from "@/services/subscribers";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
@@ -19,6 +21,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -120,6 +123,16 @@ export interface DistributionBox {
   clients: ClientConnection[];
   qrToken: string;
   lastScanned?: string;
+  lastScannedBy?: string;
+  lastScannedAt?: string;
+  latestScanDistanceMeters?: number | null;
+  latestScanLocationVerified?: boolean;
+  latestIssue?: {
+    notes: string;
+    reportedBy?: string;
+    reportedAt?: string;
+    padlockVerified?: boolean;
+  } | null;
   notes?: string;
 }
 
@@ -131,65 +144,63 @@ type CategoryFilter =
   | "NEEDS_TAG"
   | "ISSUE";
 
+const mapApiBox = (b: any): DistributionBox => ({
+  id: b.id,
+  code: b.code,
+  category: b.category,
+  parentCode: b.parentCode || b.parent_code,
+  siteName: b.siteName || b.site_name,
+  address: b.address,
+  mountingType: b.mountingType || b.mounting_type || "Utility Pole",
+  poleNumber: b.poleNumber || b.pole_number || "",
+  latitude: Number(b.latitude) || 8.232,
+  longitude:
+    Number(b.longitude) >= 20 && Number(b.longitude) <= 35
+      ? Number(b.longitude) + 100
+      : Number(b.longitude) || 124.248,
+  status: b.status || "NEEDS_TAG",
+  totalPorts: Number(b.totalPorts || b.total_ports) || 24,
+  activePorts: Array.isArray(b.clients)
+    ? b.clients.filter((c: any) => c.status === "CONNECTED").length
+    : b.portsUsed || 0,
+  equipment: Array.isArray(b.equipment)
+    ? b.equipment
+    : (b.equipmentItems || []).map((name: string, i: number) => ({
+        id: `eq-${i}`,
+        name,
+        type: "Equipment",
+        status: "OPERATIONAL",
+      })),
+  clients: Array.isArray(b.clients) ? b.clients : [],
+  qrToken: b.qrToken || b.qr_token || `ScanOps-Box-${b.code}`,
+  lastScanned: b.lastScanned || b.last_scanned_at || b.lastScannedAt || "Never",
+  lastScannedBy: b.lastScannedBy || b.last_scanned_by,
+  lastScannedAt: b.lastScannedAt || b.last_scanned_at,
+  latestScanDistanceMeters:
+    b.latestScanDistanceMeters !== undefined &&
+    b.latestScanDistanceMeters !== null
+      ? Number(b.latestScanDistanceMeters)
+      : null,
+  latestScanLocationVerified:
+    b.latestScanLocationVerified !== undefined &&
+    b.latestScanLocationVerified !== null
+      ? Boolean(b.latestScanLocationVerified)
+      : undefined,
+  latestIssue: b.latestIssue || null,
+  notes: b.notes || "",
+});
+
 export default function BoxManagementScreen() {
   const [boxes, setBoxes] = useState<DistributionBox[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<CategoryFilter>("ALL");
   const {
     isCollapsed: isSidebarCollapsed,
     toggleSidebar: toggleSidebarCollapse,
   } = useSidebarCollapse();
-
-  const fetchBoxes = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await boxService.getAll();
-      if (res.success && Array.isArray(res.boxes)) {
-        const mapped: DistributionBox[] = res.boxes.map((b: any) => ({
-          id: b.id,
-          code: b.code,
-          category: b.category,
-          parentCode: b.parentCode || b.parent_code,
-          siteName: b.siteName || b.site_name,
-          address: b.address,
-          mountingType: b.mountingType || b.mounting_type || "Utility Pole",
-          poleNumber: b.poleNumber || b.pole_number || "",
-          latitude: Number(b.latitude) || 8.232,
-          longitude:
-            Number(b.longitude) >= 20 && Number(b.longitude) <= 35
-              ? Number(b.longitude) + 100
-              : Number(b.longitude) || 124.248,
-          status: b.status || "NEEDS_TAG",
-          totalPorts: b.totalPorts || b.total_ports || 24,
-          activePorts: Array.isArray(b.clients)
-            ? b.clients.filter((c: any) => c.status === "CONNECTED").length
-            : b.portsUsed || 0,
-          equipment: Array.isArray(b.equipment)
-            ? b.equipment
-            : (b.equipmentItems || []).map((name: string, i: number) => ({
-                id: `eq-${i}`,
-                name,
-                type: "Equipment",
-                status: "OPERATIONAL",
-              })),
-          clients: Array.isArray(b.clients) ? b.clients : [],
-          qrToken: b.qrToken || b.qr_token || `ScanOps-Box-${b.code}`,
-          lastScanned: b.lastScanned || b.last_scanned_at || "Never",
-          notes: b.notes || "",
-        }));
-        setBoxes(mapped);
-      } else {
-        console.warn("[box-management] Failed to fetch boxes:", res.message);
-        setBoxes([]);
-      }
-    } catch (err: any) {
-      console.error("Failed to load boxes:", err);
-      setBoxes([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const { showToast } = useAdminToast();
 
   const { boxCode: initialBoxCode } = useLocalSearchParams<{ boxCode?: string }>();
 
@@ -204,53 +215,44 @@ export default function BoxManagementScreen() {
     "CLIENTS" | "EQUIPMENT" | "LOCATION" | "SCAN_LOGS"
   >("CLIENTS");
   const [modalClientSearch, setModalClientSearch] = useState("");
+  const [boxAuditLogs, setBoxAuditLogs] = useState<AuditLogItem[]>([]);
+  const [loadingBoxLogs, setLoadingBoxLogs] = useState(false);
+  const [copiedInspectorField, setCopiedInspectorField] = useState<
+    "token" | "coords" | null
+  >(null);
 
-  useEffect(() => {
-    let active = true;
-    boxService
-      .getAll()
-      .then((res) => {
-        if (!active) return;
+  // Delete Box confirmation modal state
+  const [boxPendingDelete, setBoxPendingDelete] =
+    useState<DistributionBox | null>(null);
+  const [deleteCodeConfirmInput, setDeleteCodeConfirmInput] = useState("");
+  const [isDeletingBox, setIsDeletingBox] = useState(false);
+  const [deleteBoxError, setDeleteBoxError] = useState<string | null>(null);
+
+  // Client mutation safety state (confirm removal & rollback error feedback)
+  const [pendingRemoveClientPort, setPendingRemoveClientPort] = useState<
+    string | null
+  >(null);
+  const [clientMutationError, setClientMutationError] = useState<string | null>(
+    null,
+  );
+  const [busyClientPorts, setBusyClientPorts] = useState<
+    Record<string, boolean>
+  >({});
+
+  const fetchBoxes = useCallback(
+    async (options?: { focusBoxCode?: string; isInitialLoad?: boolean }) => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const res = await boxService.getAll();
         if (res.success && Array.isArray(res.boxes)) {
-          const mapped: DistributionBox[] = res.boxes.map((b: any) => ({
-            id: b.id,
-            code: b.code,
-            category: b.category,
-            parentCode: b.parentCode || b.parent_code,
-            siteName: b.siteName || b.site_name,
-            address: b.address,
-            mountingType: b.mountingType || b.mounting_type || "Utility Pole",
-            poleNumber: b.poleNumber || b.pole_number || "",
-            latitude: Number(b.latitude) || 8.232,
-            longitude:
-              Number(b.longitude) >= 20 && Number(b.longitude) <= 35
-                ? Number(b.longitude) + 100
-                : Number(b.longitude) || 124.248,
-            status: b.status || "NEEDS_TAG",
-            totalPorts: b.totalPorts || b.total_ports || 24,
-            activePorts: Array.isArray(b.clients)
-              ? b.clients.filter((c: any) => c.status === "CONNECTED").length
-              : b.portsUsed || 0,
-            equipment: Array.isArray(b.equipment)
-              ? b.equipment
-              : (b.equipmentItems || []).map((name: string, i: number) => ({
-                  id: `eq-${i}`,
-                  name,
-                  type: "Equipment",
-                  status: "OPERATIONAL",
-                })),
-            clients: Array.isArray(b.clients) ? b.clients : [],
-            qrToken: b.qrToken || b.qr_token || `ScanOps-Box-${b.code}`,
-            lastScanned: b.lastScanned || b.last_scanned_at || "Never",
-            notes: b.notes || "",
-          }));
+          const mapped = res.boxes.map(mapApiBox);
           setBoxes(mapped);
 
-          // Automatically open Box Inspector modal when deep-linked from Dashboard Map (?boxCode=...)
-          if (initialBoxCode) {
-            const target = String(initialBoxCode).trim().toUpperCase();
+          if (options?.focusBoxCode) {
+            const target = String(options.focusBoxCode).trim().toUpperCase();
             const matched = mapped.find(
-              (b) => String(b.code).trim().toUpperCase() === target
+              (b) => String(b.code).trim().toUpperCase() === target,
             );
             if (matched) {
               setSearchQuery(matched.code);
@@ -259,14 +261,71 @@ export default function BoxManagementScreen() {
             }
           }
         } else {
-          console.warn("[box-management] Failed to fetch boxes:", res.message);
+          const errMsg =
+            res.message ||
+            "Could not reach the server to load distribution boxes.";
+          console.warn("[box-management] Failed to fetch boxes:", errMsg);
+          setLoadError(errMsg);
+          if (options?.isInitialLoad) {
+            setBoxes([]);
+          }
+        }
+      } catch (err: any) {
+        const errMsg =
+          err?.message ||
+          "Network error while loading distribution boxes. Please retry.";
+        console.error("Failed to load boxes:", err);
+        setLoadError(errMsg);
+        if (options?.isInitialLoad) {
+          setBoxes([]);
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let active = true;
+    boxService
+      .getAll()
+      .then((res) => {
+        if (!active) return;
+        if (res.success && Array.isArray(res.boxes)) {
+          const mapped = res.boxes.map(mapApiBox);
+          setBoxes(mapped);
+          setLoadError(null);
+
+          // Automatically open Box Inspector modal when deep-linked from Dashboard Map (?boxCode=...)
+          if (initialBoxCode) {
+            const target = String(initialBoxCode).trim().toUpperCase();
+            const matched = mapped.find(
+              (b) => String(b.code).trim().toUpperCase() === target,
+            );
+            if (matched) {
+              setSearchQuery(matched.code);
+              setActiveDetailsTab("CLIENTS");
+              setSelectedBoxForDetails(matched);
+            }
+          }
+        } else {
+          const errMsg =
+            res.message ||
+            "Could not reach the server to load distribution boxes.";
+          console.warn("[box-management] Failed to fetch boxes:", errMsg);
+          setLoadError(errMsg);
           setBoxes([]);
         }
         setLoading(false);
       })
-      .catch((err) => {
+      .catch((err: any) => {
         if (!active) return;
+        const errMsg =
+          err?.message ||
+          "Network error while loading distribution boxes. Please retry.";
         console.error("Failed to load boxes:", err);
+        setLoadError(errMsg);
         setBoxes([]);
         setLoading(false);
       });
@@ -276,13 +335,85 @@ export default function BoxManagementScreen() {
     };
   }, [initialBoxCode]);
 
+  useEffect(() => {
+    const targetCode = selectedBoxForDetails?.code?.trim().toUpperCase();
+    if (!targetCode || activeDetailsTab !== "SCAN_LOGS") return;
+
+    let active = true;
+    logsService
+      .getAll({ limit: 50 })
+      .then((res) => {
+        if (!active) return;
+        if (res.success && Array.isArray(res.logs)) {
+          const matching = res.logs
+            .filter(
+              (log) =>
+                String(log.targetBoxCode || "").trim().toUpperCase() ===
+                targetCode,
+            )
+            .slice(0, 8);
+          setBoxAuditLogs(matching);
+        } else {
+          setBoxAuditLogs([]);
+        }
+        setLoadingBoxLogs(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setBoxAuditLogs([]);
+        setLoadingBoxLogs(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedBoxForDetails?.code, activeDetailsTab]);
+
+  const handleCopyInspectorText = async (
+    value: string,
+    field: "token" | "coords",
+  ) => {
+    try {
+      if (
+        Platform.OS === "web" &&
+        typeof navigator !== "undefined" &&
+        navigator.clipboard?.writeText
+      ) {
+        await navigator.clipboard.writeText(value);
+      }
+      setCopiedInspectorField(field);
+      setTimeout(() => {
+        setCopiedInspectorField((cur) => (cur === field ? null : cur));
+      }, 2000);
+    } catch {
+      // Ignore clipboard failures on restricted contexts
+    }
+  };
+
   // Form State for Registering New Box
+  const { width: windowWidth } = useWindowDimensions();
+  const isWideModal = windowWidth >= 820;
+
+  type RegisterFormErrors = {
+    code?: string;
+    parentCode?: string;
+    siteName?: string;
+    address?: string;
+    coordinates?: string;
+    equipment?: string;
+    ports?: string;
+  };
+
   const [newCode, setNewCode] = useState("");
   const [newCategory, setNewCategory] = useState<"MAIN_BOX" | "SUB_BOX">(
     "SUB_BOX",
   );
   const [newParentCode, setNewParentCode] = useState("");
   const [isParentDropdownOpen, setIsParentDropdownOpen] = useState(false);
+  const [hasManuallyPickedParent, setHasManuallyPickedParent] = useState(false);
+  const [parentAutoMatchedInfo, setParentAutoMatchedInfo] = useState<
+    string | null
+  >(null);
   const [newSiteName, setNewSiteName] = useState("");
   const [newAddress, setNewAddress] = useState("");
   const [newMountingType, setNewMountingType] = useState<
@@ -292,8 +423,8 @@ export default function BoxManagementScreen() {
   const [newLongitude, setNewLongitude] = useState("");
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [geocodingStatus, setGeocodingStatus] = useState<string | null>(null);
+  const [newNotes, setNewNotes] = useState("");
   const [newPorts, setNewPorts] = useState("");
-  const [isPortsDropdownOpen, setIsPortsDropdownOpen] = useState(false);
   const [newSelectedEquipment, setNewSelectedEquipment] = useState<string[]>(
     [],
   );
@@ -301,8 +432,19 @@ export default function BoxManagementScreen() {
   const [customEquipmentInput, setCustomEquipmentInput] = useState("");
   const [equipmentCatalogFilter, setEquipmentCatalogFilter] =
     useState<string>("ALL");
+  const [formErrors, setFormErrors] = useState<RegisterFormErrors>({});
+  const [formSubmitError, setFormSubmitError] = useState<string | null>(null);
+  const [isSubmittingBox, setIsSubmittingBox] = useState(false);
+  const [confirmDiscardRegister, setConfirmDiscardRegister] = useState(false);
 
   // Connect New Client Modal State
+  type ClientFormErrors = {
+    port?: string;
+    account?: string;
+    name?: string;
+    type?: string;
+    plan?: string;
+  };
   const [isAddClientModalOpen, setIsAddClientModalOpen] = useState(false);
   const [newClientPort, setNewClientPort] = useState("");
   const [newClientAccount, setNewClientAccount] = useState("");
@@ -318,12 +460,25 @@ export default function BoxManagementScreen() {
   const [customPlanSpeed, setCustomPlanSpeed] = useState("");
   const [subscriberPlanFilter, setSubscriberPlanFilter] =
     useState<string>("ALL");
+  const [clientFormErrors, setClientFormErrors] = useState<ClientFormErrors>(
+    {},
+  );
+
+  const clearClientFormError = (field: keyof ClientFormErrors) => {
+    setClientFormErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const handleCustomPlanSpeedChange = (val: string) => {
     const clean = val.replace(/\D/g, "");
     setCustomPlanSpeed(clean);
     if (clean) {
       setNewClientPlan(`${clean} Mbps Fiber Plan`);
+      clearClientFormError("plan");
     } else {
       setNewClientPlan("");
     }
@@ -510,6 +665,9 @@ export default function BoxManagementScreen() {
         setCustomPlanSpeed("");
       }
     }
+    setClientFormErrors((prev) => ({
+      ...(prev.port ? { port: prev.port } : {}),
+    }));
     setIsSubscriberDirectoryOpen(false);
   };
 
@@ -517,16 +675,9 @@ export default function BoxManagementScreen() {
     if (!selectedBoxForDetails) return;
     const available = getAvailablePorts(selectedBoxForDetails);
     if (available.length === 0) {
-      if (Platform.OS === "web") {
-        window.alert(
-          "Capacity Full: All ports on this distribution box are currently occupied.",
-        );
-      } else {
-        Alert.alert(
-          "Capacity Full",
-          "All ports on this distribution box are currently occupied.",
-        );
-      }
+      setClientMutationError(
+        "Capacity Full: All ports on this distribution box are currently occupied.",
+      );
       return;
     }
     const defaultPort =
@@ -550,6 +701,7 @@ export default function BoxManagementScreen() {
     setNewClientType("");
     setNewClientPlan("");
     setCustomPlanSpeed("");
+    setClientFormErrors({});
 
     setIsClientPortDropdownOpen(false);
     setIsClientTypeDropdownOpen(false);
@@ -561,60 +713,34 @@ export default function BoxManagementScreen() {
   };
 
   const handleQueueForFieldTech = () => {
+    const errors: ClientFormErrors = {};
     if (!newClientAccount.trim()) {
-      const msg = "Please enter a 10-digit subscriber account number.";
-      if (Platform.OS === "web") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Validation Error", msg);
+      errors.account = "Enter a 10-digit subscriber account number.";
+    } else {
+      const existingSubscriberConn =
+        getExistingSubscriberConnection(newClientAccount);
+      if (existingSubscriberConn) {
+        errors.account = `Already connected on ${existingSubscriberConn.boxCode} · ${existingSubscriberConn.port} (${existingSubscriberConn.clientName}).`;
       }
-      return;
     }
     if (!newClientName.trim()) {
-      const msg = "Please enter a customer or business name.";
-      if (Platform.OS === "web") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Validation Error", msg);
-      }
-      return;
+      errors.name = "Enter a customer or business name.";
     }
-
-    const existingSubscriberConn =
-      getExistingSubscriberConnection(newClientAccount);
-    if (existingSubscriberConn) {
-      const msg = `Account ${newClientAccount.trim()} (${existingSubscriberConn.clientName}) is already connected on ${existingSubscriberConn.boxCode} · ${existingSubscriberConn.port}.`;
-      if (Platform.OS === "web") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Duplicate Subscriber Assignment", msg);
-      }
-      return;
-    }
-
     if (!newClientType) {
-      const msg = "Please select a Subscriber Type (Residential or Commercial).";
-      if (Platform.OS === "web") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Validation Error", msg);
-      }
-      return;
+      errors.type = "Select Residential or Commercial.";
     }
-
     const effectivePlan = customPlanSpeed.trim()
       ? `${customPlanSpeed.trim()} Mbps Fiber Plan`
       : newClientPlan;
-
     if (!effectivePlan) {
-      const msg = "Please select a Subscriber Plan or enter a Custom Speed (Mbps).";
-      if (Platform.OS === "web") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Validation Error", msg);
-      }
+      errors.plan = "Select a subscriber plan or enter a custom speed (Mbps).";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setClientFormErrors(errors);
       return;
     }
+    setClientFormErrors({});
 
     const cleanAccount = newClientAccount.trim().toUpperCase();
     const cleanName = newClientName.trim();
@@ -651,89 +777,46 @@ export default function BoxManagementScreen() {
       })
       .catch((err) => console.warn("Error queueing subscriber work order:", err));
 
-    const confirmMsg = `${cleanName} (${cleanAccount}) has been queued in the Central Directory as a Pending Installation Work Order. Field Technicians can now assign their physical drop-wire port on-site.`;
-    if (Platform.OS === "web") {
-      window.alert(confirmMsg);
-    } else {
-      Alert.alert("Work Order Queued", confirmMsg);
-    }
+    showToast({
+      title: "Work Order Queued",
+      description: `${cleanName} (${cleanAccount}) queued as Pending Installation for field technicians.`,
+      category: "BOX_UPDATE",
+      targetBoxCode: selectedBoxForDetails?.code,
+    });
   };
 
   const handleSaveNewClient = () => {
     if (!selectedBoxForDetails) return;
+    const errors: ClientFormErrors = {};
     const targetPortNum = extractPortNumber(newClientPort);
+
     if (!targetPortNum) {
-      if (Platform.OS === "web") {
-        window.alert("Please select an available optical port.");
-      } else {
-        Alert.alert(
-          "Validation Error",
-          "Please select an available optical port.",
-        );
+      errors.port = "Select an available optical port.";
+    } else {
+      const alreadyOnTargetPort = selectedBoxForDetails.clients.find(
+        (c) => extractPortNumber(c.port) === targetPortNum,
+      );
+      if (alreadyOnTargetPort) {
+        errors.port = `${formatPortLabel(targetPortNum)} is occupied by ${alreadyOnTargetPort.name}. Pick a free port.`;
       }
-      return;
     }
 
-    const alreadyOnTargetPort = selectedBoxForDetails.clients.find(
-      (c) => extractPortNumber(c.port) === targetPortNum,
-    );
-    if (alreadyOnTargetPort) {
-      const msg = `${formatPortLabel(targetPortNum)} is already occupied by ${alreadyOnTargetPort.name}. Please select an available port.`;
-      if (Platform.OS === "web") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Port Occupied", msg);
+    if (!newClientAccount.trim()) {
+      errors.account = "Enter a subscriber account number.";
+    } else {
+      const existingSubscriberConn =
+        getExistingSubscriberConnection(newClientAccount);
+      if (existingSubscriberConn) {
+        errors.account = `Already connected on ${existingSubscriberConn.boxCode} · ${existingSubscriberConn.port} (${existingSubscriberConn.clientName}).`;
       }
-      return;
     }
 
     if (!newClientName.trim()) {
-      if (Platform.OS === "web") {
-        window.alert("Please enter a customer or business name.");
-      } else {
-        Alert.alert(
-          "Validation Error",
-          "Please enter a customer or business name.",
-        );
-      }
-      return;
-    }
-    if (!newClientAccount.trim()) {
-      if (Platform.OS === "web") {
-        window.alert("Please enter a subscriber account number.");
-      } else {
-        Alert.alert(
-          "Validation Error",
-          "Please enter a subscriber account number.",
-        );
-      }
-      return;
-    }
-
-    const existingSubscriberConn =
-      getExistingSubscriberConnection(newClientAccount);
-    if (existingSubscriberConn) {
-      const msg = `Account ${newClientAccount.trim()} (${existingSubscriberConn.clientName}) is already connected on ${existingSubscriberConn.boxCode} · ${existingSubscriberConn.port}.`;
-      if (Platform.OS === "web") {
-        window.alert(msg);
-      } else {
-        Alert.alert("Duplicate Subscriber Assignment", msg);
-      }
-      return;
+      errors.name = "Enter a customer or business name.";
     }
 
     if (!newClientType) {
-      if (Platform.OS === "web") {
-        window.alert(
-          "Please select a Subscriber Type (Residential or Commercial).",
-        );
-      } else {
-        Alert.alert(
-          "Validation Error",
-          "Please select a Subscriber Type (Residential or Commercial).",
-        );
-      }
-      return;
+      errors.type = "Select Residential or Commercial.";
     }
 
     const effectivePlan = customPlanSpeed.trim()
@@ -741,18 +824,14 @@ export default function BoxManagementScreen() {
       : newClientPlan;
 
     if (!effectivePlan) {
-      if (Platform.OS === "web") {
-        window.alert(
-          "Please select a Subscriber Plan or enter a Custom Speed (Mbps).",
-        );
-      } else {
-        Alert.alert(
-          "Validation Error",
-          "Please select a Subscriber Plan or enter a Custom Speed (Mbps).",
-        );
-      }
+      errors.plan = "Select a subscriber plan or enter a custom speed (Mbps).";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setClientFormErrors(errors);
       return;
     }
+    setClientFormErrors({});
 
     const normalizedPortLabel = formatPortLabel(targetPortNum);
     const cleanAccount = newClientAccount.trim().toUpperCase();
@@ -781,6 +860,10 @@ export default function BoxManagementScreen() {
       activePorts: updatedActivePorts,
     };
 
+    const previousBox = selectedBoxForDetails;
+    const previousDirectory = liveDirectory;
+
+    setClientMutationError(null);
     setSelectedBoxForDetails(updatedBox);
     setBoxes((prev) =>
       prev.map((b) => (b.id === updatedBox.id ? updatedBox : b)),
@@ -806,16 +889,51 @@ export default function BoxManagementScreen() {
     setCustomPlanSpeed("");
     setMatchedSubscriber(null);
 
-    // Persist to backend
+    // Persist to backend with rollback on failure
     boxService
-      .assignClient(selectedBoxForDetails.id, {
+      .assignClient(previousBox.id, {
         port: normalizedPortLabel,
         accountNumber: cleanAccount,
         name: cleanName,
         clientType: newClientType,
         plan: effectivePlan,
       })
-      .catch((err) => console.error("Error saving client:", err));
+      .then((res) => {
+        if (!res.success) {
+          setSelectedBoxForDetails((cur) =>
+            cur?.id === previousBox.id ? previousBox : cur,
+          );
+          setBoxes((prev) =>
+            prev.map((b) => (b.id === previousBox.id ? previousBox : b)),
+          );
+          setLiveDirectory(previousDirectory);
+          setClientMutationError(
+            res.message ||
+              `Failed to assign ${cleanName} to ${normalizedPortLabel}. Changes were reverted.`,
+          );
+        } else {
+          showToast({
+            title: "Subscriber Connected",
+            description: `${cleanName} assigned to ${previousBox.code} · ${normalizedPortLabel}.`,
+            category: "BOX_UPDATE",
+            targetBoxCode: previousBox.code,
+          });
+        }
+      })
+      .catch((err) => {
+        console.error("Error saving client:", err);
+        setSelectedBoxForDetails((cur) =>
+          cur?.id === previousBox.id ? previousBox : cur,
+        );
+        setBoxes((prev) =>
+          prev.map((b) => (b.id === previousBox.id ? previousBox : b)),
+        );
+        setLiveDirectory(previousDirectory);
+        setClientMutationError(
+          err?.message ||
+            `Network error assigning ${cleanName} to ${normalizedPortLabel}. Changes were reverted.`,
+        );
+      });
   };
 
   const handleCloseAddClientModal = () => {
@@ -826,16 +944,21 @@ export default function BoxManagementScreen() {
     setNewClientPlan("");
     setCustomPlanSpeed("");
     setMatchedSubscriber(null);
+    setClientFormErrors({});
     setIsClientPortDropdownOpen(false);
     setIsClientTypeDropdownOpen(false);
     setIsClientPlanDropdownOpen(false);
     setIsSubscriberDirectoryOpen(false);
   };
 
-  const handleToggleClientStatus = (port: string) => {
+  const handleToggleClientStatus = async (port: string) => {
     if (!selectedBoxForDetails) return;
+    const portKey = String(extractPortNumber(port));
+    if (busyClientPorts[portKey]) return;
+
+    const previousBox = selectedBoxForDetails;
     const targetNum = extractPortNumber(port);
-    const updatedClients = selectedBoxForDetails.clients.map((c) => {
+    const updatedClients = previousBox.clients.map((c) => {
       if (extractPortNumber(c.port) === targetNum) {
         return {
           ...c,
@@ -852,29 +975,65 @@ export default function BoxManagementScreen() {
     ).length;
 
     const updatedBox: DistributionBox = {
-      ...selectedBoxForDetails,
+      ...previousBox,
       clients: updatedClients,
       activePorts: updatedActivePorts,
     };
 
+    setClientMutationError(null);
+    setBusyClientPorts((prev) => ({ ...prev, [portKey]: true }));
     setSelectedBoxForDetails(updatedBox);
     setBoxes((prev) =>
       prev.map((b) => (b.id === updatedBox.id ? updatedBox : b)),
     );
 
-    // Persist to backend
-    boxService
-      .toggleClientStatus(selectedBoxForDetails.id, port)
-      .catch((err) => console.error("Error toggling client status:", err));
+    try {
+      const res = await boxService.toggleClientStatus(previousBox.id, port);
+      if (!res.success) {
+        setSelectedBoxForDetails((cur) =>
+          cur?.id === previousBox.id ? previousBox : cur,
+        );
+        setBoxes((prev) =>
+          prev.map((b) => (b.id === previousBox.id ? previousBox : b)),
+        );
+        setClientMutationError(
+          res.message ||
+            `Failed to update status for ${port}. Reverted to previous state.`,
+        );
+      }
+    } catch (err: any) {
+      console.error("Error toggling client status:", err);
+      setSelectedBoxForDetails((cur) =>
+        cur?.id === previousBox.id ? previousBox : cur,
+      );
+      setBoxes((prev) =>
+        prev.map((b) => (b.id === previousBox.id ? previousBox : b)),
+      );
+      setClientMutationError(
+        err?.message ||
+          `Network error updating ${port}. Reverted to previous state.`,
+      );
+    } finally {
+      setBusyClientPorts((prev) => {
+        const next = { ...prev };
+        delete next[portKey];
+        return next;
+      });
+    }
   };
 
-  const handleRemoveClient = (port: string) => {
+  const handleRemoveClient = async (port: string) => {
     if (!selectedBoxForDetails) return;
+    const portKey = String(extractPortNumber(port));
+    if (busyClientPorts[portKey]) return;
+
+    const previousBox = selectedBoxForDetails;
+    const previousDirectory = liveDirectory;
     const targetNum = extractPortNumber(port);
-    const removedClient = selectedBoxForDetails.clients.find(
+    const removedClient = previousBox.clients.find(
       (c) => extractPortNumber(c.port) === targetNum,
     );
-    const updatedClients = selectedBoxForDetails.clients.filter(
+    const updatedClients = previousBox.clients.filter(
       (c) => extractPortNumber(c.port) !== targetNum,
     );
     const updatedActivePorts = updatedClients.filter(
@@ -882,11 +1041,14 @@ export default function BoxManagementScreen() {
     ).length;
 
     const updatedBox: DistributionBox = {
-      ...selectedBoxForDetails,
+      ...previousBox,
       clients: updatedClients,
       activePorts: updatedActivePorts,
     };
 
+    setPendingRemoveClientPort(null);
+    setClientMutationError(null);
+    setBusyClientPorts((prev) => ({ ...prev, [portKey]: true }));
     setSelectedBoxForDetails(updatedBox);
     setBoxes((prev) =>
       prev.map((b) => (b.id === updatedBox.id ? updatedBox : b)),
@@ -911,10 +1073,113 @@ export default function BoxManagementScreen() {
       );
     }
 
-    // Persist to backend
-    boxService
-      .removeClient(selectedBoxForDetails.id, port)
-      .catch((err) => console.error("Error removing client:", err));
+    try {
+      const res = await boxService.removeClient(previousBox.id, port);
+      if (!res.success) {
+        setSelectedBoxForDetails((cur) =>
+          cur?.id === previousBox.id ? previousBox : cur,
+        );
+        setBoxes((prev) =>
+          prev.map((b) => (b.id === previousBox.id ? previousBox : b)),
+        );
+        setLiveDirectory(previousDirectory);
+        setClientMutationError(
+          res.message ||
+            `Failed to remove ${removedClient?.name || port}. Reverted to previous state.`,
+        );
+      }
+    } catch (err: any) {
+      console.error("Error removing client:", err);
+      setSelectedBoxForDetails((cur) =>
+        cur?.id === previousBox.id ? previousBox : cur,
+      );
+      setBoxes((prev) =>
+        prev.map((b) => (b.id === previousBox.id ? previousBox : b)),
+      );
+      setLiveDirectory(previousDirectory);
+      setClientMutationError(
+        err?.message ||
+          `Network error removing ${removedClient?.name || port}. Reverted to previous state.`,
+      );
+    } finally {
+      setBusyClientPorts((prev) => {
+        const next = { ...prev };
+        delete next[portKey];
+        return next;
+      });
+    }
+  };
+
+  const handleOpenDeleteBoxModal = (box: DistributionBox) => {
+    setBoxPendingDelete(box);
+    setDeleteCodeConfirmInput("");
+    setDeleteBoxError(null);
+    setIsDeletingBox(false);
+  };
+
+  const handleCloseDeleteBoxModal = () => {
+    if (isDeletingBox) return;
+    setBoxPendingDelete(null);
+    setDeleteCodeConfirmInput("");
+    setDeleteBoxError(null);
+  };
+
+  const handleConfirmDeleteBox = async () => {
+    if (!boxPendingDelete || isDeletingBox) return;
+    const targetBox = boxPendingDelete;
+    const childSubBoxes = boxes.filter(
+      (b) =>
+        b.category === "SUB_BOX" &&
+        b.parentCode?.trim().toUpperCase() ===
+          targetBox.code.trim().toUpperCase(),
+    );
+    const requiresCodeConfirmation =
+      targetBox.clients.length > 0 || childSubBoxes.length > 0;
+
+    if (
+      requiresCodeConfirmation &&
+      deleteCodeConfirmInput.trim().toUpperCase() !==
+        targetBox.code.trim().toUpperCase()
+    ) {
+      setDeleteBoxError(
+        `Type "${targetBox.code}" exactly to confirm deleting this active box.`,
+      );
+      return;
+    }
+
+    setIsDeletingBox(true);
+    setDeleteBoxError(null);
+
+    try {
+      const res = await boxService.delete(targetBox.id);
+      if (res.success) {
+        setBoxes((prev) =>
+          prev
+            .filter((b) => b.id !== targetBox.id)
+            .map((b) =>
+              b.parentCode?.trim().toUpperCase() ===
+              targetBox.code.trim().toUpperCase()
+                ? { ...b, parentCode: undefined }
+                : b,
+            ),
+        );
+        if (selectedBoxForDetails?.id === targetBox.id) {
+          setSelectedBoxForDetails(null);
+          setModalClientSearch("");
+        }
+        if (selectedBoxForQR?.id === targetBox.id) {
+          setSelectedBoxForQR(null);
+        }
+        setBoxPendingDelete(null);
+        setDeleteCodeConfirmInput("");
+      } else {
+        setDeleteBoxError(res.message || "Failed to delete distribution box.");
+      }
+    } catch (err: any) {
+      setDeleteBoxError(err?.message || "Failed to delete distribution box.");
+    } finally {
+      setIsDeletingBox(false);
+    }
   };
 
   // Auto-generate next sequential Box Code (e.g. DB-MN-03 or DB-SB-07)
@@ -934,6 +1199,67 @@ export default function BoxManagementScreen() {
     return `${prefix}${nextNum < 10 ? "0" : ""}${nextNum}`;
   };
 
+  const clearFormError = (field: keyof RegisterFormErrors) => {
+    setFormErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    if (formSubmitError) setFormSubmitError(null);
+  };
+
+  const getDuplicateBoxByCode = (codeStr: string) => {
+    const normalized = codeStr.trim().toUpperCase();
+    if (!normalized) return null;
+    return (
+      boxes.find(
+        (b) =>
+          b.code.trim().toUpperCase() === normalized &&
+          (!editingBox || b.id !== editingBox.id),
+      ) || null
+    );
+  };
+
+  const maybeAutoMatchParent = (latStr: string, lonStr: string) => {
+    if (newCategory !== "SUB_BOX" || hasManuallyPickedParent) return;
+    const closest = getClosestMainBox(latStr, lonStr);
+    if (closest) {
+      setNewParentCode(closest.box.code);
+      setParentAutoMatchedInfo(
+        `Auto-matched nearest (${closest.distanceKm.toFixed(2)} km)`,
+      );
+      clearFormError("parentCode");
+    }
+  };
+
+  const parseCoordinatePairInput = (
+    raw: string,
+  ): { lat: string; lon: string } | null => {
+    // Support Google Maps URLs like .../@8.225210,124.239519,17z
+    const mapsMatch = raw.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    if (mapsMatch) {
+      return { lat: mapsMatch[1], lon: mapsMatch[2] };
+    }
+    if (
+      raw.includes(",") ||
+      (raw.includes(" ") && raw.trim().split(/\s+/).length === 2)
+    ) {
+      const parts = raw
+        .split(/[,\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        !isNaN(Number(parts[0])) &&
+        !isNaN(Number(parts[1]))
+      ) {
+        return { lat: parts[0], lon: parts[1] };
+      }
+    }
+    return null;
+  };
+
   const handleAutoDetectCoordinates = async () => {
     const site = newSiteName.trim();
     const addr = newAddress.trim();
@@ -944,7 +1270,7 @@ export default function BoxManagementScreen() {
     }
 
     setIsGeocoding(true);
-    setGeocodingStatus("Searching Iligan landmarks & address...");
+    setGeocodingStatus("Looking up address coordinates...");
 
     const normalizedAddress = addr
       .replace(/\bbro\b\.?/gi, "Brother")
@@ -1000,24 +1326,18 @@ export default function BoxManagementScreen() {
       if (matchedResult) {
         setNewLatitude(matchedResult.lat);
         setNewLongitude(matchedResult.lon);
-        setGeocodingStatus(`Auto-detected: ${matchedResult.name}`);
-
-        // Smart proximity suggestion for Feeder Parent
-        if (newCategory === "SUB_BOX") {
-          const closest = getClosestMainBox(matchedResult.lat, matchedResult.lon);
-          if (closest) {
-            setNewParentCode(closest.code);
-          }
-        }
+        setGeocodingStatus(`Found: ${matchedResult.name}`);
+        clearFormError("coordinates");
+        maybeAutoMatchParent(matchedResult.lat, matchedResult.lon);
       } else {
         setGeocodingStatus(
-          "⚠️ Location not found on map — please enter GPS coordinates manually",
+          "Location not found — enter GPS coordinates manually or paste a lat, lng pair",
         );
       }
     } catch (err) {
       console.warn("Geocoding lookup error:", err);
       setGeocodingStatus(
-        "Lookup unavailable — please enter GPS coordinates manually",
+        "Lookup unavailable — enter GPS coordinates manually",
       );
     } finally {
       setIsGeocoding(false);
@@ -1025,66 +1345,173 @@ export default function BoxManagementScreen() {
   };
 
   const handleLatitudeChange = (val: string) => {
-    // If user pastes "8.223293, 124.243392" or "8.223293 124.243392"
-    if (
-      val.includes(",") ||
-      (val.includes(" ") && val.trim().split(/\s+/).length === 2)
-    ) {
-      const parts = val
-        .split(/[,\s]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (
-        parts.length >= 2 &&
-        !isNaN(Number(parts[0])) &&
-        !isNaN(Number(parts[1]))
-      ) {
-        setNewLatitude(parts[0]);
-        setNewLongitude(parts[1]);
-        setGeocodingStatus("Coordinates pasted and separated");
-
-        // Smart proximity suggestion for Feeder Parent
-        if (newCategory === "SUB_BOX") {
-          const closest = getClosestMainBox(parts[0], parts[1]);
-          if (closest) {
-            setNewParentCode(closest.code);
-          }
-        }
-        return;
-      }
+    clearFormError("coordinates");
+    const parsedPair = parseCoordinatePairInput(val);
+    if (parsedPair) {
+      setNewLatitude(parsedPair.lat);
+      setNewLongitude(parsedPair.lon);
+      setGeocodingStatus("Coordinates pasted and separated");
+      maybeAutoMatchParent(parsedPair.lat, parsedPair.lon);
+      return;
     }
     setNewLatitude(val);
   };
 
-  const handleAddressChange = (text: string) => {
-    setNewAddress(text);
+  const handleLongitudeChange = (val: string) => {
+    clearFormError("coordinates");
+    const parsedPair = parseCoordinatePairInput(val);
+    if (parsedPair) {
+      setNewLatitude(parsedPair.lat);
+      setNewLongitude(parsedPair.lon);
+      setGeocodingStatus("Coordinates pasted and separated");
+      maybeAutoMatchParent(parsedPair.lat, parsedPair.lon);
+      return;
+    }
+    setNewLongitude(val);
   };
 
-  // Find closest Main Box to the given coordinates
+  const handleAddressChange = (text: string) => {
+    setNewAddress(text);
+    clearFormError("address");
+  };
+
+  // Find closest Main Box to the given coordinates with Haversine distance (km)
   const getClosestMainBox = (latStr: string, lonStr: string) => {
     const lat = parseFloat(latStr);
     const lon = parseFloat(lonStr);
     if (isNaN(lat) || isNaN(lon)) return null;
 
     const mainBoxes = boxes.filter(
-      (b) => b.category === "MAIN_BOX" && !isNaN(Number(b.latitude)) && !isNaN(Number(b.longitude))
+      (b) =>
+        b.category === "MAIN_BOX" &&
+        !isNaN(Number(b.latitude)) &&
+        !isNaN(Number(b.longitude)),
     );
     if (mainBoxes.length === 0) return null;
 
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const haversineKm = (
+      lat1: number,
+      lon1: number,
+      lat2: number,
+      lon2: number,
+    ) => {
+      const R = 6371;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) *
+          Math.cos(toRad(lat2)) *
+          Math.sin(dLon / 2) *
+          Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
     let closest = mainBoxes[0];
-    let minDistance = Infinity;
+    let minDistanceKm = Infinity;
 
     mainBoxes.forEach((b) => {
-      const dLat = Number(b.latitude) - lat;
-      const dLon = Number(b.longitude) - lon;
-      const distSq = dLat * dLat + dLon * dLon;
-      if (distSq < minDistance) {
-        minDistance = distSq;
+      const distKm = haversineKm(lat, lon, Number(b.latitude), Number(b.longitude));
+      if (distKm < minDistanceKm) {
+        minDistanceKm = distKm;
         closest = b;
       }
     });
 
-    return closest;
+    return { box: closest, distanceKm: minDistanceKm };
+  };
+
+  const STANDARD_BOX_KITS: Record<
+    "MAIN_BOX" | "SUB_BOX",
+    { equipment: string[]; defaultPorts: string }
+  > = {
+    MAIN_BOX: {
+      equipment: [
+        "PLC Optical Splitter",
+        "Fiber Optic Adapters / Couplers",
+        "Splice Tray",
+        "Mid-span Access Ports / Main Cable Entry",
+        "IP65/IP66 Weatherproof Enclosure",
+      ],
+      defaultPorts: "32",
+    },
+    SUB_BOX: {
+      equipment: [
+        "PLC Optical Splitter",
+        "Splice Holder / Fusion Sleeves",
+        "Cable Glands / Waterproof Seals",
+        "Key Lock System / Padlock Hasp",
+        "Pole Mounting Kit / Wall Mount Bracket",
+      ],
+      defaultPorts: "16",
+    },
+  };
+
+  const handleApplyStandardKit = () => {
+    const kit = STANDARD_BOX_KITS[newCategory];
+    setNewSelectedEquipment(kit.equipment);
+    if (!newPorts || !getDynamicPortOptions(newCategory, kit.equipment).some((o) => o.value === newPorts)) {
+      setNewPorts(kit.defaultPorts);
+    }
+    clearFormError("equipment");
+    clearFormError("ports");
+  };
+
+  const handleQuickAddPlcSplitter = () => {
+    const updated = newSelectedEquipment.includes("PLC Optical Splitter")
+      ? newSelectedEquipment
+      : ["PLC Optical Splitter", ...newSelectedEquipment];
+    setNewSelectedEquipment(updated);
+    if (!newPorts) {
+      setNewPorts(newCategory === "MAIN_BOX" ? "32" : "16");
+    }
+    clearFormError("equipment");
+    clearFormError("ports");
+  };
+
+  const isRegisterFormDirty = (() => {
+    if (editingBox) {
+      return (
+        newCode.trim().toUpperCase() !== editingBox.code.trim().toUpperCase() ||
+        newCategory !== editingBox.category ||
+        newSiteName.trim() !== (editingBox.siteName || "").trim() ||
+        newAddress.trim() !== (editingBox.address || "").trim() ||
+        newMountingType !== (editingBox.mountingType || "Utility Pole") ||
+        newLatitude.trim() !== String(editingBox.latitude ?? "") ||
+        newLongitude.trim() !== String(editingBox.longitude ?? "") ||
+        newNotes.trim() !== (editingBox.notes || "").trim() ||
+        newPorts !== String(editingBox.totalPorts || 8)
+      );
+    }
+    return Boolean(
+      newSiteName.trim() ||
+        newAddress.trim() ||
+        newLatitude.trim() ||
+        newLongitude.trim() ||
+        newNotes.trim() ||
+        newSelectedEquipment.length > 0 ||
+        newPorts.trim(),
+    );
+  })();
+
+  const closeRegisterModalImmediately = () => {
+    setIsRegisterModalOpen(false);
+    setEditingBox(null);
+    setConfirmDiscardRegister(false);
+    setFormErrors({});
+    setFormSubmitError(null);
+    setIsParentDropdownOpen(false);
+    setIsEquipmentDropdownOpen(false);
+  };
+
+  const handleRequestCloseRegisterModal = () => {
+    if (isSubmittingBox) return;
+    if (isRegisterFormDirty && !confirmDiscardRegister) {
+      setConfirmDiscardRegister(true);
+      return;
+    }
+    closeRegisterModalImmediately();
   };
 
   const handleOpenRegisterModal = () => {
@@ -1095,22 +1522,28 @@ export default function BoxManagementScreen() {
 
     // Default to first Main Box if available
     const mainBoxes = boxes.filter((b) => b.category === "MAIN_BOX");
-    setNewParentCode(mainBoxes.length > 0 ? mainBoxes[0].code : "DB-MN-01");
+    setNewParentCode(mainBoxes.length > 0 ? mainBoxes[0].code : "");
     setIsParentDropdownOpen(false);
+    setHasManuallyPickedParent(false);
+    setParentAutoMatchedInfo(null);
 
     setNewSiteName("");
     setNewAddress("");
     setNewLatitude("");
     setNewLongitude("");
+    setNewNotes("");
     setGeocodingStatus(null);
     setIsGeocoding(false);
     setNewMountingType("Utility Pole");
     setNewPorts("");
-    setIsPortsDropdownOpen(false);
     setNewSelectedEquipment([]);
     setIsEquipmentDropdownOpen(false);
     setCustomEquipmentInput("");
     setEquipmentCatalogFilter("ALL");
+    setFormErrors({});
+    setFormSubmitError(null);
+    setIsSubmittingBox(false);
+    setConfirmDiscardRegister(false);
     setIsRegisterModalOpen(true);
   };
 
@@ -1120,9 +1553,11 @@ export default function BoxManagementScreen() {
     setNewCode(box.code);
     const mainBoxes = boxes.filter((b) => b.category === "MAIN_BOX");
     setNewParentCode(
-      box.parentCode || (mainBoxes.length > 0 ? mainBoxes[0].code : "DB-MN-01"),
+      box.parentCode || (mainBoxes.length > 0 ? mainBoxes[0].code : ""),
     );
     setIsParentDropdownOpen(false);
+    setHasManuallyPickedParent(true);
+    setParentAutoMatchedInfo(null);
 
     setNewSiteName(box.siteName || "");
     setNewAddress(box.address || "");
@@ -1134,6 +1569,13 @@ export default function BoxManagementScreen() {
     setNewLongitude(
       box.longitude !== undefined && box.longitude !== null
         ? String(box.longitude)
+        : "",
+    );
+    setNewNotes(
+      box.notes &&
+        !box.notes.startsWith("Installed Hardware:") &&
+        !box.notes.startsWith("Standard distribution enclosure.")
+        ? box.notes
         : "",
     );
     setGeocodingStatus(null);
@@ -1165,10 +1607,13 @@ export default function BoxManagementScreen() {
 
     setNewSelectedEquipment(hydratedEq);
     setNewPorts(String(box.totalPorts || 8));
-    setIsPortsDropdownOpen(false);
     setIsEquipmentDropdownOpen(false);
     setCustomEquipmentInput("");
     setEquipmentCatalogFilter("ALL");
+    setFormErrors({});
+    setFormSubmitError(null);
+    setIsSubmittingBox(false);
+    setConfirmDiscardRegister(false);
     setIsRegisterModalOpen(true);
   };
 
@@ -1228,28 +1673,30 @@ export default function BoxManagementScreen() {
     const stillHasOptical = updatedEquipment.some(isOpticalEquipmentItem);
     if (!stillHasOptical) {
       setNewPorts("");
-      setIsPortsDropdownOpen(false);
       return;
     }
-    if (newPorts) {
-      const validValues = getDynamicPortOptions(
-        category,
-        updatedEquipment,
-      ).map((opt) => opt.value);
-      if (!validValues.includes(newPorts)) {
-        setNewPorts("");
-      }
+    clearFormError("equipment");
+    const validOptions = getDynamicPortOptions(category, updatedEquipment);
+    const validValues = validOptions.map((opt) => opt.value);
+    if (!newPorts) {
+      const preferred = category === "MAIN_BOX" ? "32" : "16";
+      setNewPorts(
+        validValues.includes(preferred) ? preferred : validValues[0] || "",
+      );
+      clearFormError("ports");
+    } else if (!validValues.includes(newPorts)) {
+      setNewPorts(validValues[0] || "");
     }
   };
 
   const handleCategoryChange = (cat: "MAIN_BOX" | "SUB_BOX") => {
     setNewCategory(cat);
-    if (editingBox && editingBox.category === cat) {
-      setNewCode(editingBox.code);
-    } else {
+    // Keep existing code when editing so printed QR tags don't silently break
+    if (!editingBox) {
       setNewCode(getNextBoxCode(cat, boxes));
+      clearFormError("code");
     }
-    setIsPortsDropdownOpen(false);
+    setParentAutoMatchedInfo(null);
     syncPortSelectionWithEquipment(newSelectedEquipment, cat);
   };
 
@@ -1262,10 +1709,19 @@ export default function BoxManagementScreen() {
   };
 
   const handleAddCustomEquipment = () => {
-    const trimmed = customEquipmentInput.trim();
-    if (!trimmed) return;
-    if (!newSelectedEquipment.includes(trimmed)) {
-      const updated = [...newSelectedEquipment, trimmed];
+    const entries = customEquipmentInput
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (entries.length === 0) return;
+    const additions = entries.filter(
+      (item) =>
+        !newSelectedEquipment.some(
+          (existing) => existing.toLowerCase() === item.toLowerCase(),
+        ),
+    );
+    if (additions.length > 0) {
+      const updated = [...newSelectedEquipment, ...additions];
       setNewSelectedEquipment(updated);
       syncPortSelectionWithEquipment(updated);
     }
@@ -1280,6 +1736,72 @@ export default function BoxManagementScreen() {
 
   const isWeb = Platform.OS === "web";
 
+  type SortField = "code" | "siteName" | "status" | "portUsage";
+  const [selectedFeederFilter, setSelectedFeederFilter] =
+    useState<string>("ALL");
+  const [isFeederFilterOpen, setIsFeederFilterOpen] = useState(false);
+  const [sortField, setSortField] = useState<SortField | null>(null);
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
+  const [copiedRowCoordsId, setCopiedRowCoordsId] = useState<string | null>(
+    null,
+  );
+
+  const mainFeederBoxes = boxes
+    .filter((b) => b.category === "MAIN_BOX")
+    .slice()
+    .sort((a, b) =>
+      a.code.localeCompare(b.code, undefined, {
+        numeric: true,
+        sensitivity: "base",
+      }),
+    );
+
+  const handleKpiCardFilter = (targetFilter: CategoryFilter) => {
+    setActiveFilter((prev) =>
+      targetFilter !== "ALL" && prev === targetFilter ? "ALL" : targetFilter,
+    );
+    setCurrentPage(1);
+  };
+
+  const handleSortColumn = (field: SortField) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      // Port usage defaults to highest utilization first; others default ascending
+      setSortDirection(field === "portUsage" ? "desc" : "asc");
+    }
+    setCurrentPage(1);
+  };
+
+  const handleFilterByFeeder = (feederCode: string) => {
+    setSelectedFeederFilter((prev) =>
+      prev === feederCode ? "ALL" : feederCode,
+    );
+    setIsFeederFilterOpen(false);
+    setCurrentPage(1);
+  };
+
+  const handleCopyRowCoords = async (box: DistributionBox) => {
+    const coordStr = `${Number(box.latitude).toFixed(6)}, ${Number(box.longitude).toFixed(6)}`;
+    try {
+      if (
+        isWeb &&
+        typeof navigator !== "undefined" &&
+        navigator.clipboard?.writeText
+      ) {
+        await navigator.clipboard.writeText(coordStr);
+      }
+      setCopiedRowCoordsId(box.id);
+      setTimeout(() => {
+        setCopiedRowCoordsId((cur) => (cur === box.id ? null : cur));
+      }, 2000);
+    } catch {
+      // Ignore clipboard failures on restricted contexts
+    }
+  };
+
   // Filter & Search Logic
   const filteredBoxes = boxes.filter((box) => {
     // Search query match
@@ -1289,6 +1811,7 @@ export default function BoxManagementScreen() {
       box.code.toLowerCase().includes(query) ||
       box.siteName.toLowerCase().includes(query) ||
       box.address.toLowerCase().includes(query) ||
+      (box.parentCode && box.parentCode.toLowerCase().includes(query)) ||
       (box.poleNumber && box.poleNumber.toLowerCase().includes(query)) ||
       (box.latitude !== undefined && String(box.latitude).includes(query)) ||
       (box.longitude !== undefined && String(box.longitude).includes(query)) ||
@@ -1296,6 +1819,18 @@ export default function BoxManagementScreen() {
       box.equipment.some((eq) => eq.name.toLowerCase().includes(query));
 
     if (!matchesQuery) return false;
+
+    // Feeder hierarchy filter (includes the Main Box itself + all its child Sub-Boxes)
+    if (selectedFeederFilter !== "ALL") {
+      const target = selectedFeederFilter.trim().toUpperCase();
+      const isMatchingMain =
+        box.category === "MAIN_BOX" &&
+        box.code.trim().toUpperCase() === target;
+      const isMatchingChild =
+        box.category === "SUB_BOX" &&
+        box.parentCode?.trim().toUpperCase() === target;
+      if (!isMatchingMain && !isMatchingChild) return false;
+    }
 
     // Filter match
     if (activeFilter === "MAIN_BOX") return box.category === "MAIN_BOX";
@@ -1306,15 +1841,194 @@ export default function BoxManagementScreen() {
     return true;
   });
 
+  // Sort across ALL filtered rows before pagination
+  const sortedBoxes = sortField
+    ? filteredBoxes.slice().sort((a, b) => {
+        const dir = sortDirection === "asc" ? 1 : -1;
+        const naturalCodeCompare = () =>
+          a.code.localeCompare(b.code, undefined, {
+            numeric: true,
+            sensitivity: "base",
+          });
+
+        if (sortField === "code") {
+          return naturalCodeCompare() * dir;
+        }
+        if (sortField === "siteName") {
+          const cmp = (a.siteName || "").localeCompare(
+            b.siteName || "",
+            undefined,
+            { sensitivity: "base" },
+          );
+          return cmp !== 0 ? cmp * dir : naturalCodeCompare();
+        }
+        if (sortField === "status") {
+          const rank: Record<DistributionBox["status"], number> = {
+            ISSUE: 0,
+            NEEDS_TAG: 1,
+            ACTIVE: 2,
+          };
+          const diff = rank[a.status] - rank[b.status];
+          return diff !== 0 ? diff * dir : naturalCodeCompare();
+        }
+        // portUsage
+        const pctA = a.totalPorts > 0 ? a.activePorts / a.totalPorts : 0;
+        const pctB = b.totalPorts > 0 ? b.activePorts / b.totalPorts : 0;
+        if (pctA !== pctB) return (pctA - pctB) * dir;
+        return naturalCodeCompare();
+      })
+    : filteredBoxes;
+
   // Pagination Logic
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
 
-  const totalPages = Math.max(1, Math.ceil(filteredBoxes.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(sortedBoxes.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const startIndex = (safeCurrentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, filteredBoxes.length);
-  const paginatedBoxes = filteredBoxes.slice(startIndex, endIndex);
+  const endIndex = Math.min(startIndex + pageSize, sortedBoxes.length);
+  const paginatedBoxes = sortedBoxes.slice(startIndex, endIndex);
+
+  const paginationItems: (number | "ellipsis")[] = (() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const items: (number | "ellipsis")[] = [1];
+    if (safeCurrentPage > 3) items.push("ellipsis");
+    const start = Math.max(2, safeCurrentPage - 1);
+    const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+    for (let p = start; p <= end; p++) items.push(p);
+    if (safeCurrentPage < totalPages - 2) items.push("ellipsis");
+    items.push(totalPages);
+    return items;
+  })();
+
+  // Bulk Selection Helpers (keep IDs synced with existing boxes)
+  const validSelectedIds = selectedRowIds.filter((id) =>
+    boxes.some((b) => b.id === id),
+  );
+  const selectedBoxesList = boxes.filter((b) =>
+    validSelectedIds.includes(b.id),
+  );
+  const isAllOnPageSelected =
+    paginatedBoxes.length > 0 &&
+    paginatedBoxes.every((b) => validSelectedIds.includes(b.id));
+
+  const toggleRowSelection = (boxId: string) => {
+    setSelectedRowIds((prev) =>
+      prev.includes(boxId)
+        ? prev.filter((id) => id !== boxId)
+        : [...prev, boxId],
+    );
+  };
+
+  const toggleSelectAllOnPage = () => {
+    const pageIds = paginatedBoxes.map((b) => b.id);
+    if (isAllOnPageSelected) {
+      setSelectedRowIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+    } else {
+      setSelectedRowIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+    }
+  };
+
+  const selectAllFiltered = () => {
+    setSelectedRowIds(sortedBoxes.map((b) => b.id));
+  };
+
+  const clearRowSelection = () => {
+    setSelectedRowIds([]);
+  };
+
+  const handleBatchPrintSelected = () => {
+    if (selectedBoxesList.length === 0) return;
+    const codesParam = selectedBoxesList.map((b) => b.code).join(",");
+    router.push(
+      `/admin/qr-print?codes=${encodeURIComponent(codesParam)}` as any,
+    );
+  };
+
+  const handleExportCsv = (targetBoxes: DistributionBox[]) => {
+    if (targetBoxes.length === 0) {
+      showToast({
+        title: "Nothing to Export",
+        description: "No distribution boxes match the current selection or filter.",
+        category: "INFO",
+      });
+      return;
+    }
+
+    const escapeCsv = (val: string | number | undefined | null) => {
+      const str = String(val ?? "");
+      if (/[",\n\r]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const headers = [
+      "Box Code",
+      "Category",
+      "Feeder Parent",
+      "Site Name",
+      "Street Address",
+      "Mounting Type",
+      "Status",
+      "Active Ports",
+      "Total Ports",
+      "Port Usage (%)",
+      "Latitude",
+      "Longitude",
+      "QR Token",
+      "Notes",
+    ];
+
+    const rows = targetBoxes.map((box) => {
+      const usagePct =
+        box.totalPorts > 0
+          ? Math.min(100, Math.round((box.activePorts / box.totalPorts) * 100))
+          : 0;
+      return [
+        box.code,
+        box.category === "MAIN_BOX" ? "Main Distribution Box" : "Sub-Distribution Box",
+        box.parentCode || "",
+        box.siteName,
+        box.address,
+        box.mountingType || "Utility Pole",
+        box.status,
+        box.activePorts,
+        box.totalPorts,
+        `${usagePct}%`,
+        Number(box.latitude).toFixed(6),
+        Number(box.longitude).toFixed(6),
+        box.qrToken,
+        box.notes || "",
+      ]
+        .map(escapeCsv)
+        .join(",");
+    });
+
+    const csvContent = [headers.join(","), ...rows].join("\r\n");
+    const today = new Date().toISOString().slice(0, 10);
+    const filename = `distribution-boxes-${today}.csv`;
+
+    if (isWeb && typeof document !== "undefined") {
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    showToast({
+      title: "Inventory CSV Exported",
+      description: `Downloaded ${targetBoxes.length} box record${targetBoxes.length === 1 ? "" : "s"} (${filename}).`,
+      category: "INFO",
+    });
+  };
 
   const getStatusBadge = (status: DistributionBox["status"]) => {
     switch (status) {
@@ -1343,42 +2057,85 @@ export default function BoxManagementScreen() {
   };
 
   const handleRegisterBox = async () => {
-    if (!newCode.trim() || !newSiteName.trim() || !newAddress.trim()) {
-      if (isWeb) {
-        window.alert(
-          "Please fill in Box Code, Site Name, and Physical Address.",
-        );
-      } else {
-        Alert.alert(
-          "Required Fields",
-          "Please fill in Box Code, Site Name, and Physical Address.",
-        );
+    if (isSubmittingBox) return;
+    setConfirmDiscardRegister(false);
+    setFormSubmitError(null);
+
+    const errors: RegisterFormErrors = {};
+    const cleanCode = newCode.trim().toUpperCase();
+    const cleanSite = newSiteName.trim();
+    const cleanAddress = newAddress.trim();
+
+    if (!cleanCode) {
+      errors.code = "Box Code is required (e.g. DB-SB-01).";
+    } else {
+      const duplicate = getDuplicateBoxByCode(cleanCode);
+      if (duplicate) {
+        errors.code = `Code "${cleanCode}" is already used by ${duplicate.siteName || "another box"}.`;
       }
-      return;
+    }
+
+    if (newCategory === "SUB_BOX" && !newParentCode.trim()) {
+      errors.parentCode = "Select a Main Feeder Box for this sub-box.";
+    }
+
+    if (!cleanSite) {
+      errors.siteName = "Site Name is required.";
+    }
+
+    if (!cleanAddress) {
+      errors.address = "Street Address is required.";
+    }
+
+    const parsedLat = parseFloat(newLatitude);
+    let parsedLng = parseFloat(newLongitude);
+    if (parsedLng >= 20 && parsedLng <= 35) {
+      // Auto-correct missing leading 1 for Philippine longitude (e.g. 24.2611 -> 124.2611)
+      parsedLng += 100;
+    }
+
+    if (
+      !newLatitude.trim() ||
+      !newLongitude.trim() ||
+      isNaN(parsedLat) ||
+      isNaN(parsedLng)
+    ) {
+      errors.coordinates =
+        "Valid Latitude and Longitude are required. Use Lookup from Address or enter manually.";
+    } else if (
+      parsedLat < -90 ||
+      parsedLat > 90 ||
+      parsedLng < -180 ||
+      parsedLng > 180
+    ) {
+      errors.coordinates =
+        "Coordinates out of WGS84 bounds (Lat: -90 to 90, Lng: -180 to 180).";
     }
 
     if (!hasOpticalEquipmentSelected) {
-      const msg =
-        "Please select optical fiber hardware under Hardware Equipment to configure Total Optical / Terminal Ports.";
-      if (isWeb) {
-        window.alert(msg);
-      } else {
-        Alert.alert("Optical Hardware Required", msg);
+      errors.equipment =
+        "Select at least one optical fiber item (e.g. PLC/FBT Splitter) to configure ports.";
+    }
+
+    const targetTotalPorts = parseInt(newPorts, 10);
+    if (!newPorts.trim() || isNaN(targetTotalPorts) || targetTotalPorts <= 0) {
+      errors.ports = "Choose a total port capacity.";
+    } else if (editingBox && editingBox.clients.length > 0) {
+      const highestOccupiedPort = Math.max(
+        0,
+        ...editingBox.clients.map((c) => extractPortNumber(c.port)),
+      );
+      if (targetTotalPorts < highestOccupiedPort) {
+        errors.ports = `Cannot reduce below ${highestOccupiedPort} ports (Port ${highestOccupiedPort} is occupied).`;
       }
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
       return;
     }
 
-    if (!newPorts.trim()) {
-      if (isWeb) {
-        window.alert("Please select Total Optical / Terminal Ports.");
-      } else {
-        Alert.alert(
-          "Required Field",
-          "Please select Total Optical / Terminal Ports.",
-        );
-      }
-      return;
-    }
+    setFormErrors({});
 
     const constructedEquipment =
       newSelectedEquipment.length > 0
@@ -1396,65 +2153,31 @@ export default function BoxManagementScreen() {
           })
         : [];
 
-    const parsedLat = parseFloat(newLatitude);
-    let parsedLng = parseFloat(newLongitude);
-    if (parsedLng >= 20 && parsedLng <= 35) {
-      // Auto-correct missing leading 1 for Philippine longitude (e.g. 24.2611 -> 124.2611)
-      parsedLng += 100;
-    }
-    if (
-      !newLatitude.trim() ||
-      !newLongitude.trim() ||
-      isNaN(parsedLat) ||
-      isNaN(parsedLng)
-    ) {
-      const msg =
-        "Please provide valid GPS Geolocation Coordinates (Latitude and Longitude) for this box. You can use Auto-Detect GPS or enter them manually.";
-      if (isWeb) {
-        window.alert(msg);
-      } else {
-        Alert.alert("GPS Coordinates Required", msg);
-      }
-      return;
-    }
-
-    const targetTotalPorts = parseInt(newPorts, 10) || 24;
-
-    if (editingBox && editingBox.clients.length > 0) {
-      const highestOccupiedPort = Math.max(
-        0,
-        ...editingBox.clients.map((c) => extractPortNumber(c.port)),
-      );
-      if (targetTotalPorts < highestOccupiedPort) {
-        const msg = `Cannot reduce capacity to ${targetTotalPorts} ports because Port ${highestOccupiedPort} is currently occupied by a connected subscriber.`;
-        if (isWeb) {
-          window.alert(msg);
-        } else {
-          Alert.alert("Port Capacity Conflict", msg);
-        }
-        return;
-      }
-    }
+    const trimmedNotes = newNotes.trim();
+    const resolvedNotes = trimmedNotes
+      ? trimmedNotes
+      : newSelectedEquipment.length > 0
+        ? `Installed Hardware: ${newSelectedEquipment.join(", ")}`
+        : "Standard distribution enclosure. QR tag pending physical dispatch.";
 
     const payload = {
-      code: newCode.trim().toUpperCase(),
+      code: cleanCode,
       category: newCategory,
       parentCode: newCategory === "SUB_BOX" ? newParentCode : null,
-      siteName: newSiteName.trim(),
-      address: newAddress.trim(),
+      siteName: cleanSite,
+      address: cleanAddress,
       mountingType: newMountingType,
       poleNumber: null,
       latitude: parsedLat,
       longitude: parsedLng,
       status: editingBox ? editingBox.status : "NEEDS_TAG",
       totalPorts: targetTotalPorts,
-      notes:
-        newSelectedEquipment.length > 0
-          ? `Installed Hardware: ${newSelectedEquipment.join(", ")}`
-          : "Standard distribution enclosure. QR tag pending physical dispatch.",
+      notes: resolvedNotes,
       equipment: constructedEquipment,
       clients: editingBox ? editingBox.clients : [],
     };
+
+    setIsSubmittingBox(true);
 
     if (editingBox) {
       try {
@@ -1484,23 +2207,18 @@ export default function BoxManagementScreen() {
           if (selectedBoxForDetails?.id === editingBox.id) {
             setSelectedBoxForDetails(updatedBox);
           }
-          setIsRegisterModalOpen(false);
-          setEditingBox(null);
+          closeRegisterModalImmediately();
         } else {
-          const msg = res.message || "Failed to update distribution box.";
-          if (isWeb) {
-            window.alert(msg);
-          } else {
-            Alert.alert("Error", msg);
-          }
+          setFormSubmitError(
+            res.message || "Failed to update distribution box.",
+          );
         }
       } catch (err: any) {
-        const msg = err.message || "Failed to update distribution box.";
-        if (isWeb) {
-          window.alert(msg);
-        } else {
-          Alert.alert("Error", msg);
-        }
+        setFormSubmitError(
+          err.message || "Failed to update distribution box.",
+        );
+      } finally {
+        setIsSubmittingBox(false);
       }
       return;
     }
@@ -1518,54 +2236,47 @@ export default function BoxManagementScreen() {
           mountingType:
             res.box.mountingType || res.box.mounting_type || "Utility Pole",
           poleNumber: res.box.poleNumber || res.box.pole_number || "",
-          latitude: Number(res.box.latitude) || 8.232,
-          longitude: Number(res.box.longitude) || 124.248,
+          latitude: Number(res.box.latitude) || parsedLat,
+          longitude: Number(res.box.longitude) || parsedLng,
           status: res.box.status || "NEEDS_TAG",
-          totalPorts: res.box.totalPorts || res.box.total_ports || 24,
+          totalPorts: res.box.totalPorts || res.box.total_ports || targetTotalPorts,
           activePorts: 0,
           equipment: constructedEquipment,
           clients: [],
           qrToken:
             res.box.qrToken || res.box.qr_token || `ScanOps-Box-${res.box.code}`,
           lastScanned: "Never (New Registration)",
-          notes: res.box.notes || "",
+          notes: res.box.notes || resolvedNotes,
         };
 
         setBoxes((prev) => [savedBox, ...prev]);
-        setIsRegisterModalOpen(false);
+        closeRegisterModalImmediately();
 
         // Reset Form
         setNewCode("");
         setNewSiteName("");
         setNewAddress("");
         setNewMountingType("Utility Pole");
+        setNewNotes("");
         setNewPorts("");
-        setIsPortsDropdownOpen(false);
         setNewSelectedEquipment([]);
-        setIsEquipmentDropdownOpen(false);
         setCustomEquipmentInput("");
         setNewLatitude("");
         setNewLongitude("");
         setGeocodingStatus(null);
         setIsGeocoding(false);
+        setParentAutoMatchedInfo(null);
+        setHasManuallyPickedParent(false);
 
         // Open QR print preview for the newly added box immediately
         setSelectedBoxForQR(savedBox);
       } else {
-        const msg = res.message || "Failed to register box.";
-        if (isWeb) {
-          window.alert(msg);
-        } else {
-          Alert.alert("Error", msg);
-        }
+        setFormSubmitError(res.message || "Failed to register box.");
       }
     } catch (err: any) {
-      const msg = err.message || "Failed to register box.";
-      if (isWeb) {
-        window.alert(msg);
-      } else {
-        Alert.alert("Error", msg);
-      }
+      setFormSubmitError(err.message || "Failed to register box.");
+    } finally {
+      setIsSubmittingBox(false);
     }
   };
 
@@ -1632,11 +2343,11 @@ export default function BoxManagementScreen() {
               </View>
 
               {/* Top Action Buttons */}
-              <View className="flex-row items-center space-x-2.5">
+              <View className="flex-row items-center flex-wrap gap-2">
                 <TouchableOpacity
-                  onPress={fetchBoxes}
+                  onPress={() => fetchBoxes()}
                   disabled={loading}
-                  className="bg-white border border-slate-200/80 px-3.5 py-2.5 rounded-2xl flex-row items-center shadow-sm mr-2"
+                  className="bg-white border border-slate-200/80 px-3.5 py-2.5 rounded-2xl flex-row items-center shadow-sm"
                   activeOpacity={0.8}
                   accessibilityLabel="Refresh Box Data"
                 >
@@ -1652,8 +2363,26 @@ export default function BoxManagementScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  onPress={() => handleExportCsv(sortedBoxes)}
+                  disabled={sortedBoxes.length === 0}
+                  className={`bg-white border border-slate-200/80 px-3.5 py-2.5 rounded-2xl flex-row items-center shadow-sm ${
+                    sortedBoxes.length === 0 ? "opacity-50" : ""
+                  }`}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name="download-outline"
+                    size={16}
+                    color="#475569"
+                  />
+                  <Text className="text-xs font-poppins-bold text-[#334155] ml-1.5">
+                    Export CSV
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
                   onPress={() => router.push("/admin/dashboard")}
-                  className="bg-white border border-slate-200/80 px-4 py-2.5 rounded-2xl flex-row items-center shadow-sm mr-2"
+                  className="bg-white border border-slate-200/80 px-4 py-2.5 rounded-2xl flex-row items-center shadow-sm"
                   activeOpacity={0.8}
                 >
                   <Ionicons name="map-outline" size={16} color="#475569" />
@@ -1675,11 +2404,19 @@ export default function BoxManagementScreen() {
               </View>
             </View>
 
-            {/* 1. TOP ROW OF 4 SUMMARY METRIC CARDS */}
+            {/* 1. TOP ROW OF 4 INTERACTIVE SUMMARY METRIC CARDS */}
             <View className="flex-row flex-wrap -mx-2 mb-5">
               {/* Card 1: Total Enclosures */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiCardFilter("ALL")}
+                  activeOpacity={0.8}
+                  className={`p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeFilter === "ALL"
+                      ? "bg-[#4d6029]/[0.04] border-2 border-[#4d6029]"
+                      : "bg-white border border-slate-200/80 hover:border-slate-300"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Total Distribution Boxes
@@ -1702,15 +2439,30 @@ export default function BoxManagementScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    Active Enclosures in Network
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8]">
+                      Active Enclosures in Network
+                    </Text>
+                    {activeFilter === "ALL" && (
+                      <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                        Showing All
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 2: Tagged Boxes */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border-2 border-emerald-500/30 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiCardFilter("ACTIVE")}
+                  activeOpacity={0.8}
+                  className={`p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeFilter === "ACTIVE"
+                      ? "bg-emerald-50/70 border-2 border-emerald-600"
+                      : "bg-white border-2 border-emerald-500/30 hover:border-emerald-500/60"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Tagged Boxes
@@ -1733,15 +2485,30 @@ export default function BoxManagementScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    {taggedBoxesCount} of {totalBoxes} physically tagged
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8]">
+                      {taggedBoxesCount} of {totalBoxes} physically tagged
+                    </Text>
+                    {activeFilter === "ACTIVE" && (
+                      <Text className="text-[10px] font-poppins-bold text-emerald-700">
+                        Filtered
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 3: Pending QR Tags */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border-2 border-amber-500/30 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiCardFilter("NEEDS_TAG")}
+                  activeOpacity={0.8}
+                  className={`p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeFilter === "NEEDS_TAG"
+                      ? "bg-amber-50/80 border-2 border-amber-500"
+                      : "bg-white border-2 border-amber-500/30 hover:border-amber-500/60"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Pending QR Stickers
@@ -1764,15 +2531,30 @@ export default function BoxManagementScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    Awaiting physical QR label
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8]">
+                      Awaiting physical QR label
+                    </Text>
+                    {activeFilter === "NEEDS_TAG" && (
+                      <Text className="text-[10px] font-poppins-bold text-amber-700">
+                        Filtered
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 4: Hardware Alarms */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border-2 border-rose-500/30 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiCardFilter("ISSUE")}
+                  activeOpacity={0.8}
+                  className={`p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeFilter === "ISSUE"
+                      ? "bg-rose-50/80 border-2 border-rose-500"
+                      : "bg-white border-2 border-rose-500/30 hover:border-rose-500/60"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Alarms & Faults
@@ -1791,22 +2573,32 @@ export default function BoxManagementScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    {issuesCount > 0
-                      ? `${issuesCount} enclosures need inspection`
-                      : "All systems operational"}
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8]">
+                      {issuesCount > 0
+                        ? `${issuesCount} enclosures need inspection`
+                        : "All systems operational"}
+                    </Text>
+                    {activeFilter === "ISSUE" && (
+                      <Text className="text-[10px] font-poppins-bold text-rose-700">
+                        Filtered
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
             </View>
 
             {/* 2. SEARCH & FILTER CONTROLS BAR */}
-            <View className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm mb-5 flex-col md:flex-row md:items-center justify-between gap-3">
+            <View
+              className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm mb-5 flex-col md:flex-row md:items-center justify-between gap-3"
+              style={{ zIndex: isFeederFilterOpen ? 60 : 5 }}
+            >
               {/* Search Bar Input */}
               <View className="flex-1 flex-row items-center bg-[#f8fafc] border border-slate-200/80 rounded-2xl px-3.5 py-2.5">
                 <Ionicons name="search" size={17} color="#64748b" />
                 <TextInput
-                  placeholder="Search by code (e.g. DB-MN-01), site name, or equipment..."
+                  placeholder="Search by code, feeder, site name, or equipment..."
                   placeholderTextColor="#94a3b8"
                   value={searchQuery}
                   onChangeText={(text) => {
@@ -1827,7 +2619,7 @@ export default function BoxManagementScreen() {
                 )}
               </View>
 
-              {/* Filter Tabs */}
+              {/* Filter Tabs + Feeder Hierarchy Picker */}
               <View className="flex-row items-center flex-wrap gap-1.5">
                 {[
                   { id: "ALL", label: `All (${boxes.length})` },
@@ -1835,7 +2627,7 @@ export default function BoxManagementScreen() {
                   { id: "SUB_BOX", label: `Sub (${subBoxesCount})` },
                   {
                     id: "ACTIVE",
-                    label: `Active (${boxes.filter((b) => b.status === "ACTIVE").length})`,
+                    label: `Active (${taggedBoxesCount})`,
                   },
                   { id: "NEEDS_TAG", label: `Needs Tag (${pendingTagCount})` },
                   { id: "ISSUE", label: `Issues (${issuesCount})` },
@@ -1864,27 +2656,279 @@ export default function BoxManagementScreen() {
                     </Text>
                   </TouchableOpacity>
                 ))}
+
+                {/* Main Feeder Hierarchy Filter */}
+                {mainFeederBoxes.length > 0 && (
+                  <View
+                    className="relative"
+                    style={{ zIndex: isFeederFilterOpen ? 80 : 10 }}
+                  >
+                    <TouchableOpacity
+                      onPress={() => setIsFeederFilterOpen(!isFeederFilterOpen)}
+                      activeOpacity={0.8}
+                      className={`px-3 py-1.5 rounded-xl border flex-row items-center ${
+                        selectedFeederFilter !== "ALL"
+                          ? "bg-sky-600 border-sky-600"
+                          : "bg-slate-50 border-slate-200/90 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Ionicons
+                        name="git-branch-outline"
+                        size={12}
+                        color={
+                          selectedFeederFilter !== "ALL" ? "#ffffff" : "#475569"
+                        }
+                      />
+                      <Text
+                        className={`text-xs font-poppins-bold ml-1.5 ${
+                          selectedFeederFilter !== "ALL"
+                            ? "text-white"
+                            : "text-[#475569]"
+                        }`}
+                      >
+                        {selectedFeederFilter === "ALL"
+                          ? "Feeder: All"
+                          : `Feeder: ${selectedFeederFilter}`}
+                      </Text>
+                      {selectedFeederFilter !== "ALL" ? (
+                        <TouchableOpacity
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            setSelectedFeederFilter("ALL");
+                            setIsFeederFilterOpen(false);
+                            setCurrentPage(1);
+                          }}
+                          className="ml-1.5"
+                          accessibilityLabel="Clear feeder filter"
+                        >
+                          <Ionicons
+                            name="close-circle"
+                            size={14}
+                            color="#ffffff"
+                          />
+                        </TouchableOpacity>
+                      ) : (
+                        <Ionicons
+                          name={
+                            isFeederFilterOpen ? "chevron-up" : "chevron-down"
+                          }
+                          size={12}
+                          color="#64748b"
+                          style={{ marginLeft: 4 }}
+                        />
+                      )}
+                    </TouchableOpacity>
+
+                    {isFeederFilterOpen && (
+                      <View
+                        className="bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden min-w-[220px]"
+                        style={{
+                          position: "absolute",
+                          top: "100%",
+                          right: 0,
+                          marginTop: 6,
+                          zIndex: 999,
+                        }}
+                      >
+                        <TouchableOpacity
+                          onPress={() => {
+                            setSelectedFeederFilter("ALL");
+                            setIsFeederFilterOpen(false);
+                            setCurrentPage(1);
+                          }}
+                          className="px-3.5 py-2.5 flex-row items-center justify-between border-b border-slate-100 hover:bg-slate-50"
+                        >
+                          <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                            All Main Feeders
+                          </Text>
+                          {selectedFeederFilter === "ALL" && (
+                            <Ionicons
+                              name="checkmark"
+                              size={14}
+                              color="#4d6029"
+                            />
+                          )}
+                        </TouchableOpacity>
+                        {mainFeederBoxes.map((mb) => {
+                          const childCount = boxes.filter(
+                            (b) =>
+                              b.category === "SUB_BOX" &&
+                              b.parentCode?.trim().toUpperCase() ===
+                                mb.code.trim().toUpperCase(),
+                          ).length;
+                          const isSelected = selectedFeederFilter === mb.code;
+                          return (
+                            <TouchableOpacity
+                              key={mb.id}
+                              onPress={() => handleFilterByFeeder(mb.code)}
+                              className="px-3.5 py-2.5 flex-row items-center justify-between border-b border-slate-100 last:border-b-0 hover:bg-slate-50"
+                            >
+                              <View className="flex-1 mr-2">
+                                <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                                  {mb.code}{" "}
+                                  <Text className="text-[10px] font-poppins text-[#64748b]">
+                                    ({childCount} sub)
+                                  </Text>
+                                </Text>
+                                <Text
+                                  className="text-[10px] font-poppins text-[#64748b]"
+                                  numberOfLines={1}
+                                >
+                                  {mb.siteName}
+                                </Text>
+                              </View>
+                              {isSelected && (
+                                <Ionicons
+                                  name="checkmark"
+                                  size={14}
+                                  color="#4d6029"
+                                />
+                              )}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                )}
               </View>
             </View>
+
+            {/* API Refresh Error Banner (when stale boxes are still visible) */}
+            {loadError && boxes.length > 0 && (
+              <View className="mb-4 bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 flex-row items-center justify-between gap-3">
+                <View className="flex-row items-center flex-1">
+                  <Ionicons name="alert-circle" size={18} color="#dc2626" />
+                  <View className="ml-2.5 flex-1">
+                    <Text className="text-xs font-poppins-bold text-rose-800">
+                      Unable to refresh distribution boxes
+                    </Text>
+                    <Text className="text-[11px] font-poppins text-rose-700">
+                      {loadError} Showing previously loaded records.
+                    </Text>
+                  </View>
+                </View>
+                <View className="flex-row items-center gap-2">
+                  <TouchableOpacity
+                    onPress={() => fetchBoxes()}
+                    className="bg-rose-600 px-3 py-1.5 rounded-xl"
+                    activeOpacity={0.8}
+                  >
+                    <Text className="text-[11px] font-poppins-bold text-white">
+                      Retry
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setLoadError(null)}
+                    className="p-1 rounded-lg"
+                    accessibilityLabel="Dismiss error"
+                  >
+                    <Ionicons name="close" size={16} color="#9f1239" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
 
             {/* 3. DISTRIBUTION BOXES INVENTORY DATA TABLE */}
             <View className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden mb-6">
               {/* Table Header Summary Strip */}
-              <View className="px-6 py-4 border-b border-slate-100 flex-row items-center justify-between bg-white">
-                <View className="flex-row items-center">
+              <View className="px-6 py-4 border-b border-slate-100 flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white">
+                <View className="flex-row items-center flex-wrap gap-2">
                   <Text className="text-sm font-poppins-bold text-[#0f172a]">
                     Distribution Enclosure Inventory
                   </Text>
-                  <View className="bg-slate-100 px-2.5 py-0.5 rounded-full ml-2.5">
+                  <View className="bg-slate-100 px-2.5 py-0.5 rounded-full">
                     <Text className="text-[11px] font-poppins-bold text-[#475569]">
-                      {filteredBoxes.length} Records
+                      {sortedBoxes.length} Records
                     </Text>
                   </View>
+                  {sortField && (
+                    <TouchableOpacity
+                      onPress={() => setSortField(null)}
+                      className="bg-[#4d6029]/10 border border-[#4d6029]/25 px-2.5 py-0.5 rounded-full flex-row items-center"
+                    >
+                      <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                        Sorted:{" "}
+                        {sortField === "portUsage"
+                          ? "Port Usage"
+                          : sortField === "siteName"
+                            ? "Site Name"
+                            : sortField === "status"
+                              ? "Status"
+                              : "Box Code"}{" "}
+                        ({sortDirection === "asc" ? "↑" : "↓"})
+                      </Text>
+                      <Ionicons
+                        name="close"
+                        size={11}
+                        color="#4d6029"
+                        style={{ marginLeft: 4 }}
+                      />
+                    </TouchableOpacity>
+                  )}
                 </View>
                 <Text className="text-xs font-poppins text-[#94a3b8]">
-                  Showing all monitored wall & pole enclosures in Iligan City
+                  Click column headers to sort · Check rows for batch QR print or CSV export
                 </Text>
               </View>
+
+              {/* Bulk Selection Action Bar */}
+              {validSelectedIds.length > 0 && (
+                <View className="px-6 py-3 bg-[#4d6029]/[0.07] border-b border-[#4d6029]/20 flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <View className="flex-row items-center flex-wrap gap-2">
+                    <View className="bg-[#4d6029] px-2.5 py-0.5 rounded-full">
+                      <Text className="text-[11px] font-poppins-bold text-white">
+                        {validSelectedIds.length} Selected
+                      </Text>
+                    </View>
+                    {validSelectedIds.length < sortedBoxes.length && (
+                      <TouchableOpacity onPress={selectAllFiltered}>
+                        <Text className="text-xs font-poppins-bold text-[#4d6029]">
+                          Select all {sortedBoxes.length} filtered
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity onPress={clearRowSelection}>
+                      <Text className="text-xs font-poppins-semibold text-[#64748b] hover:text-rose-600">
+                        Clear
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View className="flex-row items-center flex-wrap gap-2">
+                    <TouchableOpacity
+                      onPress={handleBatchPrintSelected}
+                      className="bg-[#4d6029] hover:bg-[#3f4f21] px-3.5 py-1.5 rounded-xl flex-row items-center shadow-xs"
+                      activeOpacity={0.85}
+                    >
+                      <MaterialCommunityIcons
+                        name="qrcode-scan"
+                        size={13}
+                        color="#ffffff"
+                      />
+                      <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                        Print {validSelectedIds.length} QR Sticker
+                        {validSelectedIds.length === 1 ? "" : "s"}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => handleExportCsv(selectedBoxesList)}
+                      className="bg-white border border-slate-200 hover:bg-slate-50 px-3.5 py-1.5 rounded-xl flex-row items-center"
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons
+                        name="download-outline"
+                        size={13}
+                        color="#334155"
+                      />
+                      <Text className="text-xs font-poppins-bold text-[#334155] ml-1.5">
+                        Export Selected CSV
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
 
               {/* Responsive Horizontal Scroll Container */}
               <ScrollView
@@ -1893,40 +2937,161 @@ export default function BoxManagementScreen() {
                 className="w-full"
                 contentContainerStyle={{ minWidth: "100%", flexGrow: 1 }}
               >
-                <View className="w-full flex-1 min-w-[1050px]">
-                  {/* Table Column Header */}
+                <View className="w-full flex-1 min-w-[1110px]">
+                  {/* Table Column Header (Aligned widths + Sortable triggers) */}
                   <View className="flex-row bg-[#f8fafc] border-b border-slate-200/80 px-6 py-3.5 items-center w-full">
-                    <View className="flex-[1.4] min-w-[140px] pr-2">
-                      <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider">
+                    {/* Select All Checkbox */}
+                    <View className="w-[38px] min-w-[38px] pr-2 items-start justify-center">
+                      <TouchableOpacity
+                        onPress={toggleSelectAllOnPage}
+                        disabled={paginatedBoxes.length === 0}
+                        accessibilityLabel="Select all boxes on current page"
+                        className={`w-4 h-4 rounded border items-center justify-center ${
+                          isAllOnPageSelected
+                            ? "bg-[#4d6029] border-[#4d6029]"
+                            : "bg-white border-slate-300"
+                        }`}
+                      >
+                        {isAllOnPageSelected && (
+                          <Ionicons name="checkmark" size={11} color="#ffffff" />
+                        )}
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* 1. Sortable Box Code */}
+                    <TouchableOpacity
+                      onPress={() => handleSortColumn("code")}
+                      className="flex-[1.4] min-w-[155px] pr-2 flex-row items-center"
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        className={`text-[11px] font-poppins-bold uppercase tracking-wider ${
+                          sortField === "code"
+                            ? "text-[#4d6029]"
+                            : "text-[#64748b]"
+                        }`}
+                      >
                         Box Code
                       </Text>
-                    </View>
-                    <View className="flex-[2.2] min-w-[210px] pr-3">
-                      <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider">
+                      <Ionicons
+                        name={
+                          sortField === "code"
+                            ? sortDirection === "asc"
+                              ? "arrow-up"
+                              : "arrow-down"
+                            : "swap-vertical-outline"
+                        }
+                        size={12}
+                        color={sortField === "code" ? "#4d6029" : "#94a3b8"}
+                        style={{ marginLeft: 4 }}
+                      />
+                    </TouchableOpacity>
+
+                    {/* 2. Sortable Site Location */}
+                    <TouchableOpacity
+                      onPress={() => handleSortColumn("siteName")}
+                      className="flex-[2.2] min-w-[220px] pr-3 flex-row items-center"
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        className={`text-[11px] font-poppins-bold uppercase tracking-wider ${
+                          sortField === "siteName"
+                            ? "text-[#4d6029]"
+                            : "text-[#64748b]"
+                        }`}
+                      >
                         Site Location & Address
                       </Text>
-                    </View>
-                    <View className="flex-[1.2] min-w-[120px] px-2 items-center justify-center">
-                      <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider text-center">
+                      <Ionicons
+                        name={
+                          sortField === "siteName"
+                            ? sortDirection === "asc"
+                              ? "arrow-up"
+                              : "arrow-down"
+                            : "swap-vertical-outline"
+                        }
+                        size={12}
+                        color={sortField === "siteName" ? "#4d6029" : "#94a3b8"}
+                        style={{ marginLeft: 4 }}
+                      />
+                    </TouchableOpacity>
+
+                    {/* 3. Sortable Status */}
+                    <TouchableOpacity
+                      onPress={() => handleSortColumn("status")}
+                      className="flex-[1.2] min-w-[130px] px-2 flex-row items-center justify-center"
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        className={`text-[11px] font-poppins-bold uppercase tracking-wider text-center ${
+                          sortField === "status"
+                            ? "text-[#4d6029]"
+                            : "text-[#64748b]"
+                        }`}
+                      >
                         Status
                       </Text>
-                    </View>
-                    <View className="flex-[1.5] min-w-[150px] px-2 items-center justify-center">
+                      <Ionicons
+                        name={
+                          sortField === "status"
+                            ? sortDirection === "asc"
+                              ? "arrow-up"
+                              : "arrow-down"
+                            : "swap-vertical-outline"
+                        }
+                        size={12}
+                        color={sortField === "status" ? "#4d6029" : "#94a3b8"}
+                        style={{ marginLeft: 4 }}
+                      />
+                    </TouchableOpacity>
+
+                    {/* 4. Mounting Type */}
+                    <View className="flex-[1.4] min-w-[145px] px-2 items-center justify-center">
                       <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider text-center">
                         Mounting Type
                       </Text>
                     </View>
-                    <View className="flex-[1.2] min-w-[120px] pr-3">
-                      <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider">
+
+                    {/* 5. Sortable Port Usage */}
+                    <TouchableOpacity
+                      onPress={() => handleSortColumn("portUsage")}
+                      className="flex-[1.2] min-w-[125px] pr-3 flex-row items-center"
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        className={`text-[11px] font-poppins-bold uppercase tracking-wider ${
+                          sortField === "portUsage"
+                            ? "text-[#4d6029]"
+                            : "text-[#64748b]"
+                        }`}
+                      >
                         Port Usage
                       </Text>
-                    </View>
-                    <View className="flex-[2.1] min-w-[200px] px-2 items-center justify-center">
+                      <Ionicons
+                        name={
+                          sortField === "portUsage"
+                            ? sortDirection === "asc"
+                              ? "arrow-up"
+                              : "arrow-down"
+                            : "swap-vertical-outline"
+                        }
+                        size={12}
+                        color={
+                          sortField === "portUsage" ? "#4d6029" : "#94a3b8"
+                        }
+                        style={{ marginLeft: 4 }}
+                      />
+                    </TouchableOpacity>
+
+                    {/* 6. GPS Coordinates */}
+                    <View className="flex-[1.9] min-w-[195px] px-2 items-center justify-center">
                       <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider text-center">
-                        Latitude & Longitude
+                        GPS Coordinates
                       </Text>
                     </View>
-                    <View className="w-[145px] min-w-[145px] text-right">
+
+                    {/* 7. Actions */}
+                    <View className="w-[175px] min-w-[175px] text-right">
                       <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider text-right">
                         Actions
                       </Text>
@@ -1941,6 +3106,32 @@ export default function BoxManagementScreen() {
                         Loading distribution enclosures...
                       </Text>
                     </View>
+                  ) : loadError && boxes.length === 0 ? (
+                    <View className="py-16 items-center justify-center px-4">
+                      <View className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 items-center justify-center mb-3">
+                        <Ionicons
+                          name="cloud-offline-outline"
+                          size={24}
+                          color="#dc2626"
+                        />
+                      </View>
+                      <Text className="text-sm font-poppins-bold text-[#0f172a]">
+                        Failed to load distribution boxes
+                      </Text>
+                      <Text className="text-xs font-poppins text-[#64748b] text-center mt-1 max-w-md">
+                        {loadError}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => fetchBoxes({ isInitialLoad: true })}
+                        className="mt-4 bg-[#4d6029] px-4 py-2 rounded-xl flex-row items-center"
+                        activeOpacity={0.85}
+                      >
+                        <Ionicons name="refresh" size={14} color="#ffffff" />
+                        <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                          Retry Connection
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   ) : paginatedBoxes.length === 0 ? (
                     <View className="py-16 items-center justify-center px-4">
                       <View className="w-12 h-12 rounded-2xl bg-slate-100 items-center justify-center mb-3">
@@ -1954,29 +3145,71 @@ export default function BoxManagementScreen() {
                         No distribution boxes found
                       </Text>
                       <Text className="text-xs font-poppins text-[#64748b] text-center mt-1 max-w-sm">
-                        {searchQuery
-                          ? `No boxes match "${searchQuery}". Try clearing your search or filter.`
+                        {searchQuery || selectedFeederFilter !== "ALL"
+                          ? "No boxes match the current search or feeder filter. Try clearing your filters."
                           : "No enclosures registered yet. Click '+ Register New Box' above to register your first enclosure."}
                       </Text>
                     </View>
                   ) : (
                     paginatedBoxes.map((box, index) => {
                       const statusMeta = getStatusBadge(box.status);
-                      const capacityPercent = Math.round(
-                        (box.activePorts / box.totalPorts) * 100,
-                      );
+                      const isRowSelected = validSelectedIds.includes(box.id);
+                      const capacityPercent =
+                        box.totalPorts > 0
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                (box.activePorts / box.totalPorts) * 100,
+                              ),
+                            )
+                          : 0;
 
                       return (
                         <View
                           key={box.id}
                           className={`flex-row items-center px-6 py-4 border-b border-slate-100 hover:bg-slate-50 transition-colors w-full ${
-                            index % 2 === 1 ? "bg-[#fafbfc]" : "bg-white"
+                            isRowSelected
+                              ? "bg-[#4d6029]/[0.05]"
+                              : index % 2 === 1
+                                ? "bg-[#fafbfc]"
+                                : "bg-white"
                           }`}
                         >
-                          {/* 1. Box Code & Tier */}
-                          <View className="flex-[1.4] min-w-[150px] pr-2">
+                          {/* Row Checkbox */}
+                          <View className="w-[38px] min-w-[38px] pr-2 items-start justify-center">
+                            <TouchableOpacity
+                              onPress={() => toggleRowSelection(box.id)}
+                              accessibilityLabel={`Select ${box.code}`}
+                              className={`w-4 h-4 rounded border items-center justify-center ${
+                                isRowSelected
+                                  ? "bg-[#4d6029] border-[#4d6029]"
+                                  : "bg-white border-slate-300"
+                              }`}
+                            >
+                              {isRowSelected && (
+                                <Ionicons
+                                  name="checkmark"
+                                  size={11}
+                                  color="#ffffff"
+                                />
+                              )}
+                            </TouchableOpacity>
+                          </View>
+
+                          {/* 1. Box Code (clickable to Inspect) & Clickable Feeder Tag */}
+                          <View className="flex-[1.4] min-w-[155px] pr-2">
                             <View className="flex-row items-center">
-                              <View className="bg-[#0f172a] px-2.5 py-1 rounded-lg flex-row items-center">
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setSelectedBoxForDetails(box);
+                                  setActiveDetailsTab("CLIENTS");
+                                  setPendingRemoveClientPort(null);
+                                  setClientMutationError(null);
+                                }}
+                                activeOpacity={0.8}
+                                className="bg-[#0f172a] hover:bg-[#4d6029] px-2.5 py-1 rounded-lg flex-row items-center"
+                                accessibilityLabel={`Inspect ${box.code}`}
+                              >
                                 <MaterialCommunityIcons
                                   name={
                                     box.category === "MAIN_BOX"
@@ -1989,9 +3222,9 @@ export default function BoxManagementScreen() {
                                 <Text className="text-xs font-poppins-bold text-white ml-1.5">
                                   {box.code}
                                 </Text>
-                              </View>
+                              </TouchableOpacity>
                             </View>
-                            <View className="mt-1 flex-row items-center">
+                            <View className="mt-1 flex-row items-center flex-wrap">
                               <Text
                                 className={`text-[10px] font-poppins-bold uppercase ${
                                   box.category === "MAIN_BOX"
@@ -2004,9 +3237,17 @@ export default function BoxManagementScreen() {
                                   : "Sub-Box"}
                               </Text>
                               {box.parentCode && (
-                                <Text className="text-[10px] font-poppins text-[#64748b] ml-1">
-                                  ↳ {box.parentCode}
-                                </Text>
+                                <TouchableOpacity
+                                  onPress={() =>
+                                    handleFilterByFeeder(box.parentCode!)
+                                  }
+                                  className="ml-1 px-1.5 py-0.2 rounded bg-slate-100 hover:bg-sky-50"
+                                  accessibilityLabel={`Filter by feeder ${box.parentCode}`}
+                                >
+                                  <Text className="text-[10px] font-poppins-semibold text-[#475569]">
+                                    ↳ {box.parentCode}
+                                  </Text>
+                                </TouchableOpacity>
                               )}
                             </View>
                           </View>
@@ -2051,7 +3292,7 @@ export default function BoxManagementScreen() {
                           </View>
 
                           {/* 4. Mounting Type */}
-                          <View className="flex-[1.5] min-w-[150px] px-2 items-center justify-center">
+                          <View className="flex-[1.4] min-w-[145px] px-2 items-center justify-center">
                             <View className="inline-flex self-center bg-slate-100/90 border border-slate-200/80 px-2.5 py-1 rounded-lg flex-row items-center">
                               <Ionicons
                                 name={
@@ -2073,7 +3314,7 @@ export default function BoxManagementScreen() {
                           </View>
 
                           {/* 5. Port Usage */}
-                          <View className="flex-[1.2] min-w-[120px] pr-3">
+                          <View className="flex-[1.2] min-w-[125px] pr-3">
                             <View className="flex-row items-baseline justify-between mb-1">
                               <Text className="text-xs font-poppins-bold text-[#0f172a]">
                                 {box.activePorts}/{box.totalPorts}
@@ -2094,8 +3335,8 @@ export default function BoxManagementScreen() {
                             </View>
                           </View>
 
-                          {/* 6. Latitude & Longitude */}
-                          <View className="flex-[2.1] min-w-[200px] px-2 items-center justify-center">
+                          {/* 6. GPS Coordinates + 1-Click Copy */}
+                          <View className="flex-[1.9] min-w-[195px] px-2 items-center justify-center">
                             <View className="flex-row items-center">
                               <Ionicons
                                 name="navigate-outline"
@@ -2117,24 +3358,40 @@ export default function BoxManagementScreen() {
                                   : "0.000000"}
                               </Text>
                             </View>
-                            <Text
-                              className="text-[10px] font-poppins text-[#64748b] mt-0.5 text-center"
-                              numberOfLines={1}
+                            <TouchableOpacity
+                              onPress={() => handleCopyRowCoords(box)}
+                              className="mt-1 flex-row items-center px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200"
+                              activeOpacity={0.75}
                             >
-                              {box.latitude !== undefined &&
-                              box.latitude !== null
-                                ? `${Number(box.latitude).toFixed(4)}° N`
-                                : ""}
-                              ,{" "}
-                              {box.longitude !== undefined &&
-                              box.longitude !== null
-                                ? `${Number(box.longitude).toFixed(4)}° E`
-                                : ""}
-                            </Text>
+                              <Ionicons
+                                name={
+                                  copiedRowCoordsId === box.id
+                                    ? "checkmark"
+                                    : "copy-outline"
+                                }
+                                size={10}
+                                color={
+                                  copiedRowCoordsId === box.id
+                                    ? "#16a34a"
+                                    : "#64748b"
+                                }
+                              />
+                              <Text
+                                className={`text-[10px] font-poppins-semibold ml-1 ${
+                                  copiedRowCoordsId === box.id
+                                    ? "text-emerald-700"
+                                    : "text-[#64748b]"
+                                }`}
+                              >
+                                {copiedRowCoordsId === box.id
+                                  ? "Copied!"
+                                  : "Copy GPS"}
+                              </Text>
+                            </TouchableOpacity>
                           </View>
 
                           {/* 7. Actions */}
-                          <View className="w-[145px] min-w-[145px] flex-row items-center justify-end gap-1.5">
+                          <View className="w-[175px] min-w-[175px] flex-row items-center justify-end gap-1.5">
                             <TouchableOpacity
                               onPress={() => setSelectedBoxForQR(box)}
                               className="w-7 h-7 rounded-lg bg-[#4d6029]/10 hover:bg-[#4d6029]/20 border border-[#4d6029]/30 items-center justify-center"
@@ -2160,9 +3417,23 @@ export default function BoxManagementScreen() {
                             </TouchableOpacity>
 
                             <TouchableOpacity
+                              onPress={() => handleOpenDeleteBoxModal(box)}
+                              className="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 items-center justify-center"
+                              accessibilityLabel={`Delete ${box.code}`}
+                            >
+                              <Ionicons
+                                name="trash-outline"
+                                size={13}
+                                color="#dc2626"
+                              />
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
                               onPress={() => {
                                 setSelectedBoxForDetails(box);
                                 setActiveDetailsTab("CLIENTS");
+                                setPendingRemoveClientPort(null);
+                                setClientMutationError(null);
                               }}
                               className="bg-slate-900 hover:bg-slate-800 px-2.5 py-1.5 rounded-lg flex-row items-center shadow-xs"
                             >
@@ -2190,14 +3461,21 @@ export default function BoxManagementScreen() {
                   <Text className="text-xs font-poppins-medium text-[#64748b]">
                     Showing{" "}
                     <Text className="font-poppins-bold text-[#0f172a]">
-                      {filteredBoxes.length === 0 ? 0 : startIndex + 1} -{" "}
+                      {sortedBoxes.length === 0 ? 0 : startIndex + 1} -{" "}
                       {endIndex}
                     </Text>{" "}
                     of{" "}
                     <Text className="font-poppins-bold text-[#0f172a]">
-                      {filteredBoxes.length}
+                      {sortedBoxes.length}
                     </Text>{" "}
-                    boxes
+                    boxes · Page{" "}
+                    <Text className="font-poppins-bold text-[#0f172a]">
+                      {safeCurrentPage}
+                    </Text>{" "}
+                    of{" "}
+                    <Text className="font-poppins-bold text-[#0f172a]">
+                      {totalPages}
+                    </Text>
                   </Text>
 
                   {/* Rows per page selector */}
@@ -2228,15 +3506,15 @@ export default function BoxManagementScreen() {
                   </View>
                 </View>
 
-                {/* Right: Previous / Next */}
-                <View className="flex-row items-center space-x-1">
+                {/* Right: Previous / Page Pills / Next */}
+                <View className="flex-row items-center flex-wrap gap-1">
                   {/* Previous Button */}
                   <TouchableOpacity
                     onPress={() =>
                       setCurrentPage((prev) => Math.max(prev - 1, 1))
                     }
                     disabled={safeCurrentPage === 1}
-                    className={`px-3 py-1.5 rounded-xl border flex-row items-center mr-1 ${
+                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ${
                       safeCurrentPage === 1
                         ? "bg-slate-50 border-slate-200 opacity-40"
                         : "bg-white border-slate-200 hover:bg-slate-50"
@@ -2248,6 +3526,38 @@ export default function BoxManagementScreen() {
                     </Text>
                   </TouchableOpacity>
 
+                  {/* Clickable Page Number Pills */}
+                  {paginationItems.map((item, idx) =>
+                    item === "ellipsis" ? (
+                      <Text
+                        key={`ellipsis-${idx}`}
+                        className="px-1.5 text-xs font-poppins-bold text-[#94a3b8]"
+                      >
+                        …
+                      </Text>
+                    ) : (
+                      <TouchableOpacity
+                        key={item}
+                        onPress={() => setCurrentPage(item)}
+                        className={`min-w-[30px] px-2 py-1.5 rounded-xl border items-center justify-center ${
+                          safeCurrentPage === item
+                            ? "bg-[#4d6029] border-[#4d6029]"
+                            : "bg-white border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-poppins-bold ${
+                            safeCurrentPage === item
+                              ? "text-white"
+                              : "text-[#475569]"
+                          }`}
+                        >
+                          {item}
+                        </Text>
+                      </TouchableOpacity>
+                    ),
+                  )}
+
                   {/* Next Button */}
                   <TouchableOpacity
                     onPress={() =>
@@ -2256,7 +3566,7 @@ export default function BoxManagementScreen() {
                     disabled={
                       safeCurrentPage === totalPages || totalPages === 0
                     }
-                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ml-1 ${
+                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ${
                       safeCurrentPage === totalPages || totalPages === 0
                         ? "bg-slate-50 border-slate-200 opacity-40"
                         : "bg-white border-slate-200 hover:bg-slate-50"
@@ -2476,7 +3786,10 @@ export default function BoxManagementScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  onPress={() => setActiveDetailsTab("SCAN_LOGS")}
+                  onPress={() => {
+                    setLoadingBoxLogs(true);
+                    setActiveDetailsTab("SCAN_LOGS");
+                  }}
                   className={`pb-2.5 pr-2 flex-row items-center border-b-2 ${
                     activeDetailsTab === "SCAN_LOGS"
                       ? "border-[#4d6029]"
@@ -2512,46 +3825,76 @@ export default function BoxManagementScreen() {
                   <View>
                     {/* Capacity Summary & In-Modal Client Search Bar */}
                     <View className="mb-4 bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
-                      <View className="flex-row items-center justify-between mb-2.5">
-                        <View>
-                          <Text className="text-xs font-poppins-bold text-[#0f172a]">
-                            Port Allocation: {selectedBoxForDetails.activePorts}{" "}
-                            of {selectedBoxForDetails.totalPorts} Ports Active
-                          </Text>
-                          <Text className="text-[11px] font-poppins text-[#64748b] mt-0.5">
-                            {selectedBoxForDetails.totalPorts -
-                              selectedBoxForDetails.activePorts}{" "}
-                            Ports Available for Drops
-                          </Text>
-                        </View>
-                        <TouchableOpacity
-                          onPress={() => handleOpenAddClientModal()}
-                          className="bg-[#4d6029] px-3.5 py-2 rounded-xl flex-row items-center shadow-xs"
-                          activeOpacity={0.8}
-                        >
-                          <Ionicons
-                            name="person-add"
-                            size={13}
-                            color="#ffffff"
-                          />
-                          <Text className="text-xs font-poppins-bold text-white ml-1.5">
-                            Connect Subscriber
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      <View className="w-full h-2 rounded-full bg-slate-200 overflow-hidden mb-3">
-                        <View
-                          className="h-full rounded-full bg-[#4d6029]"
-                          style={{
-                            width: `${Math.round(
-                              (selectedBoxForDetails.activePorts /
-                                selectedBoxForDetails.totalPorts) *
+                      {(() => {
+                        const availableCount = getAvailablePorts(
+                          selectedBoxForDetails,
+                        ).length;
+                        const occupiedCount = Math.max(
+                          0,
+                          selectedBoxForDetails.totalPorts - availableCount,
+                        );
+                        const suspendedCount = selectedBoxForDetails.clients.filter(
+                          (c) => c.status !== "CONNECTED",
+                        ).length;
+                        const clampedUsagePct =
+                          selectedBoxForDetails.totalPorts > 0
+                            ? Math.min(
                                 100,
-                            )}%`,
-                          }}
-                        />
-                      </View>
+                                Math.round(
+                                  (occupiedCount /
+                                    selectedBoxForDetails.totalPorts) *
+                                    100,
+                                ),
+                              )
+                            : 0;
+                        return (
+                          <>
+                            <View className="flex-row items-center justify-between mb-2.5">
+                              <View className="flex-1 mr-2">
+                                <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                                  Port Allocation: {occupiedCount} of{" "}
+                                  {selectedBoxForDetails.totalPorts} Ports
+                                  Occupied
+                                </Text>
+                                <Text className="text-[11px] font-poppins text-[#64748b] mt-0.5">
+                                  {selectedBoxForDetails.activePorts} Active
+                                  {suspendedCount > 0
+                                    ? ` · ${suspendedCount} Suspended`
+                                    : ""}{" "}
+                                  · {availableCount} Available for Drops
+                                </Text>
+                              </View>
+                              <TouchableOpacity
+                                onPress={() => handleOpenAddClientModal()}
+                                className="bg-[#4d6029] px-3.5 py-2 rounded-xl flex-row items-center shadow-xs"
+                                activeOpacity={0.8}
+                              >
+                                <Ionicons
+                                  name="person-add"
+                                  size={13}
+                                  color="#ffffff"
+                                />
+                                <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                                  Connect Subscriber
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+
+                            <View className="w-full h-2 rounded-full bg-slate-200 overflow-hidden mb-3">
+                              <View
+                                className={`h-full rounded-full ${
+                                  clampedUsagePct > 85
+                                    ? "bg-amber-500"
+                                    : "bg-[#4d6029]"
+                                }`}
+                                style={{
+                                  width: `${clampedUsagePct}%`,
+                                }}
+                              />
+                            </View>
+                          </>
+                        );
+                      })()}
 
                       {/* Interactive Port Allocation Matrix (P1..PN) */}
                       <View className="mb-3">
@@ -2674,6 +4017,28 @@ export default function BoxManagementScreen() {
                         )}
                       </View>
                     </View>
+
+                    {/* Client Mutation Error Banner (rollback notification) */}
+                    {clientMutationError && (
+                      <View className="mb-3 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 flex-row items-center justify-between gap-2">
+                        <View className="flex-row items-center flex-1">
+                          <Ionicons
+                            name="alert-circle"
+                            size={15}
+                            color="#dc2626"
+                          />
+                          <Text className="text-[11px] font-poppins-medium text-rose-700 ml-2 flex-1">
+                            {clientMutationError}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => setClientMutationError(null)}
+                          accessibilityLabel="Dismiss client error"
+                        >
+                          <Ionicons name="close" size={14} color="#9f1239" />
+                        </TouchableOpacity>
+                      </View>
+                    )}
 
                     {/* Filtered Clients List */}
                     {(() => {
@@ -2824,54 +4189,132 @@ export default function BoxManagementScreen() {
                                 </View>
 
                                 <View className="flex-row items-center space-x-1.5">
-                                  {/* Toggle Active / Disconnected */}
-                                  <TouchableOpacity
-                                    onPress={() =>
-                                      handleToggleClientStatus(client.port)
-                                    }
-                                    className={`px-2.5 py-1 rounded-lg border mr-1.5 flex-row items-center ${
-                                      isConnected
-                                        ? "bg-[#AEAC78]/35 border-[#AEAC78]/80"
-                                        : "bg-rose-100 border-rose-200"
-                                    }`}
-                                    activeOpacity={0.7}
-                                    accessibilityLabel={`Toggle status for ${client.name}`}
-                                  >
-                                    <View
-                                      className={`w-2 h-2 rounded-full mr-1.5 ${
-                                        isConnected
-                                          ? "bg-[#AEAC78]"
-                                          : "bg-rose-500"
-                                      }`}
-                                    />
-                                    <Text
-                                      className={`text-[10px] font-poppins-bold ${
-                                        isConnected
-                                          ? "text-[#2d3416]"
-                                          : "text-rose-800"
-                                      }`}
-                                    >
-                                      {isConnected
-                                        ? "Connected"
-                                        : "Disconnected"}
-                                    </Text>
-                                  </TouchableOpacity>
+                                  {pendingRemoveClientPort === client.port ? (
+                                    <View className="flex-row items-center bg-rose-50 border border-rose-200 rounded-xl px-2 py-1 gap-1.5">
+                                      <Text className="text-[10px] font-poppins-bold text-rose-800">
+                                        Remove?
+                                      </Text>
+                                      <TouchableOpacity
+                                        onPress={() =>
+                                          setPendingRemoveClientPort(null)
+                                        }
+                                        className="px-2 py-0.5 rounded-md bg-white border border-slate-200"
+                                      >
+                                        <Text className="text-[10px] font-poppins-semibold text-[#475569]">
+                                          Cancel
+                                        </Text>
+                                      </TouchableOpacity>
+                                      <TouchableOpacity
+                                        onPress={() =>
+                                          handleRemoveClient(client.port)
+                                        }
+                                        disabled={Boolean(
+                                          busyClientPorts[
+                                            String(
+                                              extractPortNumber(client.port),
+                                            )
+                                          ],
+                                        )}
+                                        className="px-2 py-0.5 rounded-md bg-rose-600"
+                                      >
+                                        <Text className="text-[10px] font-poppins-bold text-white">
+                                          Confirm
+                                        </Text>
+                                      </TouchableOpacity>
+                                    </View>
+                                  ) : (
+                                    <>
+                                      {/* Toggle Active / Disconnected */}
+                                      <TouchableOpacity
+                                        onPress={() =>
+                                          handleToggleClientStatus(client.port)
+                                        }
+                                        disabled={Boolean(
+                                          busyClientPorts[
+                                            String(
+                                              extractPortNumber(client.port),
+                                            )
+                                          ],
+                                        )}
+                                        className={`px-2.5 py-1 rounded-lg border mr-1.5 flex-row items-center ${
+                                          isConnected
+                                            ? "bg-[#AEAC78]/35 border-[#AEAC78]/80"
+                                            : "bg-rose-100 border-rose-200"
+                                        } ${
+                                          busyClientPorts[
+                                            String(
+                                              extractPortNumber(client.port),
+                                            )
+                                          ]
+                                            ? "opacity-50"
+                                            : ""
+                                        }`}
+                                        activeOpacity={0.7}
+                                        accessibilityLabel={`Toggle status for ${client.name}`}
+                                      >
+                                        {busyClientPorts[
+                                          String(extractPortNumber(client.port))
+                                        ] ? (
+                                          <ActivityIndicator
+                                            size="small"
+                                            color={
+                                              isConnected
+                                                ? "#2d3416"
+                                                : "#9f1239"
+                                            }
+                                            style={{
+                                              transform: [{ scale: 0.6 }],
+                                              marginRight: 4,
+                                            }}
+                                          />
+                                        ) : (
+                                          <View
+                                            className={`w-2 h-2 rounded-full mr-1.5 ${
+                                              isConnected
+                                                ? "bg-[#AEAC78]"
+                                                : "bg-rose-500"
+                                            }`}
+                                          />
+                                        )}
+                                        <Text
+                                          className={`text-[10px] font-poppins-bold ${
+                                            isConnected
+                                              ? "text-[#2d3416]"
+                                              : "text-rose-800"
+                                          }`}
+                                        >
+                                          {isConnected
+                                            ? "Connected"
+                                            : "Disconnected"}
+                                        </Text>
+                                      </TouchableOpacity>
 
-                                  {/* Unassign / Delete Port Connection */}
-                                  <TouchableOpacity
-                                    onPress={() =>
-                                      handleRemoveClient(client.port)
-                                    }
-                                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100"
-                                    activeOpacity={0.7}
-                                    accessibilityLabel={`Remove subscriber ${client.name}`}
-                                  >
-                                    <Ionicons
-                                      name="trash-outline"
-                                      size={14}
-                                      color="#dc2626"
-                                    />
-                                  </TouchableOpacity>
+                                      {/* Unassign / Delete Port Connection (requires inline confirmation) */}
+                                      <TouchableOpacity
+                                        onPress={() =>
+                                          setPendingRemoveClientPort(
+                                            client.port,
+                                          )
+                                        }
+                                        disabled={Boolean(
+                                          busyClientPorts[
+                                            String(
+                                              extractPortNumber(client.port),
+                                            )
+                                          ],
+                                        )}
+                                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100"
+                                        activeOpacity={0.7}
+                                        accessibilityLabel={`Remove subscriber ${client.name}`}
+                                      >
+                                        <Ionicons
+                                          name="trash-outline"
+                                          size={14}
+                                          color="#dc2626"
+                                        />
+                                      </TouchableOpacity>
+                                    </>
+                                  )}
                                 </View>
                               </View>
                             );
@@ -2939,6 +4382,180 @@ export default function BoxManagementScreen() {
 
                 {activeDetailsTab === "LOCATION" && (
                   <View className="space-y-3">
+                    {/* Network Topology Card (Parent Feeder or Child Sub-Boxes) */}
+                    {(() => {
+                      const parentBox =
+                        selectedBoxForDetails.category === "SUB_BOX" &&
+                        selectedBoxForDetails.parentCode
+                          ? boxes.find(
+                              (b) =>
+                                b.code.trim().toUpperCase() ===
+                                selectedBoxForDetails.parentCode
+                                  ?.trim()
+                                  .toUpperCase(),
+                            )
+                          : null;
+                      const childSubBoxes =
+                        selectedBoxForDetails.category === "MAIN_BOX"
+                          ? boxes.filter(
+                              (b) =>
+                                b.category === "SUB_BOX" &&
+                                b.parentCode?.trim().toUpperCase() ===
+                                  selectedBoxForDetails.code
+                                    .trim()
+                                    .toUpperCase(),
+                            )
+                          : [];
+
+                      return (
+                        <View className="bg-slate-50 p-4 rounded-2xl border border-slate-200/70 mb-3">
+                          <View className="flex-row items-center justify-between mb-2">
+                            <View className="flex-row items-center">
+                              <View className="w-9 h-9 rounded-xl bg-[#4d6029]/10 items-center justify-center mr-3">
+                                <Ionicons
+                                  name={
+                                    selectedBoxForDetails.category === "MAIN_BOX"
+                                      ? "layers-outline"
+                                      : "git-branch-outline"
+                                  }
+                                  size={17}
+                                  color="#4d6029"
+                                />
+                              </View>
+                              <View>
+                                <Text className="text-[11px] font-poppins-medium text-[#64748b]">
+                                  Network Topology
+                                </Text>
+                                <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                                  {selectedBoxForDetails.category === "MAIN_BOX"
+                                    ? `Main Feeder · ${childSubBoxes.length} Connected Sub-Box${childSubBoxes.length === 1 ? "" : "es"}`
+                                    : "Parent Main Feeder"}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+
+                          {selectedBoxForDetails.category === "SUB_BOX" ? (
+                            parentBox ? (
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setSelectedBoxForDetails(parentBox);
+                                  setPendingRemoveClientPort(null);
+                                  setClientMutationError(null);
+                                }}
+                                className="bg-white border border-slate-200 hover:border-[#4d6029] rounded-xl px-3 py-2.5 flex-row items-center justify-between"
+                                activeOpacity={0.75}
+                              >
+                                <View className="flex-row items-center flex-1 mr-2">
+                                  <View className="bg-[#0f172a] px-2 py-0.5 rounded-md mr-2">
+                                    <Text className="text-[10px] font-poppins-bold text-white">
+                                      {parentBox.code}
+                                    </Text>
+                                  </View>
+                                  <Text
+                                    className="text-xs font-poppins-semibold text-[#0f172a] flex-1"
+                                    numberOfLines={1}
+                                  >
+                                    {parentBox.siteName}
+                                  </Text>
+                                </View>
+                                <View className="flex-row items-center">
+                                  <Text className="text-[10px] font-poppins-bold text-[#4d6029] mr-1">
+                                    Inspect
+                                  </Text>
+                                  <Ionicons
+                                    name="arrow-forward"
+                                    size={12}
+                                    color="#4d6029"
+                                  />
+                                </View>
+                              </TouchableOpacity>
+                            ) : (
+                              <Text className="text-xs font-poppins text-[#64748b]">
+                                {selectedBoxForDetails.parentCode
+                                  ? `Linked to ${selectedBoxForDetails.parentCode}`
+                                  : "No parent Main Feeder linked yet."}
+                              </Text>
+                            )
+                          ) : childSubBoxes.length === 0 ? (
+                            <Text className="text-xs font-poppins text-[#64748b]">
+                              No sub-distribution boxes are currently fed by this
+                              Main Box.
+                            </Text>
+                          ) : (
+                            <View className="gap-1.5">
+                              {childSubBoxes.map((child) => (
+                                <TouchableOpacity
+                                  key={child.id}
+                                  onPress={() => {
+                                    setSelectedBoxForDetails(child);
+                                    setPendingRemoveClientPort(null);
+                                    setClientMutationError(null);
+                                  }}
+                                  className="bg-white border border-slate-200 hover:border-[#4d6029] rounded-xl px-3 py-2 flex-row items-center justify-between"
+                                  activeOpacity={0.75}
+                                >
+                                  <View className="flex-row items-center flex-1 mr-2">
+                                    <View className="bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md mr-2">
+                                      <Text className="text-[10px] font-poppins-bold text-sky-700">
+                                        {child.code}
+                                      </Text>
+                                    </View>
+                                    <Text
+                                      className="text-xs font-poppins-semibold text-[#0f172a] flex-1"
+                                      numberOfLines={1}
+                                    >
+                                      {child.siteName}
+                                    </Text>
+                                  </View>
+                                  <Text className="text-[10px] font-poppins-bold text-[#64748b] mr-1.5">
+                                    {child.activePorts}/{child.totalPorts}
+                                  </Text>
+                                  <Ionicons
+                                    name="chevron-forward"
+                                    size={13}
+                                    color="#64748b"
+                                  />
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })()}
+
+                    {/* Deployment Notes / Field Landmark Card */}
+                    <View className="bg-slate-50 p-4 rounded-2xl border border-slate-200/70 mb-3">
+                      <View className="flex-row items-center justify-between mb-1.5">
+                        <View className="flex-row items-center">
+                          <Ionicons
+                            name="document-text-outline"
+                            size={15}
+                            color="#4d6029"
+                          />
+                          <Text className="text-xs font-poppins-bold text-[#0f172a] ml-1.5">
+                            Field Landmark & Deployment Notes
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => {
+                            const target = selectedBoxForDetails;
+                            setSelectedBoxForDetails(null);
+                            handleOpenEditBoxModal(target);
+                          }}
+                        >
+                          <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                            Edit Note
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                      <Text className="text-xs font-poppins text-[#475569] leading-5">
+                        {selectedBoxForDetails.notes?.trim()
+                          ? selectedBoxForDetails.notes
+                          : "No field landmark or deployment notes recorded yet."}
+                      </Text>
+                    </View>
+
                     {/* Mounting Type Card */}
                     <View className="bg-slate-50 p-4 rounded-2xl border border-slate-200/70 mb-3 flex-row items-center justify-between">
                       <View className="flex-row items-center flex-1 mr-3">
@@ -2965,7 +4582,7 @@ export default function BoxManagementScreen() {
                     {/* GPS Coordinates Card */}
                     <View className="bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
                       <View className="flex-row items-center justify-between mb-2">
-                        <View className="flex-row items-center">
+                        <View className="flex-row items-center flex-1 mr-2">
                           <View className="w-10 h-10 rounded-xl bg-emerald-100 items-center justify-center mr-3">
                             <Ionicons
                               name="navigate"
@@ -2973,9 +4590,9 @@ export default function BoxManagementScreen() {
                               color="#059669"
                             />
                           </View>
-                          <View>
+                          <View className="flex-1">
                             <Text className="text-[11px] font-poppins-medium text-[#64748b]">
-                              GPS Coordinates (Geographic Locus)
+                              GPS Coordinates (WGS84)
                             </Text>
                             <Text className="text-sm font-poppins-bold text-[#0f172a]">
                               {selectedBoxForDetails.latitude.toFixed(6)}° N,{" "}
@@ -2983,11 +4600,41 @@ export default function BoxManagementScreen() {
                             </Text>
                           </View>
                         </View>
-                        <View className="bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                          <Text className="text-[10px] font-poppins-bold text-emerald-700">
-                            Verified GPS
+                        <TouchableOpacity
+                          onPress={() =>
+                            handleCopyInspectorText(
+                              `${selectedBoxForDetails.latitude.toFixed(6)}, ${selectedBoxForDetails.longitude.toFixed(6)}`,
+                              "coords",
+                            )
+                          }
+                          className="bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1.5 rounded-lg flex-row items-center"
+                          activeOpacity={0.75}
+                        >
+                          <Ionicons
+                            name={
+                              copiedInspectorField === "coords"
+                                ? "checkmark"
+                                : "copy-outline"
+                            }
+                            size={12}
+                            color={
+                              copiedInspectorField === "coords"
+                                ? "#16a34a"
+                                : "#475569"
+                            }
+                          />
+                          <Text
+                            className={`text-[10px] font-poppins-bold ml-1 ${
+                              copiedInspectorField === "coords"
+                                ? "text-emerald-700"
+                                : "text-[#475569]"
+                            }`}
+                          >
+                            {copiedInspectorField === "coords"
+                              ? "Copied"
+                              : "Copy"}
                           </Text>
-                        </View>
+                        </TouchableOpacity>
                       </View>
 
                       <View className="flex-row gap-2 mt-2 pt-2 border-t border-slate-200/60">
@@ -3014,9 +4661,111 @@ export default function BoxManagementScreen() {
 
                 {activeDetailsTab === "SCAN_LOGS" && (
                   <View className="space-y-3">
+                    {/* Active Hardware Alarm Card (when box has ISSUE) */}
+                    {(selectedBoxForDetails.status === "ISSUE" ||
+                      selectedBoxForDetails.latestIssue) && (
+                      <View className="bg-rose-50 border border-rose-200 rounded-2xl p-4 mb-3">
+                        <View className="flex-row items-center justify-between mb-1.5">
+                          <View className="flex-row items-center">
+                            <Ionicons
+                              name="warning"
+                              size={16}
+                              color="#dc2626"
+                            />
+                            <Text className="text-xs font-poppins-bold text-rose-800 ml-1.5">
+                              Active Hardware Alarm
+                            </Text>
+                          </View>
+                          {selectedBoxForDetails.latestIssue?.reportedAt && (
+                            <Text className="text-[10px] font-poppins-semibold text-rose-700">
+                              {selectedBoxForDetails.latestIssue.reportedAt}
+                            </Text>
+                          )}
+                        </View>
+                        <Text className="text-xs font-poppins text-rose-900 leading-5">
+                          {selectedBoxForDetails.latestIssue?.notes ||
+                            "Hardware issue reported during field inspection."}
+                        </Text>
+                        <View className="flex-row items-center flex-wrap gap-3 mt-2 pt-2 border-t border-rose-200/70">
+                          {selectedBoxForDetails.latestIssue?.reportedBy && (
+                            <Text className="text-[10px] font-poppins-semibold text-rose-700">
+                              Reported by:{" "}
+                              {selectedBoxForDetails.latestIssue.reportedBy}
+                            </Text>
+                          )}
+                          {selectedBoxForDetails.latestIssue?.padlockVerified !==
+                            undefined && (
+                            <Text className="text-[10px] font-poppins-semibold text-rose-700">
+                              Padlock:{" "}
+                              {selectedBoxForDetails.latestIssue.padlockVerified
+                                ? "Verified Secured"
+                                : "Unsecured / Missing"}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                    )}
+
+                    {/* Last Field Audit Summary */}
+                    <View className="bg-slate-50 p-4 rounded-2xl border border-slate-200/70 mb-3">
+                      <Text className="text-[11px] font-poppins-bold uppercase tracking-wider text-[#64748b] mb-2.5">
+                        Last Field Audit Telemetry
+                      </Text>
+                      <View className="flex-row gap-2">
+                        <View className="flex-1 bg-white p-3 rounded-xl border border-slate-200">
+                          <Text className="text-[10px] font-poppins text-[#64748b]">
+                            Last Scanned
+                          </Text>
+                          <Text
+                            className="text-xs font-poppins-bold text-[#0f172a] mt-0.5"
+                            numberOfLines={1}
+                          >
+                            {selectedBoxForDetails.lastScannedAt ||
+                              selectedBoxForDetails.lastScanned ||
+                              "Pending Audit"}
+                          </Text>
+                        </View>
+                        <View className="flex-1 bg-white p-3 rounded-xl border border-slate-200">
+                          <Text className="text-[10px] font-poppins text-[#64748b]">
+                            Technician
+                          </Text>
+                          <Text
+                            className="text-xs font-poppins-bold text-[#0f172a] mt-0.5"
+                            numberOfLines={1}
+                          >
+                            {selectedBoxForDetails.lastScannedBy || "Unverified"}
+                          </Text>
+                        </View>
+                        <View className="flex-1 bg-white p-3 rounded-xl border border-slate-200">
+                          <Text className="text-[10px] font-poppins text-[#64748b]">
+                            GPS Proximity
+                          </Text>
+                          <Text
+                            className={`text-xs font-poppins-bold mt-0.5 ${
+                              selectedBoxForDetails.latestScanLocationVerified ===
+                              false
+                                ? "text-amber-700"
+                                : "text-emerald-700"
+                            }`}
+                            numberOfLines={1}
+                          >
+                            {selectedBoxForDetails.latestScanDistanceMeters !==
+                              null &&
+                            selectedBoxForDetails.latestScanDistanceMeters !==
+                              undefined
+                              ? `${Math.round(selectedBoxForDetails.latestScanDistanceMeters)}m`
+                              : selectedBoxForDetails.status === "ACTIVE"
+                                ? "Verified"
+                                : "Pending"}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Physical Token & QR Identifier Card */}
                     <View className="bg-slate-50 p-4 rounded-2xl border border-slate-200/70 mb-3">
                       <View className="flex-row items-center justify-between mb-2">
-                        <View className="flex-row items-center">
+                        <View className="flex-row items-center flex-1 mr-2">
                           <View className="w-9 h-9 rounded-xl bg-[#4d6029]/10 items-center justify-center mr-2.5">
                             <Ionicons
                               name="qr-code"
@@ -3024,20 +4773,50 @@ export default function BoxManagementScreen() {
                               color="#4d6029"
                             />
                           </View>
-                          <View>
+                          <View className="flex-1">
                             <Text className="text-xs font-poppins-bold text-[#0f172a]">
                               Physical Token & QR Identifier
                             </Text>
                             <Text className="text-[10px] font-poppins text-[#64748b]">
-                              Unique encoded cryptographic identifier
+                              Unique encoded tag identifier
                             </Text>
                           </View>
                         </View>
-                        <View className="bg-[#4d6029]/10 border border-[#4d6029]/20 px-2 py-0.5 rounded-lg">
-                          <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
-                            NFC / QR
+                        <TouchableOpacity
+                          onPress={() =>
+                            handleCopyInspectorText(
+                              selectedBoxForDetails.qrToken,
+                              "token",
+                            )
+                          }
+                          className="bg-white border border-slate-200 hover:bg-slate-100 px-2.5 py-1.5 rounded-lg flex-row items-center"
+                          activeOpacity={0.75}
+                        >
+                          <Ionicons
+                            name={
+                              copiedInspectorField === "token"
+                                ? "checkmark"
+                                : "copy-outline"
+                            }
+                            size={12}
+                            color={
+                              copiedInspectorField === "token"
+                                ? "#16a34a"
+                                : "#475569"
+                            }
+                          />
+                          <Text
+                            className={`text-[10px] font-poppins-bold ml-1 ${
+                              copiedInspectorField === "token"
+                                ? "text-emerald-700"
+                                : "text-[#475569]"
+                            }`}
+                          >
+                            {copiedInspectorField === "token"
+                              ? "Copied"
+                              : "Copy Token"}
                           </Text>
-                        </View>
+                        </TouchableOpacity>
                       </View>
 
                       <View className="bg-white p-3 rounded-xl border border-slate-200 mt-1">
@@ -3046,31 +4825,183 @@ export default function BoxManagementScreen() {
                         </Text>
                       </View>
                     </View>
+
+                    {/* Recent Audit & Scan Activity History */}
+                    <View className="bg-slate-50 p-4 rounded-2xl border border-slate-200/70">
+                      <View className="flex-row items-center justify-between mb-2.5">
+                        <Text className="text-[11px] font-poppins-bold uppercase tracking-wider text-[#64748b]">
+                          Recent Box Activity ({boxAuditLogs.length})
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => {
+                            const boxCode = selectedBoxForDetails.code;
+                            setSelectedBoxForDetails(null);
+                            router.push(
+                              `/admin/activity-logs?boxCode=${encodeURIComponent(boxCode)}` as any,
+                            );
+                          }}
+                        >
+                          <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                            Full Activity Logs →
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {loadingBoxLogs ? (
+                        <View className="py-6 items-center justify-center">
+                          <ActivityIndicator size="small" color="#4d6029" />
+                          <Text className="text-[11px] font-poppins text-[#64748b] mt-2">
+                            Loading scan telemetry...
+                          </Text>
+                        </View>
+                      ) : boxAuditLogs.length === 0 ? (
+                        <View className="py-5 bg-white rounded-xl border border-dashed border-slate-200 items-center justify-center px-3">
+                          <Ionicons
+                            name="time-outline"
+                            size={22}
+                            color="#cbd5e1"
+                          />
+                          <Text className="text-xs font-poppins-semibold text-[#64748b] mt-1.5">
+                            No scan or audit logs recorded yet
+                          </Text>
+                          <Text className="text-[10px] font-poppins text-[#94a3b8] text-center mt-0.5">
+                            Technician QR scans, alarms, and port changes for{" "}
+                            {selectedBoxForDetails.code} will appear here.
+                          </Text>
+                        </View>
+                      ) : (
+                        <View className="gap-2">
+                          {boxAuditLogs.map((log) => (
+                            <View
+                              key={log.id}
+                              className="bg-white p-3 rounded-xl border border-slate-200/80"
+                            >
+                              <View className="flex-row items-center justify-between mb-1">
+                                <View className="flex-row items-center flex-1 mr-2">
+                                  <View
+                                    className={`w-2 h-2 rounded-full mr-2 ${
+                                      log.category === "ALARM"
+                                        ? "bg-rose-500"
+                                        : log.category === "SCAN"
+                                          ? "bg-emerald-500"
+                                          : "bg-[#4d6029]"
+                                    }`}
+                                  />
+                                  <Text
+                                    className="text-xs font-poppins-bold text-[#0f172a] flex-1"
+                                    numberOfLines={1}
+                                  >
+                                    {log.title}
+                                  </Text>
+                                </View>
+                                <Text className="text-[10px] font-poppins text-[#94a3b8]">
+                                  {log.relativeTime || log.timestamp}
+                                </Text>
+                              </View>
+                              <Text
+                                className="text-[11px] font-poppins text-[#475569]"
+                                numberOfLines={2}
+                              >
+                                {log.description}
+                              </Text>
+                              <View className="flex-row items-center justify-between mt-1.5">
+                                <Text className="text-[10px] font-poppins-semibold text-[#64748b]">
+                                  By {log.actorName}
+                                </Text>
+                                {log.distanceMeters !== null &&
+                                  log.distanceMeters !== undefined && (
+                                    <Text className="text-[10px] font-poppins-medium text-emerald-700">
+                                      {Math.round(log.distanceMeters)}m from box
+                                    </Text>
+                                  )}
+                              </View>
+                            </View>
+                          ))}
+                        </View>
+                      )}
+                    </View>
                   </View>
                 )}
               </ScrollView>
 
               {/* 4. Inspector Footer Actions */}
-              <View className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex-row items-center justify-between shrink-0">
-                <TouchableOpacity
-                  onPress={() => {
-                    setSelectedBoxForDetails(null);
-                    router.push("/admin/dashboard");
-                  }}
-                  className="bg-white border border-slate-200 px-4 py-2.5 rounded-xl flex-row items-center shadow-xs active:bg-slate-50"
-                >
-                  <Ionicons name="map-outline" size={15} color="#475569" />
-                  <Text className="text-xs font-poppins-bold text-[#334155] ml-1.5">
-                    View on Map
-                  </Text>
-                </TouchableOpacity>
+              <View className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex-row items-center justify-between flex-wrap gap-2 shrink-0">
+                <View className="flex-row items-center flex-wrap gap-2">
+                  <TouchableOpacity
+                    onPress={() => {
+                      const target = selectedBoxForDetails;
+                      setSelectedBoxForDetails(null);
+                      setModalClientSearch("");
+                      setPendingRemoveClientPort(null);
+                      setClientMutationError(null);
+                      handleOpenEditBoxModal(target);
+                    }}
+                    className="bg-white border border-slate-200 px-3 py-2 rounded-xl flex-row items-center shadow-xs active:bg-slate-50"
+                  >
+                    <Ionicons name="create-outline" size={14} color="#334155" />
+                    <Text className="text-xs font-poppins-bold text-[#334155] ml-1.5">
+                      Edit
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      const target = selectedBoxForDetails;
+                      setSelectedBoxForDetails(null);
+                      setSelectedBoxForQR(target);
+                    }}
+                    className="bg-[#4d6029]/10 border border-[#4d6029]/30 px-3 py-2 rounded-xl flex-row items-center active:bg-[#4d6029]/20"
+                  >
+                    <MaterialCommunityIcons
+                      name="qrcode-scan"
+                      size={13}
+                      color="#4d6029"
+                    />
+                    <Text className="text-xs font-poppins-bold text-[#4d6029] ml-1.5">
+                      Print QR
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      const targetCode = selectedBoxForDetails.code;
+                      setSelectedBoxForDetails(null);
+                      setModalClientSearch("");
+                      setPendingRemoveClientPort(null);
+                      setClientMutationError(null);
+                      router.push(
+                        `/admin/dashboard?boxCode=${encodeURIComponent(targetCode)}` as any,
+                      );
+                    }}
+                    className="bg-white border border-slate-200 px-3 py-2 rounded-xl flex-row items-center shadow-xs active:bg-slate-50"
+                  >
+                    <Ionicons name="map-outline" size={14} color="#475569" />
+                    <Text className="text-xs font-poppins-bold text-[#334155] ml-1.5">
+                      Map
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() =>
+                      handleOpenDeleteBoxModal(selectedBoxForDetails)
+                    }
+                    className="bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl flex-row items-center active:bg-rose-100"
+                  >
+                    <Ionicons name="trash-outline" size={14} color="#dc2626" />
+                    <Text className="text-xs font-poppins-bold text-rose-700 ml-1.5">
+                      Delete
+                    </Text>
+                  </TouchableOpacity>
+                </View>
 
                 <TouchableOpacity
                   onPress={() => {
                     setSelectedBoxForDetails(null);
                     setModalClientSearch("");
+                    setPendingRemoveClientPort(null);
+                    setClientMutationError(null);
                   }}
-                  className="px-6 py-2.5 bg-slate-200 rounded-xl active:bg-slate-300"
+                  className="px-5 py-2 bg-slate-200 rounded-xl active:bg-slate-300"
                 >
                   <Text className="text-xs font-poppins-bold text-[#475569]">
                     Close
@@ -3089,190 +5020,788 @@ export default function BoxManagementScreen() {
           transparent
           animationType="fade"
           statusBarTranslucent={true}
-          onRequestClose={() => {
-            setIsRegisterModalOpen(false);
-            setEditingBox(null);
-          }}
+          onRequestClose={handleRequestCloseRegisterModal}
         >
-          <View className="flex-1 bg-black/60 items-center justify-center p-4">
-            <View className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-100 p-6">
-              <View className="flex-row items-center justify-between pb-4 border-b border-slate-100 mb-4">
-                <View className="flex-row items-center">
-                  <View className="w-8 h-8 rounded-xl bg-[#4d6029]/10 items-center justify-center mr-2.5">
+          <View className="flex-1 bg-black/60 items-center justify-center p-3 md:p-5">
+            <View
+              className="bg-white rounded-3xl w-full shadow-2xl border border-slate-200/80 overflow-hidden"
+              style={{
+                maxWidth: isWideModal ? 920 : 540,
+                maxHeight: "92%",
+              }}
+            >
+              {/* Modal Header */}
+              <View className="flex-row items-center justify-between px-5 md:px-6 py-4 border-b border-slate-100 bg-white">
+                <View className="flex-row items-center flex-1 mr-3">
+                  <View className="w-9 h-9 rounded-xl bg-[#4d6029]/10 items-center justify-center mr-3">
                     <Ionicons
                       name={editingBox ? "create-outline" : "add-circle"}
-                      size={18}
+                      size={20}
                       color="#4d6029"
                     />
                   </View>
-                  <Text className="text-base font-poppins-bold text-[#0f172a]">
-                    {editingBox
-                      ? `Edit Distribution Box (${editingBox.code})`
-                      : "Register New Distribution Box"}
-                  </Text>
+                  <View className="flex-1">
+                    <Text className="text-base font-poppins-bold text-[#0f172a]">
+                      {editingBox
+                        ? `Edit Distribution Box (${editingBox.code})`
+                        : "Register New Distribution Box"}
+                    </Text>
+                    <Text className="text-[11px] font-poppins text-[#64748b]">
+                      {editingBox
+                        ? "Update enclosure details, coordinates, hardware, or port capacity."
+                        : "Configure identity, location, and optical hardware to generate a QR tag."}
+                    </Text>
+                  </View>
                 </View>
                 <TouchableOpacity
-                  onPress={() => {
-                    setIsRegisterModalOpen(false);
-                    setEditingBox(null);
-                  }}
-                  className="p-1 rounded-full bg-slate-100"
+                  onPress={handleRequestCloseRegisterModal}
+                  disabled={isSubmittingBox}
+                  className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200"
+                  accessibilityLabel="Close modal"
                 >
                   <Ionicons name="close" size={18} color="#475569" />
                 </TouchableOpacity>
               </View>
 
               {/* Form Body */}
-              <ScrollView className="max-h-[60vh] space-y-3.5 pr-1">
-                {/* Category Picker */}
-                <View>
-                  <Text className="text-xs font-poppins-semibold text-[#475569] mb-1.5">
-                    Box Classification:
-                  </Text>
-                  <View className="flex-row gap-2">
-                    <TouchableOpacity
-                      onPress={() => handleCategoryChange("MAIN_BOX")}
-                      className={`flex-1 py-2.5 rounded-xl border items-center ${
-                        newCategory === "MAIN_BOX"
-                          ? "bg-[#4d6029] border-[#4d6029]"
-                          : "bg-slate-50 border-slate-200"
-                      }`}
-                    >
-                      <Text
-                        className={`text-xs font-poppins-bold ${
-                          newCategory === "MAIN_BOX"
-                            ? "text-white"
-                            : "text-[#475569]"
-                        }`}
-                      >
-                        Main Distribution Box
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => handleCategoryChange("SUB_BOX")}
-                      className={`flex-1 py-2.5 rounded-xl border items-center ${
-                        newCategory === "SUB_BOX"
-                          ? "bg-[#4d6029] border-[#4d6029]"
-                          : "bg-slate-50 border-slate-200"
-                      }`}
-                    >
-                      <Text
-                        className={`text-xs font-poppins-bold ${
-                          newCategory === "SUB_BOX"
-                            ? "text-white"
-                            : "text-[#475569]"
-                        }`}
-                      >
-                        Sub-Distribution Box
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Box Code & Parent Feeder */}
+              <ScrollView
+                showsVerticalScrollIndicator={true}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{
+                  paddingHorizontal: isWideModal ? 24 : 18,
+                  paddingVertical: 18,
+                }}
+              >
                 <View
-                  className="flex-row gap-2.5"
-                  style={{
-                    zIndex: isParentDropdownOpen ? 100 : 1,
-                  }}
+                  className={
+                    isWideModal
+                      ? "flex-row items-start gap-6"
+                      : "flex-col gap-5"
+                  }
                 >
-                  <View className="flex-1">
-                    <Text className="text-xs font-poppins-semibold text-[#475569] mb-1 mt-3">
-                      Box Code:
-                    </Text>
-                    <View className="flex-row items-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                  {/* LEFT COLUMN: IDENTITY, LOCATION & MOUNTING */}
+                  <View
+                    className={isWideModal ? "flex-1" : "w-full"}
+                    style={{ zIndex: isParentDropdownOpen ? 50 : 2 }}
+                  >
+                    {/* Section 1 Header */}
+                    <View className="flex-row items-center mb-3">
+                      <View className="w-5 h-5 rounded-full bg-[#4d6029]/10 items-center justify-center mr-2">
+                        <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                          1
+                        </Text>
+                      </View>
+                      <Text className="text-[11px] font-poppins-bold uppercase tracking-wider text-[#64748b]">
+                        Identity & Classification
+                      </Text>
+                    </View>
+
+                    {/* Category Picker */}
+                    <View>
+                      <Text className="text-xs font-poppins-semibold text-[#334155] mb-1.5">
+                        Box Classification <Text className="text-rose-500">*</Text>
+                      </Text>
+                      <View className="flex-row gap-2">
+                        <TouchableOpacity
+                          onPress={() => handleCategoryChange("MAIN_BOX")}
+                          className={`flex-1 py-2.5 px-3 rounded-xl border flex-row items-center justify-center ${
+                            newCategory === "MAIN_BOX"
+                              ? "bg-[#4d6029] border-[#4d6029]"
+                              : "bg-slate-50 border-slate-200"
+                          }`}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons
+                            name="layers-outline"
+                            size={14}
+                            color={newCategory === "MAIN_BOX" ? "#ffffff" : "#64748b"}
+                          />
+                          <Text
+                            className={`text-xs font-poppins-bold ml-1.5 ${
+                              newCategory === "MAIN_BOX"
+                                ? "text-white"
+                                : "text-[#475569]"
+                            }`}
+                          >
+                            Main Box
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => handleCategoryChange("SUB_BOX")}
+                          className={`flex-1 py-2.5 px-3 rounded-xl border flex-row items-center justify-center ${
+                            newCategory === "SUB_BOX"
+                              ? "bg-[#4d6029] border-[#4d6029]"
+                              : "bg-slate-50 border-slate-200"
+                          }`}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons
+                            name="git-branch-outline"
+                            size={14}
+                            color={newCategory === "SUB_BOX" ? "#ffffff" : "#64748b"}
+                          />
+                          <Text
+                            className={`text-xs font-poppins-bold ml-1.5 ${
+                              newCategory === "SUB_BOX"
+                                ? "text-white"
+                                : "text-[#475569]"
+                            }`}
+                          >
+                            Sub-Box
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+
+                    {/* Box Code & Parent Feeder */}
+                    <View
+                      className="flex-row gap-2.5 mt-3"
+                      style={{
+                        zIndex: isParentDropdownOpen ? 100 : 1,
+                      }}
+                    >
+                      <View className="flex-1">
+                        <Text className="text-xs font-poppins-semibold text-[#334155] mb-1">
+                          Box Code <Text className="text-rose-500">*</Text>
+                        </Text>
+                        <View
+                          className={`flex-row items-center bg-slate-50 border rounded-xl px-3 py-2 ${
+                            formErrors.code || getDuplicateBoxByCode(newCode)
+                              ? "border-rose-400 bg-rose-50/40"
+                              : "border-slate-200"
+                          }`}
+                        >
+                          <TextInput
+                            placeholder="e.g. DB-SB-07"
+                            placeholderTextColor="#94a3b8"
+                            value={newCode}
+                            autoCapitalize="characters"
+                            onChangeText={(val) => {
+                              setNewCode(val.toUpperCase());
+                              clearFormError("code");
+                            }}
+                            className="flex-1 text-xs font-poppins-bold text-[#0f172a]"
+                          />
+                          <TouchableOpacity
+                            onPress={() => {
+                              setNewCode(getNextBoxCode(newCategory, boxes));
+                              clearFormError("code");
+                            }}
+                            className="p-1 rounded-md bg-white border border-slate-200 ml-1.5"
+                            accessibilityLabel="Generate next sequential box code"
+                          >
+                            <Ionicons name="refresh" size={13} color="#4d6029" />
+                          </TouchableOpacity>
+                        </View>
+                        {formErrors.code ? (
+                          <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                            {formErrors.code}
+                          </Text>
+                        ) : getDuplicateBoxByCode(newCode) ? (
+                          <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                            Code already in use by{" "}
+                            {getDuplicateBoxByCode(newCode)?.siteName || "another box"}
+                          </Text>
+                        ) : editingBox &&
+                          newCode.trim().toUpperCase() !==
+                            editingBox.code.trim().toUpperCase() ? (
+                          <Text className="text-[10px] font-poppins-medium text-amber-700 mt-1">
+                            Changing code requires reprinting its QR sticker.
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {newCategory === "SUB_BOX" && (
+                        <View className="flex-1">
+                          <View className="flex-row items-center justify-between mb-1">
+                            <Text className="text-xs font-poppins-semibold text-[#334155]">
+                              Feeder Parent <Text className="text-rose-500">*</Text>
+                            </Text>
+                          </View>
+                          <View
+                            className="relative"
+                            style={{
+                              zIndex: isParentDropdownOpen ? 100 : 1,
+                            }}
+                          >
+                            <TouchableOpacity
+                              onPress={() =>
+                                setIsParentDropdownOpen(!isParentDropdownOpen)
+                              }
+                              className={`bg-slate-50 border rounded-xl px-3 py-2.5 flex-row items-center justify-between ${
+                                formErrors.parentCode
+                                  ? "border-rose-400 bg-rose-50/40"
+                                  : "border-slate-200"
+                              }`}
+                              activeOpacity={0.8}
+                            >
+                              <Text
+                                className={`text-xs ${
+                                  newParentCode
+                                    ? "font-poppins-bold text-[#0f172a]"
+                                    : "font-poppins-medium text-[#94a3b8]"
+                                }`}
+                                numberOfLines={1}
+                              >
+                                {newParentCode || "Select Main Box"}
+                              </Text>
+                              <Ionicons
+                                name={
+                                  isParentDropdownOpen
+                                    ? "chevron-up"
+                                    : "chevron-down"
+                                }
+                                size={14}
+                                color="#64748b"
+                              />
+                            </TouchableOpacity>
+
+                            {parentAutoMatchedInfo && !formErrors.parentCode && (
+                              <Text
+                                className="text-[10px] font-poppins-medium text-[#4d6029] mt-1"
+                                numberOfLines={1}
+                              >
+                                {parentAutoMatchedInfo}
+                              </Text>
+                            )}
+                            {formErrors.parentCode && (
+                              <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                                {formErrors.parentCode}
+                              </Text>
+                            )}
+
+                            {/* Floating Absolute Overlay Dropdown Menu */}
+                            {isParentDropdownOpen && (
+                              <View
+                                className="bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden"
+                                style={{
+                                  position: "absolute",
+                                  top: "100%",
+                                  left: 0,
+                                  right: 0,
+                                  marginTop: 6,
+                                  zIndex: 9999,
+                                  elevation: 50,
+                                  shadowColor: "#0f172a",
+                                  shadowOffset: { width: 0, height: 10 },
+                                  shadowOpacity: 0.25,
+                                  shadowRadius: 20,
+                                }}
+                              >
+                                {boxes.filter((b) => b.category === "MAIN_BOX")
+                                  .length === 0 ? (
+                                  <View className="p-3">
+                                    <Text className="text-xs font-poppins text-[#94a3b8] text-center">
+                                      No Main Distribution Boxes registered yet.
+                                    </Text>
+                                  </View>
+                                ) : (
+                                  boxes
+                                    .filter((b) => b.category === "MAIN_BOX")
+                                    .map((mb) => {
+                                      const isSelected = newParentCode === mb.code;
+                                      return (
+                                        <TouchableOpacity
+                                          key={mb.id}
+                                          onPress={() => {
+                                            setNewParentCode(mb.code);
+                                            setHasManuallyPickedParent(true);
+                                            setParentAutoMatchedInfo(null);
+                                            clearFormError("parentCode");
+                                            setIsParentDropdownOpen(false);
+                                          }}
+                                          className="px-3 py-2.5 flex-row items-center border-b border-slate-100 last:border-b-0 hover:bg-slate-50"
+                                        >
+                                          {/* Single-select Radio Indicator */}
+                                          <View
+                                            className={`w-4 h-4 rounded-full border mr-2.5 items-center justify-center ${
+                                              isSelected
+                                                ? "border-[#4d6029]"
+                                                : "border-slate-300 bg-white"
+                                            }`}
+                                          >
+                                            {isSelected && (
+                                              <View className="w-2 h-2 rounded-full bg-[#4d6029]" />
+                                            )}
+                                          </View>
+
+                                          <View className="flex-1">
+                                            <View className="flex-row items-center">
+                                              <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                                                {mb.code}
+                                              </Text>
+                                              <View className="ml-1.5 px-1.5 py-0.5 rounded-md bg-[#4d6029]/10 border border-[#4d6029]/30">
+                                                <Text className="text-[8px] font-poppins-bold text-[#4d6029]">
+                                                  MAIN
+                                                </Text>
+                                              </View>
+                                            </View>
+                                            <Text
+                                              className="text-[10px] font-poppins text-[#64748b] mt-0.5"
+                                              numberOfLines={1}
+                                            >
+                                              {mb.siteName ||
+                                                mb.address ||
+                                                "Main Feeder Node"}
+                                            </Text>
+                                          </View>
+                                        </TouchableOpacity>
+                                      );
+                                    })
+                                )}
+                              </View>
+                            )}
+                          </View>
+                        </View>
+                      )}
+                    </View>
+
+                    {/* Section 2 Header */}
+                    <View className="flex-row items-center mt-5 mb-3 pt-4 border-t border-slate-100">
+                      <View className="w-5 h-5 rounded-full bg-[#4d6029]/10 items-center justify-center mr-2">
+                        <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                          2
+                        </Text>
+                      </View>
+                      <Text className="text-[11px] font-poppins-bold uppercase tracking-wider text-[#64748b]">
+                        Site Location & Mounting
+                      </Text>
+                    </View>
+
+                    {/* Site Name */}
+                    <View>
+                      <Text className="text-xs font-poppins-semibold text-[#334155] mb-1">
+                        Site Location / Site Name{" "}
+                        <Text className="text-rose-500">*</Text>
+                      </Text>
                       <TextInput
-                        placeholder="e.g. DB-SB-07"
+                        placeholder="e.g. Suarez Terminal Secondary Node"
                         placeholderTextColor="#94a3b8"
-                        value={newCode}
-                        onChangeText={setNewCode}
-                        className="flex-1 text-xs font-poppins-bold text-[#0f172a]"
+                        value={newSiteName}
+                        onChangeText={(val) => {
+                          setNewSiteName(val);
+                          clearFormError("siteName");
+                        }}
+                        className={`bg-slate-50 border rounded-xl px-3 py-2.5 text-xs font-poppins-medium text-[#0f172a] ${
+                          formErrors.siteName
+                            ? "border-rose-400 bg-rose-50/40"
+                            : "border-slate-200"
+                        }`}
                       />
-                      <TouchableOpacity
-                        onPress={() =>
-                          setNewCode(getNextBoxCode(newCategory, boxes))
+                      {formErrors.siteName && (
+                        <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                          {formErrors.siteName}
+                        </Text>
+                      )}
+                    </View>
+
+                    {/* Address */}
+                    <View className="mt-3">
+                      <Text className="text-xs font-poppins-semibold text-[#334155] mb-1">
+                        Street Address <Text className="text-rose-500">*</Text>
+                      </Text>
+                      <TextInput
+                        placeholder="e.g. National Highway, Suarez, Iligan City"
+                        placeholderTextColor="#94a3b8"
+                        value={newAddress}
+                        onChangeText={handleAddressChange}
+                        className={`bg-slate-50 border rounded-xl px-3 py-2.5 text-xs font-poppins-medium text-[#0f172a] ${
+                          formErrors.address
+                            ? "border-rose-400 bg-rose-50/40"
+                            : "border-slate-200"
+                        }`}
+                      />
+                      {formErrors.address && (
+                        <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                          {formErrors.address}
+                        </Text>
+                      )}
+                    </View>
+
+                    {/* Mounting Type Selector */}
+                    <View className="mt-3">
+                      <Text className="text-xs font-poppins-semibold text-[#334155] mb-1.5">
+                        Mounting Type
+                      </Text>
+                      <View className="flex-row gap-2">
+                        {[
+                          {
+                            id: "Utility Pole",
+                            label: "Utility Pole",
+                            icon: "git-commit-outline",
+                          },
+                          {
+                            id: "Wall Mount",
+                            label: "Wall Mount",
+                            icon: "business-outline",
+                          },
+                          {
+                            id: "Cabinet",
+                            label: "Cabinet / Ground",
+                            icon: "cube-outline",
+                          },
+                        ].map((m) => {
+                          const isSelected = newMountingType === m.id;
+                          return (
+                            <TouchableOpacity
+                              key={m.id}
+                              onPress={() =>
+                                setNewMountingType(
+                                  m.id as
+                                    | "Utility Pole"
+                                    | "Wall Mount"
+                                    | "Cabinet",
+                                )
+                              }
+                              className={`flex-1 py-2 px-2 rounded-xl border flex-row items-center justify-center ${
+                                isSelected
+                                  ? "bg-[#4d6029] border-[#4d6029]"
+                                  : "bg-slate-50 border-slate-200"
+                              }`}
+                              activeOpacity={0.7}
+                            >
+                              <Ionicons
+                                name={m.icon as any}
+                                size={13}
+                                color={isSelected ? "#ffffff" : "#64748b"}
+                              />
+                              <Text
+                                className={`text-[11px] ml-1 ${
+                                  isSelected
+                                    ? "text-white font-poppins-bold"
+                                    : "text-[#475569] font-poppins-medium"
+                                }`}
+                                numberOfLines={1}
+                              >
+                                {m.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    {/* GPS Field Geolocation Coordinates */}
+                    <View
+                      className={`mt-3 bg-slate-50 border rounded-2xl p-3 ${
+                        formErrors.coordinates
+                          ? "border-rose-400 bg-rose-50/30"
+                          : "border-slate-200/90"
+                      }`}
+                    >
+                      <View className="flex-row items-center justify-between mb-2">
+                        <View className="flex-row items-center">
+                          <Ionicons
+                            name="navigate-outline"
+                            size={14}
+                            color="#4d6029"
+                          />
+                          <Text className="text-xs font-poppins-semibold text-[#334155] ml-1.5">
+                            GPS Coordinates{" "}
+                            <Text className="text-rose-500">*</Text>
+                          </Text>
+                        </View>
+                        <View className="flex-row items-center">
+                          <TouchableOpacity
+                            onPress={handleAutoDetectCoordinates}
+                            disabled={isGeocoding}
+                            className="bg-[#4d6029]/10 hover:bg-[#4d6029]/20 border border-[#4d6029]/30 px-2.5 py-1 rounded-lg flex-row items-center mr-2"
+                            activeOpacity={0.7}
+                            accessibilityLabel="Lookup GPS coordinates from site name and street address"
+                          >
+                            {isGeocoding ? (
+                              <ActivityIndicator
+                                size="small"
+                                color="#4d6029"
+                                style={{ transform: [{ scale: 0.7 }] }}
+                              />
+                            ) : (
+                              <Ionicons
+                                name="search"
+                                size={11}
+                                color="#4d6029"
+                              />
+                            )}
+                            <Text className="text-[10px] font-poppins-bold text-[#4d6029] ml-1">
+                              {isGeocoding
+                                ? "Looking up..."
+                                : "Lookup from Address"}
+                            </Text>
+                          </TouchableOpacity>
+                          <Text className="text-[10px] font-poppins text-slate-500">
+                            WGS84
+                          </Text>
+                        </View>
+                      </View>
+
+                      {geocodingStatus && (
+                        <View className="flex-row items-center mb-2 px-1">
+                          <Ionicons
+                            name={
+                              geocodingStatus.startsWith("Found:") ||
+                              geocodingStatus.startsWith("Coordinates pasted")
+                                ? "checkmark-circle"
+                                : "information-circle-outline"
+                            }
+                            size={12}
+                            color={
+                              geocodingStatus.startsWith("Found:") ||
+                              geocodingStatus.startsWith("Coordinates pasted")
+                                ? "#16a34a"
+                                : geocodingStatus.includes("not found")
+                                  ? "#d97706"
+                                  : "#64748b"
+                            }
+                          />
+                          <Text
+                            className={`text-[10px] font-poppins ml-1 flex-1 ${
+                              geocodingStatus.startsWith("Found:") ||
+                              geocodingStatus.startsWith("Coordinates pasted")
+                                ? "text-emerald-700 font-poppins-medium"
+                                : geocodingStatus.includes("not found")
+                                  ? "text-amber-700 font-poppins-medium"
+                                  : "text-[#64748b]"
+                            }`}
+                            numberOfLines={2}
+                          >
+                            {geocodingStatus}
+                          </Text>
+                        </View>
+                      )}
+
+                      <View className="flex-row gap-2">
+                        <View className="flex-1">
+                          <Text className="text-[10px] font-poppins-medium text-[#64748b] mb-1">
+                            Latitude (°N)
+                          </Text>
+                          <TextInput
+                            placeholder="e.g. 8.225210"
+                            placeholderTextColor="#94a3b8"
+                            value={newLatitude}
+                            onChangeText={handleLatitudeChange}
+                            keyboardType="numeric"
+                            className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-poppins-medium text-[#0f172a]"
+                          />
+                        </View>
+                        <View className="flex-1">
+                          <Text className="text-[10px] font-poppins-medium text-[#64748b] mb-1">
+                            Longitude (°E)
+                          </Text>
+                          <TextInput
+                            placeholder="e.g. 124.239519"
+                            placeholderTextColor="#94a3b8"
+                            value={newLongitude}
+                            onChangeText={handleLongitudeChange}
+                            keyboardType="numeric"
+                            className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-poppins-medium text-[#0f172a]"
+                          />
+                        </View>
+                      </View>
+                      <Text className="text-[10px] font-poppins text-[#94a3b8] mt-1.5">
+                        Tip: Paste a &quot;lat, lng&quot; pair or Google Maps link into either field.
+                      </Text>
+                      {formErrors.coordinates && (
+                        <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                          {formErrors.coordinates}
+                        </Text>
+                      )}
+                    </View>
+
+                    {/* Optional Deployment Notes / Landmark */}
+                    <View className="mt-3">
+                      <View className="flex-row items-center justify-between mb-1">
+                        <Text className="text-xs font-poppins-semibold text-[#334155]">
+                          Field Landmark / Deployment Notes
+                        </Text>
+                        <Text className="text-[10px] font-poppins text-[#94a3b8]">
+                          Optional
+                        </Text>
+                      </View>
+                      <TextInput
+                        placeholder={
+                          newMountingType === "Utility Pole"
+                            ? "e.g. Pole #42, 2nd post from corner beside bakery"
+                            : "e.g. Ground floor electrical room, padlock #4"
                         }
-                        className="p-1 rounded-md bg-white border border-slate-200 ml-1.5"
-                        accessibilityLabel="Regenerate Code"
-                      >
-                        <Ionicons name="refresh" size={13} color="#4d6029" />
-                      </TouchableOpacity>
+                        placeholderTextColor="#94a3b8"
+                        value={newNotes}
+                        onChangeText={setNewNotes}
+                        className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-poppins-medium text-[#0f172a]"
+                      />
                     </View>
                   </View>
 
-                  {newCategory === "SUB_BOX" && (
-                    <View className="flex-1">
-                      <Text className="text-xs font-poppins-semibold text-[#475569] mb-1 mt-3">
-                        Feeder Parent:
-                      </Text>
-                      <View
-                        className="relative"
-                        style={{
-                          zIndex: isParentDropdownOpen ? 100 : 1,
-                        }}
-                      >
-                        <TouchableOpacity
-                          onPress={() => setIsParentDropdownOpen(!isParentDropdownOpen)}
-                          className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 flex-row items-center justify-between"
-                          activeOpacity={0.8}
-                        >
-                          <Text
-                            className={`text-xs ${
-                              newParentCode
-                                ? "font-poppins-bold text-[#0f172a]"
-                                : "font-poppins-medium text-[#94a3b8]"
-                            }`}
-                            numberOfLines={1}
-                          >
-                            {newParentCode || "Select Feeder Main Box"}
+                  {/* RIGHT COLUMN: HARDWARE EQUIPMENT & PORT CAPACITY */}
+                  <View
+                    className={
+                      isWideModal
+                        ? "flex-1 pl-6 border-l border-slate-100"
+                        : "w-full pt-4 border-t border-slate-100"
+                    }
+                  >
+                    {/* Section 3 Header + Quick Kit Button */}
+                    <View className="flex-row items-center justify-between mb-3">
+                      <View className="flex-row items-center">
+                        <View className="w-5 h-5 rounded-full bg-[#4d6029]/10 items-center justify-center mr-2">
+                          <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                            3
                           </Text>
-                          <Ionicons
-                            name={isParentDropdownOpen ? "chevron-up" : "chevron-down"}
-                            size={14}
-                            color="#64748b"
-                          />
-                        </TouchableOpacity>
+                        </View>
+                        <Text className="text-[11px] font-poppins-bold uppercase tracking-wider text-[#64748b]">
+                          Hardware & Port Capacity
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={handleApplyStandardKit}
+                        className="bg-[#4d6029]/10 hover:bg-[#4d6029]/20 border border-[#4d6029]/30 px-2.5 py-1 rounded-lg flex-row items-center"
+                        activeOpacity={0.75}
+                      >
+                        <Ionicons
+                          name="sparkles-outline"
+                          size={11}
+                          color="#4d6029"
+                        />
+                        <Text className="text-[10px] font-poppins-bold text-[#4d6029] ml-1">
+                          Apply Standard Kit
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
 
-                        {/* Floating Absolute Overlay Dropdown Menu */}
-                        {isParentDropdownOpen && (
-                          <View
-                            className="bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden"
-                            style={{
-                              position: "absolute",
-                              top: "100%",
-                              left: 0,
-                              right: 0,
-                              marginTop: 6,
-                              zIndex: 9999,
-                              elevation: 50,
-                              shadowColor: "#0f172a",
-                              shadowOffset: { width: 0, height: 10 },
-                              shadowOpacity: 0.25,
-                              shadowRadius: 20,
+                    {/* Hardware Equipment Multi-Select Section */}
+                    <View>
+                      <View className="flex-row items-center justify-between mb-1.5">
+                        <Text className="text-xs font-poppins-semibold text-[#334155]">
+                          Hardware Equipment{" "}
+                          <Text className="text-rose-500">*</Text>
+                        </Text>
+                        {newSelectedEquipment.length > 0 && (
+                          <View className="bg-[#AEAC78]/25 border border-[#AEAC78]/80 px-2 py-0.5 rounded-md">
+                            <Text className="text-[10px] font-poppins-bold text-[#2d3416]">
+                              {newSelectedEquipment.length} item
+                              {newSelectedEquipment.length === 1 ? "" : "s"}{" "}
+                              assigned
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Catalog Toggle Trigger Button */}
+                      <TouchableOpacity
+                        onPress={() =>
+                          setIsEquipmentDropdownOpen(!isEquipmentDropdownOpen)
+                        }
+                        className={`bg-slate-50 border rounded-xl px-3.5 py-2.5 flex-row items-center justify-between ${
+                          formErrors.equipment
+                            ? "border-rose-400 bg-rose-50/40"
+                            : "border-slate-200"
+                        }`}
+                        activeOpacity={0.8}
+                      >
+                        <View className="flex-row items-center flex-1 mr-2">
+                          <MaterialCommunityIcons
+                            name="chip"
+                            size={16}
+                            color="#4d6029"
+                          />
+                          <Text className="text-xs font-poppins-medium text-[#0f172a] ml-2">
+                            {isEquipmentDropdownOpen
+                              ? "Hide Equipment Catalog"
+                              : "+ Select / Add Equipment from Catalog"}
+                          </Text>
+                        </View>
+                        <Ionicons
+                          name={
+                            isEquipmentDropdownOpen
+                              ? "chevron-up"
+                              : "chevron-down"
+                          }
+                          size={16}
+                          color="#64748b"
+                        />
+                      </TouchableOpacity>
+                      {formErrors.equipment && (
+                        <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                          {formErrors.equipment}
+                        </Text>
+                      )}
+
+                      {/* Expanded Catalog Panel */}
+                      {isEquipmentDropdownOpen && (
+                        <View className="mt-2 bg-slate-50 border border-slate-200 rounded-2xl p-3">
+                          <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            className="mb-2.5"
+                            contentContainerStyle={{
+                              flexDirection: "row",
+                              gap: 6,
+                              alignItems: "center",
+                              paddingVertical: 2,
                             }}
                           >
-                          {boxes.filter((b) => b.category === "MAIN_BOX").length === 0 ? (
-                            <View className="p-3">
-                              <Text className="text-xs font-poppins text-[#94a3b8] text-center">
-                                No Main Distribution Boxes registered yet.
-                              </Text>
-                            </View>
-                          ) : (
-                            boxes
-                              .filter((b) => b.category === "MAIN_BOX")
-                              .map((mb) => {
-                                const isSelected = newParentCode === mb.code;
-                                return (
-                                  <TouchableOpacity
-                                    key={mb.id}
-                                    onPress={() => {
-                                      setNewParentCode(mb.code);
-                                      setIsParentDropdownOpen(false);
-                                    }}
-                                    className="px-3 py-2.5 flex-row items-center border-b border-slate-100 last:border-b-0 hover:bg-slate-50 transition-colors"
-                                  >
-                                    {/* Left Checkbox */}
+                            {[
+                              "ALL",
+                              "Optical Equipment",
+                              "Circuit / Internal Management",
+                              "Distribution Hardware",
+                              "Protection Hardware",
+                            ].map((cat) => (
+                              <TouchableOpacity
+                                key={cat}
+                                onPress={() => setEquipmentCatalogFilter(cat)}
+                                className={`px-2.5 py-1 rounded-xl border ${
+                                  equipmentCatalogFilter === cat
+                                    ? "bg-[#4d6029] border-[#4d6029]"
+                                    : "bg-white border-slate-200"
+                                }`}
+                                activeOpacity={0.7}
+                              >
+                                <Text
+                                  className={`text-[11px] ${
+                                    equipmentCatalogFilter === cat
+                                      ? "text-white font-poppins-bold"
+                                      : "text-[#64748b] font-poppins-medium"
+                                  }`}
+                                >
+                                  {cat === "ALL"
+                                    ? "All"
+                                    : cat === "Optical Equipment"
+                                      ? "Optical"
+                                      : cat === "Circuit / Internal Management"
+                                        ? "Circuit"
+                                        : cat === "Distribution Hardware"
+                                          ? "Distribution"
+                                          : "Protection"}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </ScrollView>
+
+                          <ScrollView
+                            className="max-h-48"
+                            contentContainerStyle={{ paddingVertical: 2 }}
+                            showsVerticalScrollIndicator={true}
+                            nestedScrollEnabled={true}
+                          >
+                            {STANDARD_HARDWARE_CATALOG.filter(
+                              (item) =>
+                                equipmentCatalogFilter === "ALL" ||
+                                item.category === equipmentCatalogFilter,
+                            ).map((item) => {
+                              const isSelected = newSelectedEquipment.includes(
+                                item.name,
+                              );
+                              return (
+                                <TouchableOpacity
+                                  key={item.id}
+                                  onPress={() =>
+                                    handleToggleEquipment(item.name)
+                                  }
+                                  className="flex-row items-center justify-between p-2 rounded-xl border border-slate-200/80 mb-1.5 bg-white hover:bg-slate-50"
+                                  activeOpacity={0.7}
+                                >
+                                  <View className="flex-row items-center flex-1 mr-2">
                                     <View
                                       className={`w-4 h-4 rounded border mr-2.5 items-center justify-center ${
                                         isSelected
@@ -3288,630 +5817,355 @@ export default function BoxManagementScreen() {
                                         />
                                       )}
                                     </View>
-
-                                    <View className="flex-1">
-                                      <View className="flex-row items-center">
-                                        <Text className="text-xs font-poppins-bold text-[#0f172a]">
-                                          {mb.code}
-                                        </Text>
-                                        <View className="ml-1.5 px-1.5 py-0.5 rounded-md bg-[#4d6029]/10 border border-[#4d6029]/30">
-                                          <Text className="text-[8px] font-poppins-bold text-[#4d6029]">
-                                            MAIN
-                                          </Text>
-                                        </View>
-                                      </View>
-                                      <Text
-                                        className="text-[10px] font-poppins text-[#64748b] mt-0.5"
-                                        numberOfLines={1}
-                                      >
-                                        {mb.siteName || mb.address || "Main Feeder Node"}
-                                      </Text>
-                                    </View>
-                                  </TouchableOpacity>
-                                );
-                              })
-                          )}
+                                    <Text
+                                      className={`text-xs flex-1 ${
+                                        isSelected
+                                          ? "font-poppins-bold text-[#0f172a]"
+                                          : "font-poppins-medium text-[#1e293b]"
+                                      }`}
+                                    >
+                                      {item.name}
+                                    </Text>
+                                  </View>
+                                  <View className="bg-slate-100 px-2 py-0.5 rounded">
+                                    <Text className="text-[9px] font-poppins text-[#64748b]">
+                                      {item.category === "Optical Equipment"
+                                        ? "Optical"
+                                        : item.category ===
+                                            "Circuit / Internal Management"
+                                          ? "Circuit"
+                                          : item.category ===
+                                              "Distribution Hardware"
+                                            ? "Distribution"
+                                            : "Protection"}
+                                    </Text>
+                                  </View>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </ScrollView>
                         </View>
                       )}
-                    </View>
-                  </View>
-                )}
-                </View>
 
-                {/* Site Name */}
-                <View>
-                  <Text className="text-xs font-poppins-semibold text-[#475569] mb-1 mt-3">
-                    Site Location / Site Name:
-                  </Text>
-                  <TextInput
-                    placeholder="e.g. Suarez Terminal Secondary Node"
-                    placeholderTextColor="#94a3b8"
-                    value={newSiteName}
-                    onChangeText={setNewSiteName}
-                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-poppins-medium text-[#0f172a]"
-                  />
-                </View>
-
-                {/* Address */}
-                <View>
-                  <Text className="text-xs font-poppins-semibold text-[#475569] mb-1 mt-3">
-                    Street Address:
-                  </Text>
-                  <TextInput
-                    placeholder="e.g. National Highway, Suarez, Iligan City"
-                    placeholderTextColor="#94a3b8"
-                    value={newAddress}
-                    onChangeText={handleAddressChange}
-                    className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-poppins-medium text-[#0f172a]"
-                  />
-                </View>
-
-                {/* Mounting Type Selector */}
-                <View className="mt-3">
-                  <Text className="text-xs font-poppins-semibold text-[#475569] mb-1.5">
-                    Mounting Type:
-                  </Text>
-                  <View className="flex-row gap-2">
-                    {[
-                      {
-                        id: "Utility Pole",
-                        label: "Utility Pole",
-                        icon: "git-commit-outline",
-                      },
-                      {
-                        id: "Wall Mount",
-                        label: "Wall Mount",
-                        icon: "business-outline",
-                      },
-                      {
-                        id: "Cabinet",
-                        label: "Cabinet / Ground",
-                        icon: "cube-outline",
-                      },
-                    ].map((m) => {
-                      const isSelected = newMountingType === m.id;
-                      return (
-                        <TouchableOpacity
-                          key={m.id}
-                          onPress={() =>
-                            setNewMountingType(
-                              m.id as "Utility Pole" | "Wall Mount" | "Cabinet",
-                            )
-                          }
-                          className={`flex-1 py-2 rounded-xl border flex-row items-center justify-center ${
-                            isSelected
-                              ? "bg-[#4d6029] border-[#4d6029]"
-                              : "bg-slate-50 border-slate-200"
-                          }`}
-                          activeOpacity={0.7}
-                        >
-                          <Ionicons
-                            name={m.icon as any}
-                            size={14}
-                            color={isSelected ? "#ffffff" : "#64748b"}
-                          />
-                          <Text
-                            className={`text-[11px] ml-1.5 ${
-                              isSelected
-                                ? "text-white font-poppins-bold"
-                                : "text-[#475569] font-poppins-medium"
-                            }`}
-                          >
-                            {m.label}
+                      {/* Assigned Hardware Auto-Wrapping Chips */}
+                      <View className="mt-2.5">
+                        <View className="flex-row items-center justify-between mb-1.5">
+                          <Text className="text-[11px] font-poppins-semibold text-[#64748b]">
+                            Assigned Hardware
                           </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                {/* GPS Field Geolocation Coordinates */}
-                <View className="mt-3 bg-slate-50 border border-slate-200/90 rounded-2xl p-3">
-                  <View className="flex-row items-center justify-between mb-2">
-                    <View className="flex-row items-center">
-                      <Ionicons
-                        name="navigate-outline"
-                        size={15}
-                        color="#4d6029"
-                      />
-                      <Text className="text-xs font-poppins-semibold text-[#334155] ml-1.5">
-                        GPS Geolocation Coordinates:
-                      </Text>
-                    </View>
-                    <View className="flex-row items-center">
-                      <TouchableOpacity
-                        onPress={handleAutoDetectCoordinates}
-                        disabled={isGeocoding}
-                        className="bg-[#4d6029]/10 hover:bg-[#4d6029]/20 border border-[#4d6029]/30 px-2.5 py-1 rounded-lg flex-row items-center mr-2"
-                        activeOpacity={0.7}
-                        accessibilityLabel="Auto-detect GPS coordinates from site name and street address"
-                      >
-                        {isGeocoding ? (
-                          <ActivityIndicator
-                            size="small"
-                            color="#4d6029"
-                            style={{ transform: [{ scale: 0.7 }] }}
-                          />
-                        ) : (
-                          <Ionicons name="search" size={11} color="#4d6029" />
-                        )}
-                        <Text className="text-[10px] font-poppins-bold text-[#4d6029] ml-1">
-                          {isGeocoding ? "Detecting..." : "Auto-Detect GPS"}
-                        </Text>
-                      </TouchableOpacity>
-                      <Text className="text-[10px] font-poppins text-slate-500">
-                        WGS84
-                      </Text>
-                    </View>
-                  </View>
-
-                  {geocodingStatus && (
-                    <View className="flex-row items-center mb-2 px-1">
-                      <Ionicons
-                        name={
-                          geocodingStatus.startsWith("Auto-detected") ||
-                          geocodingStatus.startsWith("Coordinates pasted")
-                            ? "checkmark-circle"
-                            : "information-circle-outline"
-                        }
-                        size={12}
-                        color={
-                          geocodingStatus.startsWith("Auto-detected") ||
-                          geocodingStatus.startsWith("Coordinates pasted")
-                            ? "#16a34a"
-                            : geocodingStatus.includes("⚠️")
-                              ? "#d97706"
-                              : "#64748b"
-                        }
-                      />
-                      <Text
-                        className={`text-[10px] font-poppins ml-1 ${
-                          geocodingStatus.startsWith("Auto-detected") ||
-                          geocodingStatus.startsWith("Coordinates pasted")
-                            ? "text-emerald-700 font-poppins-medium"
-                            : geocodingStatus.includes("⚠️")
-                              ? "text-amber-700 font-poppins-medium"
-                              : "text-[#64748b]"
-                        }`}
-                        numberOfLines={1}
-                      >
-                        {geocodingStatus}
-                      </Text>
-                    </View>
-                  )}
-
-                  <View className="flex-row gap-2">
-                    <View className="flex-1">
-                      <Text className="text-[10px] font-poppins-medium text-[#64748b] mb-1">
-                        Latitude (°N):
-                      </Text>
-                      <TextInput
-                        placeholder="e.g. 8.225210"
-                        placeholderTextColor="#94a3b8"
-                        value={newLatitude}
-                        onChangeText={handleLatitudeChange}
-                        keyboardType="numeric"
-                        className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-poppins-medium text-[#0f172a]"
-                      />
-                    </View>
-                    <View className="flex-1">
-                      <Text className="text-[10px] font-poppins-medium text-[#64748b] mb-1">
-                        Longitude (°E):
-                      </Text>
-                      <TextInput
-                        placeholder="e.g. 124.239519"
-                        placeholderTextColor="#94a3b8"
-                        value={newLongitude}
-                        onChangeText={setNewLongitude}
-                        keyboardType="numeric"
-                        className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-poppins-medium text-[#0f172a]"
-                      />
-                    </View>
-                  </View>
-                </View>
-
-                {/* Hardware Equipment Multi-Select Dropdown Section */}
-                <View className="mt-3">
-                  <View className="flex-row items-center justify-between mb-1.5">
-                    <Text className="text-xs font-poppins-semibold text-[#475569]">
-                      Hardware Equipment:
-                    </Text>
-                    {newSelectedEquipment.length > 0 && (
-                      <View className="bg-[#AEAC78]/25 border border-[#AEAC78]/80 px-2 py-0.5 rounded-md">
-                        <Text className="text-[10px] font-poppins-bold text-[#2d3416]">
-                          {newSelectedEquipment.length} item
-                          {newSelectedEquipment.length === 1 ? "" : "s"}{" "}
-                          assigned
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                  {/* Dropdown Toggle Trigger Button */}
-                  <TouchableOpacity
-                    onPress={() => {
-                      setIsEquipmentDropdownOpen(!isEquipmentDropdownOpen);
-                      if (!isEquipmentDropdownOpen) setIsPortsDropdownOpen(false);
-                    }}
-                    className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center justify-between"
-                    activeOpacity={0.8}
-                  >
-                    <View className="flex-row items-center flex-1 mr-2">
-                      <MaterialCommunityIcons
-                        name="chip"
-                        size={16}
-                        color="#4d6029"
-                      />
-                      <Text className="text-xs font-poppins-medium text-[#0f172a] ml-2">
-                        {isEquipmentDropdownOpen
-                          ? "Hide Equipment Catalog"
-                          : "+ Select / Add Equipment from Catalog"}
-                      </Text>
-                    </View>
-                    <Ionicons
-                      name={
-                        isEquipmentDropdownOpen ? "chevron-up" : "chevron-down"
-                      }
-                      size={16}
-                      color="#64748b"
-                    />
-                  </TouchableOpacity>
-
-                  {/* Expanded Dropdown Catalog Panel */}
-                  {isEquipmentDropdownOpen && (
-                    <View className="mt-2 bg-slate-50 border border-slate-200 rounded-2xl p-3 shadow-xs">
-                      {/* Catalog Category Filter Tabs */}
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        className="mb-3"
-                        contentContainerStyle={{
-                          flexDirection: "row",
-                          gap: 6,
-                          alignItems: "center",
-                          paddingLeft: 2,
-                          paddingRight: 20,
-                          paddingVertical: 2,
-                        }}
-                      >
-                        {[
-                          "ALL",
-                          "Optical Equipment",
-                          "Circuit / Internal Management",
-                          "Distribution Hardware",
-                          "Protection Hardware",
-                        ].map((cat) => (
-                          <TouchableOpacity
-                            key={cat}
-                            onPress={() => setEquipmentCatalogFilter(cat)}
-                            className={`px-2.5 py-1 rounded-xl border ${
-                              equipmentCatalogFilter === cat
-                                ? "bg-[#4d6029] border-[#4d6029] shadow-xs"
-                                : "bg-white border-slate-200 shadow-xs"
-                            }`}
-                            activeOpacity={0.7}
-                          >
-                            <Text
-                              className={`text-[11px] ${
-                                equipmentCatalogFilter === cat
-                                  ? "text-white font-poppins-bold"
-                                  : "text-[#64748b] font-poppins-medium"
-                              }`}
-                            >
-                              {cat === "ALL"
-                                ? "All"
-                                : cat === "Optical Equipment"
-                                  ? "Optical"
-                                  : cat === "Circuit / Internal Management"
-                                    ? "Circuit"
-                                    : cat === "Distribution Hardware"
-                                      ? "Distribution"
-                                      : "Protection"}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
-                      </ScrollView>
-
-                      {/* Equipment Item Checklist (Includes PLC & FBT Optical Splitters) */}
-                      <ScrollView
-                        className="max-h-56"
-                        contentContainerStyle={{ paddingVertical: 2 }}
-                        showsVerticalScrollIndicator={true}
-                        nestedScrollEnabled={true}
-                      >
-                        {STANDARD_HARDWARE_CATALOG.filter(
-                          (item) =>
-                            equipmentCatalogFilter === "ALL" ||
-                            item.category === equipmentCatalogFilter,
-                        ).map((item) => {
-                          const isSelected = newSelectedEquipment.includes(
-                            item.name,
-                          );
-                          return (
+                          {newSelectedEquipment.length > 0 && (
                             <TouchableOpacity
-                              key={item.id}
-                              onPress={() => handleToggleEquipment(item.name)}
-                              className="flex-row items-center justify-between p-2.5 rounded-xl border border-slate-200/80 mb-2 bg-white hover:bg-slate-50 transition-colors"
-                              activeOpacity={0.7}
+                              onPress={() => {
+                                setNewSelectedEquipment([]);
+                                setNewPorts("");
+                              }}
                             >
-                              <View className="flex-row items-center flex-1 mr-2">
-                                {/* Left Checkbox */}
-                                <View
-                                  className={`w-4 h-4 rounded border mr-2.5 items-center justify-center ${
-                                    isSelected
-                                      ? "bg-[#4d6029] border-[#4d6029]"
-                                      : "border-slate-300 bg-white"
-                                  }`}
-                                >
-                                  {isSelected && (
-                                    <Ionicons
-                                      name="checkmark"
-                                      size={11}
-                                      color="#ffffff"
-                                    />
-                                  )}
-                                </View>
-                                <Text
-                                  className={`text-xs ${
-                                    isSelected
-                                      ? "font-poppins-bold text-[#0f172a]"
-                                      : "font-poppins-medium text-[#1e293b]"
-                                  }`}
-                                >
-                                  {item.name}
-                                </Text>
-                              </View>
-                              <View className="bg-slate-100 px-2 py-0.5 rounded">
-                                <Text className="text-[9px] font-poppins text-[#64748b]">
-                                  {item.category === "Optical Equipment"
-                                    ? "Optical"
-                                    : item.category ===
-                                        "Circuit / Internal Management"
-                                      ? "Circuit"
-                                      : item.category ===
-                                          "Distribution Hardware"
-                                        ? "Distribution"
-                                        : "Protection"}
-                                </Text>
-                              </View>
+                              <Text className="text-[10px] font-poppins-semibold text-slate-400 hover:text-rose-500">
+                                Clear all
+                              </Text>
                             </TouchableOpacity>
-                          );
-                        })}
-                      </ScrollView>
-                    </View>
-                  )}
+                          )}
+                        </View>
 
-                  {/* Assigned Hardware Tag Pills */}
-                  <View className="mt-2.5">
-                    <Text className="text-[11px] font-poppins-semibold text-[#64748b] mb-1.5">
-                      Assigned Hardware for this Box:
-                    </Text>
-
-                    {newSelectedEquipment.length === 0 ? (
-                      <View className="py-3.5 px-4 bg-[#f8fafc] border border-dashed border-slate-300 rounded-2xl items-center justify-center">
-                        <Text className="text-xs font-poppins text-[#94a3b8] text-center">
-                          No hardware assigned yet. Click dropdown above to
-                          select.
-                        </Text>
-                      </View>
-                    ) : (
-                      <View className="flex-row flex-wrap -mx-1">
-                        {newSelectedEquipment.map((eqName, idx) => (
-                          <View key={idx} className="w-1/2 px-1 mb-2">
-                            <View className="bg-[#AEAC78]/25 border border-[#AEAC78]/80 rounded-xl px-2.5 py-2 flex-row items-center justify-between shadow-2xs h-full">
-                              <View className="flex-row items-center flex-1 mr-1.5">
+                        {newSelectedEquipment.length === 0 ? (
+                          <View className="py-3 px-4 bg-[#f8fafc] border border-dashed border-slate-300 rounded-2xl items-center justify-center">
+                            <Text className="text-[11px] font-poppins text-[#94a3b8] text-center">
+                              No hardware assigned yet. Use &quot;Apply Standard Kit&quot; or pick from the catalog above.
+                            </Text>
+                          </View>
+                        ) : (
+                          <View className="flex-row flex-wrap gap-1.5">
+                            {newSelectedEquipment.map((eqName, idx) => (
+                              <View
+                                key={`${eqName}-${idx}`}
+                                className="bg-[#AEAC78]/25 border border-[#AEAC78]/80 rounded-xl px-2.5 py-1.5 flex-row items-center max-w-full"
+                              >
                                 <Ionicons
                                   name="checkmark-circle"
-                                  size={13}
+                                  size={12}
                                   color="#4d6029"
                                 />
                                 <Text
-                                  className="text-xs font-poppins-semibold text-[#1e293b] ml-1.5 flex-1"
+                                  className="text-[11px] font-poppins-semibold text-[#1e293b] mx-1.5 shrink"
                                   numberOfLines={1}
                                 >
                                   {eqName}
                                 </Text>
+                                <TouchableOpacity
+                                  onPress={() => handleRemoveEquipment(eqName)}
+                                  className="w-4 h-4 rounded-full bg-[#AEAC78]/50 hover:bg-[#AEAC78]/80 items-center justify-center"
+                                  accessibilityLabel={`Remove ${eqName}`}
+                                >
+                                  <Ionicons
+                                    name="close"
+                                    size={10}
+                                    color="#2d3416"
+                                  />
+                                </TouchableOpacity>
                               </View>
-                              <TouchableOpacity
-                                onPress={() => handleRemoveEquipment(eqName)}
-                                className="w-4 h-4 rounded-full bg-[#AEAC78]/50 hover:bg-[#AEAC78]/80 items-center justify-center shrink-0"
-                                accessibilityLabel={`Remove ${eqName}`}
-                              >
-                                <Ionicons
-                                  name="close"
-                                  size={10}
-                                  color="#2d3416"
-                                />
-                              </TouchableOpacity>
-                            </View>
+                            ))}
                           </View>
-                        ))}
+                        )}
                       </View>
-                    )}
-                  </View>
 
-                  {/* Custom Hardware Write-In Row */}
-                  <View className="mt-2.5">
-                    <Text className="text-[11px] font-poppins-semibold text-[#64748b] mb-1">
-                      + Add Custom / Unlisted Hardware:
-                    </Text>
-                    <View className="flex-row items-center gap-2">
-                      <TextInput
-                        placeholder="e.g. 12V 50W Solar Inverter, Optical Splicer"
-                        placeholderTextColor="#94a3b8"
-                        value={customEquipmentInput}
-                        onChangeText={setCustomEquipmentInput}
-                        onSubmitEditing={handleAddCustomEquipment}
-                        className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-poppins-medium text-[#0f172a]"
-                      />
-                      <TouchableOpacity
-                        onPress={handleAddCustomEquipment}
-                        className={`px-3.5 py-2.5 rounded-xl flex-row items-center ${
-                          customEquipmentInput.trim()
-                            ? "bg-[#4d6029]"
-                            : "bg-slate-200"
-                        }`}
-                        disabled={!customEquipmentInput.trim()}
-                        activeOpacity={0.8}
-                      >
-                        <Ionicons name="add" size={14} color="#ffffff" />
-                        <Text className="text-xs font-poppins-bold text-white ml-1">
-                          Add
+                      {/* Custom Hardware Write-In Row */}
+                      <View className="mt-2.5">
+                        <Text className="text-[11px] font-poppins-semibold text-[#64748b] mb-1">
+                          + Add Custom / Unlisted Hardware
                         </Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Port Capacity Dropdown (Appears when Optical Equipment is selected) */}
-                {hasOpticalEquipmentSelected && (
-                  <View
-                    className="mt-3"
-                    style={{
-                      zIndex: isPortsDropdownOpen ? 80 : 2,
-                    }}
-                  >
-                    <View className="flex-row items-center justify-between mb-1.5">
-                      <Text className="text-xs font-poppins-semibold text-[#475569]">
-                        Total Optical / Terminal Ports:
-                      </Text>
-                      <View className="bg-[#4d6029]/10 border border-[#4d6029]/30 px-2 py-0.5 rounded-md">
-                        <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
-                          {newSelectedEquipment.includes("FBT Optical Splitter") &&
-                          !newSelectedEquipment.includes("PLC Optical Splitter")
-                            ? "FBT Optical Splitter"
-                            : newSelectedEquipment.includes("PLC Optical Splitter") &&
-                                !newSelectedEquipment.includes("FBT Optical Splitter")
-                              ? "PLC Optical Splitter"
-                              : "Optical Fiber Active"}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View className="relative" style={{ zIndex: 80 }}>
-                      {/* Dropdown Toggle Trigger Button */}
-                      <TouchableOpacity
-                        onPress={() => {
-                          setIsPortsDropdownOpen(!isPortsDropdownOpen);
-                          if (!isPortsDropdownOpen)
-                            setIsEquipmentDropdownOpen(false);
-                        }}
-                        className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center justify-between"
-                        activeOpacity={0.8}
-                      >
-                        <View className="flex-row items-center flex-1 mr-2">
-                          <MaterialCommunityIcons
-                            name="server-network"
-                            size={16}
-                            color="#4d6029"
+                        <View className="flex-row items-center gap-2">
+                          <TextInput
+                            placeholder="e.g. Solar Inverter, Optical Splicer"
+                            placeholderTextColor="#94a3b8"
+                            value={customEquipmentInput}
+                            onChangeText={setCustomEquipmentInput}
+                            onSubmitEditing={handleAddCustomEquipment}
+                            className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-poppins-medium text-[#0f172a]"
                           />
-                          <Text
-                            className={`text-xs ml-2 ${
-                              newPorts
-                                ? "font-poppins-semibold text-[#0f172a]"
-                                : "font-poppins-medium text-[#0f172a]"
+                          <TouchableOpacity
+                            onPress={handleAddCustomEquipment}
+                            className={`px-3.5 py-2 rounded-xl flex-row items-center border ${
+                              customEquipmentInput.trim()
+                                ? "bg-[#4d6029] border-[#4d6029]"
+                                : "bg-slate-100 border-slate-200"
                             }`}
+                            disabled={!customEquipmentInput.trim()}
+                            activeOpacity={0.8}
                           >
-                            {newPorts
-                              ? getDynamicPortOptions(
-                                  newCategory,
-                                  newSelectedEquipment,
-                                ).find((opt) => opt.value === newPorts)?.label ||
-                                `${newPorts} Ports`
-                              : "+ Add or Select Port"}
-                          </Text>
+                            <Ionicons
+                              name="add"
+                              size={14}
+                              color={
+                                customEquipmentInput.trim()
+                                  ? "#ffffff"
+                                  : "#94a3b8"
+                              }
+                            />
+                            <Text
+                              className={`text-xs font-poppins-bold ml-1 ${
+                                customEquipmentInput.trim()
+                                  ? "text-white"
+                                  : "text-slate-400"
+                              }`}
+                            >
+                              Add
+                            </Text>
+                          </TouchableOpacity>
                         </View>
-                        <Ionicons
-                          name={
-                            isPortsDropdownOpen ? "chevron-up" : "chevron-down"
-                          }
-                          size={16}
-                          color="#64748b"
-                        />
-                      </TouchableOpacity>
+                      </View>
+                    </View>
 
-                      {/* Dropdown Options Panel */}
-                      {isPortsDropdownOpen && (
-                        <View className="mt-1.5 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                    {/* ALWAYS-VISIBLE Port Capacity Section */}
+                    <View
+                      className={`mt-4 p-3.5 rounded-2xl border ${
+                        formErrors.ports
+                          ? "border-rose-400 bg-rose-50/30"
+                          : "border-slate-200/90 bg-slate-50/70"
+                      }`}
+                    >
+                      <View className="flex-row items-center justify-between mb-2">
+                        <Text className="text-xs font-poppins-semibold text-[#334155]">
+                          Total Optical / Terminal Ports{" "}
+                          <Text className="text-rose-500">*</Text>
+                        </Text>
+                        {hasOpticalEquipmentSelected && (
+                          <View className="bg-[#4d6029]/10 border border-[#4d6029]/30 px-2 py-0.5 rounded-md">
+                            <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                              {newSelectedEquipment.includes(
+                                "FBT Optical Splitter",
+                              ) &&
+                              !newSelectedEquipment.includes(
+                                "PLC Optical Splitter",
+                              )
+                                ? "FBT Splitter"
+                                : newSelectedEquipment.includes(
+                                      "PLC Optical Splitter",
+                                    ) &&
+                                    !newSelectedEquipment.includes(
+                                      "FBT Optical Splitter",
+                                    )
+                                  ? "PLC Splitter"
+                                  : "Optical Active"}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+
+                      {!hasOpticalEquipmentSelected ? (
+                        <View className="bg-white border border-dashed border-slate-300 rounded-xl p-3 flex-row items-center justify-between gap-2">
+                          <Text className="text-[11px] font-poppins text-[#64748b] flex-1">
+                            Select an optical splitter or fiber item above to unlock port capacity options.
+                          </Text>
+                          <TouchableOpacity
+                            onPress={handleQuickAddPlcSplitter}
+                            className="bg-[#4d6029] px-2.5 py-1.5 rounded-lg"
+                            activeOpacity={0.8}
+                          >
+                            <Text className="text-[10px] font-poppins-bold text-white">
+                              + Add PLC Splitter
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : (
+                        <View className="flex-row flex-wrap gap-2">
                           {getDynamicPortOptions(
                             newCategory,
                             newSelectedEquipment,
-                          ).map((opt, idx, arr) => {
+                          ).map((opt) => {
                             const isSelected = newPorts === opt.value;
                             return (
                               <TouchableOpacity
                                 key={opt.value}
                                 onPress={() => {
                                   setNewPorts(opt.value);
-                                  setIsPortsDropdownOpen(false);
+                                  clearFormError("ports");
                                 }}
-                                className={`flex-row items-center justify-between px-3.5 py-2.5 ${
-                                  idx < arr.length - 1
-                                    ? "border-b border-slate-100"
-                                    : ""
-                                } bg-white hover:bg-slate-50`}
-                                activeOpacity={0.7}
+                                className={`px-3 py-2 rounded-xl border flex-row items-center ${
+                                  isSelected
+                                    ? "bg-[#4d6029] border-[#4d6029]"
+                                    : "bg-white border-slate-200 hover:bg-slate-50"
+                                }`}
+                                activeOpacity={0.75}
                               >
-                                <View className="flex-row items-center flex-1 mr-2">
-                                  {/* Left Checkbox */}
-                                  <View
-                                    className={`w-4 h-4 rounded border mr-2.5 items-center justify-center ${
-                                      isSelected
-                                        ? "bg-[#4d6029] border-[#4d6029]"
-                                        : "border-slate-300 bg-white"
-                                    }`}
-                                  >
-                                    {isSelected && (
-                                      <Ionicons
-                                        name="checkmark"
-                                        size={11}
-                                        color="#ffffff"
-                                      />
-                                    )}
-                                  </View>
-                                  <Text
-                                    className={`text-xs ${
-                                      isSelected
-                                        ? "font-poppins-bold text-[#0f172a]"
-                                        : "font-poppins-medium text-[#1e293b]"
-                                    }`}
-                                  >
-                                    {opt.label}
-                                  </Text>
-                                </View>
+                                <Ionicons
+                                  name={
+                                    isSelected
+                                      ? "checkmark-circle"
+                                      : "ellipse-outline"
+                                  }
+                                  size={13}
+                                  color={isSelected ? "#ffffff" : "#94a3b8"}
+                                />
+                                <Text
+                                  className={`text-xs ml-1.5 ${
+                                    isSelected
+                                      ? "text-white font-poppins-bold"
+                                      : "text-[#1e293b] font-poppins-medium"
+                                  }`}
+                                >
+                                  {opt.value} Ports
+                                </Text>
                               </TouchableOpacity>
                             );
                           })}
                         </View>
                       )}
+                      {formErrors.ports && (
+                        <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1.5">
+                          {formErrors.ports}
+                        </Text>
+                      )}
+                    </View>
+
+                    {/* Compact Live Registration Summary */}
+                    <View className="mt-4 p-3 rounded-2xl bg-[#4d6029]/[0.04] border border-[#4d6029]/15">
+                      <Text className="text-[10px] font-poppins-bold uppercase tracking-wider text-[#4d6029] mb-1.5">
+                        Box Preview
+                      </Text>
+                      <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
+                        <Text className="text-[11px] font-poppins-bold text-[#0f172a]">
+                          {newCode.trim().toUpperCase() || "No Code"}
+                        </Text>
+                        <Text className="text-[11px] font-poppins text-[#64748b]">
+                          {newCategory === "MAIN_BOX"
+                            ? "Main Feeder"
+                            : `Sub-Box · ${newParentCode || "No Feeder"}`}
+                        </Text>
+                        <Text className="text-[11px] font-poppins text-[#64748b]">
+                          {newPorts ? `${newPorts} Ports` : "Ports unset"}
+                        </Text>
+                        <Text className="text-[11px] font-poppins text-[#64748b]">
+                          {newMountingType}
+                        </Text>
+                      </View>
                     </View>
                   </View>
-                )}
+                </View>
               </ScrollView>
 
-              {/* Form Action Buttons */}
-              <View className="flex-row space-x-2 pt-4 border-t border-slate-100 mt-4">
-                <TouchableOpacity
-                  onPress={handleRegisterBox}
-                  className="flex-1 bg-[#4d6029] py-3 rounded-xl items-center justify-center flex-row shadow-sm mr-2"
-                  activeOpacity={0.85}
-                >
-                  <Ionicons name="checkmark-circle" size={16} color="#ffffff" />
-                  <Text className="text-white text-xs font-poppins-bold ml-1.5">
-                    {editingBox ? "Save Changes" : "Save Box & Generate QR"}
-                  </Text>
-                </TouchableOpacity>
+              {/* Footer: Inline Errors / Discard Prompt / Action Buttons */}
+              <View className="px-5 md:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70">
+                {(formSubmitError || Object.keys(formErrors).length > 0) && (
+                  <View className="mb-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 flex-row items-center">
+                    <Ionicons
+                      name="alert-circle"
+                      size={15}
+                      color="#dc2626"
+                    />
+                    <Text className="text-xs font-poppins-medium text-rose-700 ml-2 flex-1">
+                      {formSubmitError ||
+                        `Please review the ${Object.keys(formErrors).length} highlighted field${Object.keys(formErrors).length === 1 ? "" : "s"} above.`}
+                    </Text>
+                  </View>
+                )}
 
-                <TouchableOpacity
-                  onPress={() => {
-                    setIsRegisterModalOpen(false);
-                    setEditingBox(null);
-                  }}
-                  className="px-4 py-3 bg-slate-100 rounded-xl items-center justify-center"
-                >
-                  <Text className="text-[#475569] text-xs font-poppins-bold">
-                    Cancel
-                  </Text>
-                </TouchableOpacity>
+                {confirmDiscardRegister ? (
+                  <View className="flex-row items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                    <Text className="text-xs font-poppins-semibold text-amber-900 flex-1">
+                      Discard unsaved changes?
+                    </Text>
+                    <View className="flex-row items-center gap-2">
+                      <TouchableOpacity
+                        onPress={() => setConfirmDiscardRegister(false)}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-amber-200"
+                      >
+                        <Text className="text-xs font-poppins-semibold text-[#334155]">
+                          Keep Editing
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={closeRegisterModalImmediately}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600"
+                      >
+                        <Text className="text-xs font-poppins-bold text-white">
+                          Discard
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : (
+                  <View className="flex-row items-center justify-between gap-3">
+                    <TouchableOpacity
+                      onPress={handleRequestCloseRegisterModal}
+                      disabled={isSubmittingBox}
+                      className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl items-center justify-center hover:bg-slate-50"
+                    >
+                      <Text className="text-[#475569] text-xs font-poppins-bold">
+                        Cancel
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={handleRegisterBox}
+                      disabled={isSubmittingBox}
+                      className={`px-6 py-2.5 rounded-xl items-center justify-center flex-row shadow-sm ${
+                        isSubmittingBox
+                          ? "bg-[#4d6029]/70"
+                          : "bg-[#4d6029] hover:bg-[#3f4f21]"
+                      }`}
+                      activeOpacity={0.85}
+                    >
+                      {isSubmittingBox ? (
+                        <ActivityIndicator size="small" color="#ffffff" />
+                      ) : (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={16}
+                          color="#ffffff"
+                        />
+                      )}
+                      <Text className="text-white text-xs font-poppins-bold ml-1.5">
+                        {isSubmittingBox
+                          ? editingBox
+                            ? "Saving Changes..."
+                            : "Registering Box..."
+                          : editingBox
+                            ? "Save Changes"
+                            : "Save Box & Generate QR"}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             </View>
           </View>
@@ -4199,7 +6453,11 @@ export default function BoxManagementScreen() {
                       setIsClientTypeDropdownOpen(false);
                       setIsClientPlanDropdownOpen(false);
                     }}
-                    className="flex-row items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5"
+                    className={`flex-row items-center justify-between border rounded-xl px-3.5 py-2.5 ${
+                      clientFormErrors.port
+                        ? "bg-rose-50/40 border-rose-400"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
                     activeOpacity={0.75}
                   >
                     <View className="flex-row items-center">
@@ -4287,6 +6545,7 @@ export default function BoxManagementScreen() {
                                   disabled={isOccupied}
                                   onPress={() => {
                                     setNewClientPort(portLabel);
+                                    clearClientFormError("port");
                                     setIsClientPortDropdownOpen(false);
                                   }}
                                   activeOpacity={0.75}
@@ -4350,6 +6609,11 @@ export default function BoxManagementScreen() {
                       </ScrollView>
                     </View>
                   )}
+                  {clientFormErrors.port && (
+                    <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                      {clientFormErrors.port}
+                    </Text>
+                  )}
                 </View>
 
                 {/* 2. Account Number Input with Auto-Detection & Directory Picker */}
@@ -4385,7 +6649,13 @@ export default function BoxManagementScreen() {
                     </TouchableOpacity>
                   </View>
 
-                  <View className="flex-row items-center bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-1">
+                  <View
+                    className={`flex-row items-center border rounded-xl px-3.5 py-1 ${
+                      clientFormErrors.account
+                        ? "bg-rose-50/40 border-rose-400"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
                     <Ionicons
                       name="barcode-outline"
                       size={16}
@@ -4393,7 +6663,10 @@ export default function BoxManagementScreen() {
                     />
                     <TextInput
                       value={newClientAccount}
-                      onChangeText={handleAccountChange}
+                      onChangeText={(val) => {
+                        clearClientFormError("account");
+                        handleAccountChange(val);
+                      }}
                       placeholder="e.g. 2608000015 (10-digit)"
                       placeholderTextColor="#94a3b8"
                       keyboardType="numeric"
@@ -4657,6 +6930,11 @@ export default function BoxManagementScreen() {
                       )}
                     </View>
                   )}
+                  {clientFormErrors.account && (
+                    <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                      {clientFormErrors.account}
+                    </Text>
+                  )}
                 </View>
 
                 {/* 3. Customer / Entity Name */}
@@ -4664,16 +6942,30 @@ export default function BoxManagementScreen() {
                   <Text className="text-xs font-poppins-bold text-[#0f172a] mb-1.5">
                     Subscriber / Entity Name *
                   </Text>
-                  <View className="flex-row items-center bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-1">
+                  <View
+                    className={`flex-row items-center border rounded-xl px-3.5 py-1 ${
+                      clientFormErrors.name
+                        ? "bg-rose-50/40 border-rose-400"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
                     <Ionicons name="person-outline" size={16} color="#64748b" />
                     <TextInput
                       value={newClientName}
-                      onChangeText={setNewClientName}
+                      onChangeText={(val) => {
+                        setNewClientName(val);
+                        clearClientFormError("name");
+                      }}
                       placeholder="e.g. Juan Dela Cruz, Iligan Bank Corp."
                       placeholderTextColor="#94a3b8"
                       className="flex-1 ml-2 text-xs font-poppins-medium text-[#0f172a] py-2"
                     />
                   </View>
+                  {clientFormErrors.name && (
+                    <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                      {clientFormErrors.name}
+                    </Text>
+                  )}
                 </View>
 
                 {/* 4. Subscriber Type Dropdown (Commercial vs Residential) */}
@@ -4691,7 +6983,11 @@ export default function BoxManagementScreen() {
                       setIsClientPortDropdownOpen(false);
                       setIsSubscriberDirectoryOpen(false);
                     }}
-                    className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center justify-between"
+                    className={`border rounded-xl px-3.5 py-2.5 flex-row items-center justify-between ${
+                      clientFormErrors.type
+                        ? "bg-rose-50/40 border-rose-400"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
                     activeOpacity={0.8}
                   >
                     <View className="flex-row items-center flex-1 mr-2">
@@ -4756,6 +7052,7 @@ export default function BoxManagementScreen() {
                             key={item.type}
                             onPress={() => {
                               setNewClientType(item.type);
+                              clearClientFormError("type");
                               setIsClientTypeDropdownOpen(false);
                               setSubscriberPlanFilter(item.type);
                             }}
@@ -4765,7 +7062,9 @@ export default function BoxManagementScreen() {
                             <View className="flex-row items-center flex-1 mr-2">
                               <Ionicons
                                 name={
-                                  isSelected ? "checkbox" : "square-outline"
+                                  isSelected
+                                    ? "radio-button-on"
+                                    : "radio-button-off"
                                 }
                                 size={18}
                                 color={isSelected ? "#4d6029" : "#94a3b8"}
@@ -4790,6 +7089,11 @@ export default function BoxManagementScreen() {
                       })}
                     </View>
                   )}
+                  {clientFormErrors.type && (
+                    <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                      {clientFormErrors.type}
+                    </Text>
+                  )}
                 </View>
 
                 {/* 5. Subscriber Plan Dropdown */}
@@ -4808,7 +7112,11 @@ export default function BoxManagementScreen() {
                         setIsClientPortDropdownOpen(false);
                         setIsSubscriberDirectoryOpen(false);
                       }}
-                      className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center justify-between"
+                      className={`border rounded-xl px-3.5 py-2.5 flex-row items-center justify-between ${
+                        clientFormErrors.plan
+                          ? "bg-rose-50/40 border-rose-400"
+                          : "bg-slate-50 border-slate-200"
+                      }`}
                       activeOpacity={0.8}
                     >
                       <View className="flex-row items-center flex-1 mr-2">
@@ -4908,6 +7216,7 @@ export default function BoxManagementScreen() {
                                 key={`${plan.category}-${plan.name}`}
                                 onPress={() => {
                                   setNewClientPlan(plan.name);
+                                  clearClientFormError("plan");
                                   const match =
                                     plan.name.match(/(\d+)\s*Mbps/i);
                                   if (match) {
@@ -4923,7 +7232,9 @@ export default function BoxManagementScreen() {
                                 <View className="flex-row items-center flex-1 mr-2">
                                   <Ionicons
                                     name={
-                                      isSelected ? "checkbox" : "square-outline"
+                                      isSelected
+                                        ? "radio-button-on"
+                                        : "radio-button-off"
                                     }
                                     size={18}
                                     color={isSelected ? "#4d6029" : "#94a3b8"}
@@ -4950,6 +7261,11 @@ export default function BoxManagementScreen() {
                       </View>
                     )}
                   </View>
+                  {clientFormErrors.plan && (
+                    <Text className="text-[10px] font-poppins-medium text-rose-600 mt-1">
+                      {clientFormErrors.plan}
+                    </Text>
+                  )}
                 </View>
 
                 {/* 6. Custom Speed (Mbps) Input Field */}
@@ -4993,6 +7309,19 @@ export default function BoxManagementScreen() {
                 </View>
               </ScrollView>
 
+              {/* Inline Validation Summary Banner */}
+              {Object.keys(clientFormErrors).length > 0 && (
+                <View className="mb-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 flex-row items-center">
+                  <Ionicons name="alert-circle" size={15} color="#dc2626" />
+                  <Text className="text-[11px] font-poppins-medium text-rose-700 ml-2 flex-1">
+                    Please fix the {Object.keys(clientFormErrors).length}{" "}
+                    highlighted field
+                    {Object.keys(clientFormErrors).length === 1 ? "" : "s"}{" "}
+                    above.
+                  </Text>
+                </View>
+              )}
+
               {/* Action Buttons */}
               <View className="flex-row items-center gap-2 pt-4 border-t border-slate-100">
                 <TouchableOpacity
@@ -5032,6 +7361,207 @@ export default function BoxManagementScreen() {
               </View>
             </View>
           </View>
+        </Modal>
+      )}
+
+      {/* MODAL 5: DELETE / DECOMMISSION DISTRIBUTION BOX CONFIRMATION */}
+      {boxPendingDelete && (
+        <Modal
+          visible={!!boxPendingDelete}
+          transparent
+          animationType="fade"
+          statusBarTranslucent={true}
+          onRequestClose={handleCloseDeleteBoxModal}
+        >
+          {(() => {
+            const childSubBoxes = boxes.filter(
+              (b) =>
+                b.category === "SUB_BOX" &&
+                b.parentCode?.trim().toUpperCase() ===
+                  boxPendingDelete.code.trim().toUpperCase(),
+            );
+            const assignedClientsCount = boxPendingDelete.clients.length;
+            const requiresCodeConfirmation =
+              assignedClientsCount > 0 || childSubBoxes.length > 0;
+            const isCodeConfirmed =
+              !requiresCodeConfirmation ||
+              deleteCodeConfirmInput.trim().toUpperCase() ===
+                boxPendingDelete.code.trim().toUpperCase();
+
+            return (
+              <View className="flex-1 bg-black/60 items-center justify-center p-4">
+                <View className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200/80 overflow-hidden">
+                  {/* Header */}
+                  <View className="px-6 py-4 border-b border-slate-100 flex-row items-center justify-between bg-rose-50/40">
+                    <View className="flex-row items-center flex-1 mr-2">
+                      <View className="w-9 h-9 rounded-xl bg-rose-100 border border-rose-200 items-center justify-center mr-3">
+                        <Ionicons
+                          name="warning-outline"
+                          size={19}
+                          color="#dc2626"
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-sm font-poppins-bold text-[#0f172a]">
+                          Delete Distribution Box
+                        </Text>
+                        <Text className="text-[11px] font-poppins text-[#64748b]">
+                          This action permanently removes the enclosure record.
+                        </Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      onPress={handleCloseDeleteBoxModal}
+                      disabled={isDeletingBox}
+                      className="p-1.5 rounded-full bg-white border border-slate-200"
+                    >
+                      <Ionicons name="close" size={16} color="#475569" />
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Body */}
+                  <View className="p-6">
+                    {/* Target Box Card */}
+                    <View className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 mb-4">
+                      <View className="flex-row items-center justify-between mb-1">
+                        <Text className="text-sm font-poppins-bold text-[#0f172a]">
+                          {boxPendingDelete.code}
+                        </Text>
+                        <View className="px-2 py-0.5 rounded-md bg-slate-200/70">
+                          <Text className="text-[10px] font-poppins-bold text-[#475569]">
+                            {boxPendingDelete.category === "MAIN_BOX"
+                              ? "Main Feeder"
+                              : "Sub-Box"}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text className="text-xs font-poppins-semibold text-[#334155]">
+                        {boxPendingDelete.siteName}
+                      </Text>
+                      <Text
+                        className="text-[11px] font-poppins text-[#64748b] mt-0.5"
+                        numberOfLines={2}
+                      >
+                        {boxPendingDelete.address}
+                      </Text>
+                    </View>
+
+                    {/* Impact Warnings */}
+                    <View className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 mb-4">
+                      <Text className="text-[11px] font-poppins-bold text-amber-900 mb-1.5">
+                        What will happen on deletion:
+                      </Text>
+                      {assignedClientsCount > 0 && (
+                        <Text className="text-[11px] font-poppins text-amber-800 mb-1">
+                          •{" "}
+                          <Text className="font-poppins-bold">
+                            {assignedClientsCount} assigned subscriber
+                            {assignedClientsCount === 1 ? "" : "s"}
+                          </Text>{" "}
+                          will be disconnected and returned to Pending
+                          Provisioning.
+                        </Text>
+                      )}
+                      {childSubBoxes.length > 0 && (
+                        <Text className="text-[11px] font-poppins text-amber-800 mb-1">
+                          •{" "}
+                          <Text className="font-poppins-bold">
+                            {childSubBoxes.length} child sub-box
+                            {childSubBoxes.length === 1 ? "" : "es"}
+                          </Text>{" "}
+                          (
+                          {childSubBoxes
+                            .slice(0, 3)
+                            .map((c) => c.code)
+                            .join(", ")}
+                          {childSubBoxes.length > 3 ? ", ..." : ""}) will have
+                          their Feeder Parent cleared.
+                        </Text>
+                      )}
+                      <Text className="text-[11px] font-poppins text-amber-800">
+                        • Associated scan audit logs, equipment assignments, and
+                        QR dispatch history will be permanently removed.
+                      </Text>
+                    </View>
+
+                    {/* Type-to-confirm safeguard when active subscribers or child boxes exist */}
+                    {requiresCodeConfirmation && (
+                      <View className="mb-4">
+                        <Text className="text-xs font-poppins-semibold text-[#334155] mb-1.5">
+                          Type{" "}
+                          <Text className="font-mono font-poppins-bold text-rose-700">
+                            {boxPendingDelete.code}
+                          </Text>{" "}
+                          to confirm deletion:
+                        </Text>
+                        <TextInput
+                          value={deleteCodeConfirmInput}
+                          onChangeText={(val) => {
+                            setDeleteCodeConfirmInput(val);
+                            if (deleteBoxError) setDeleteBoxError(null);
+                          }}
+                          autoCapitalize="characters"
+                          placeholder={boxPendingDelete.code}
+                          placeholderTextColor="#94a3b8"
+                          className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono font-poppins-bold text-[#0f172a]"
+                        />
+                      </View>
+                    )}
+
+                    {deleteBoxError && (
+                      <View className="mb-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 flex-row items-center">
+                        <Ionicons
+                          name="alert-circle"
+                          size={14}
+                          color="#dc2626"
+                        />
+                        <Text className="text-[11px] font-poppins-medium text-rose-700 ml-1.5 flex-1">
+                          {deleteBoxError}
+                        </Text>
+                      </View>
+                    )}
+
+                    {/* Action Buttons */}
+                    <View className="flex-row items-center justify-between gap-2.5">
+                      <TouchableOpacity
+                        onPress={handleCloseDeleteBoxModal}
+                        disabled={isDeletingBox}
+                        className="px-4 py-2.5 bg-slate-100 rounded-xl items-center justify-center"
+                      >
+                        <Text className="text-xs font-poppins-bold text-[#475569]">
+                          Cancel
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={handleConfirmDeleteBox}
+                        disabled={isDeletingBox || !isCodeConfirmed}
+                        className={`flex-1 py-2.5 px-4 rounded-xl flex-row items-center justify-center ${
+                          isDeletingBox || !isCodeConfirmed
+                            ? "bg-rose-300"
+                            : "bg-rose-600 hover:bg-rose-700"
+                        }`}
+                        activeOpacity={0.85}
+                      >
+                        {isDeletingBox ? (
+                          <ActivityIndicator size="small" color="#ffffff" />
+                        ) : (
+                          <Ionicons
+                            name="trash-outline"
+                            size={15}
+                            color="#ffffff"
+                          />
+                        )}
+                        <Text className="text-xs font-poppins-bold text-white ml-1.5">
+                          {isDeletingBox ? "Deleting..." : "Delete Box"}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            );
+          })()}
         </Modal>
       )}
     </SafeAreaView>

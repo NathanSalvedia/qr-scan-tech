@@ -3,14 +3,17 @@ import { boxService, DistributionBox } from "@/services/boxes";
 import { logsService, RecentScanItem } from "@/services/logs";
 import { settingsService } from "@/services/settings";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
+  Platform,
   RefreshControl,
   ScrollView,
+  SectionList,
   Text,
   TextInput,
   TouchableOpacity,
@@ -19,10 +22,62 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type ActiveTab = "MY_SCANS" | "ALL_BOXES";
-type BoxFilter = "ALL" | "ISSUE" | "NEEDS_TAG" | "MAIN_BOX" | "SUB_BOX";
+type BoxFilter = "ALL" | "ACTIVE" | "ISSUE" | "NEEDS_TAG" | "MAIN_BOX" | "SUB_BOX";
+
+const VALID_FILTERS = new Set<BoxFilter>([
+  "ALL",
+  "ACTIVE",
+  "ISSUE",
+  "NEEDS_TAG",
+  "MAIN_BOX",
+  "SUB_BOX",
+]);
+
+const resolveScanStatus = (
+  item: RecentScanItem,
+): "ACTIVE" | "NEEDS_TAG" | "ISSUE" => {
+  if (item.status === "ISSUE" || item.boxStatus === "ISSUE") return "ISSUE";
+  if (item.status === "NEEDS_TAG" || item.boxStatus === "NEEDS_TAG") {
+    return "NEEDS_TAG";
+  }
+  return "ACTIVE";
+};
 
 export default function UserBoxesScreen() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("MY_SCANS");
+  const params = useLocalSearchParams<{
+    tab?: string | string[];
+    filter?: string | string[];
+  }>();
+  const rawTabParam = (Array.isArray(params.tab) ? params.tab[0] : params.tab || "")
+    .trim()
+    .toUpperCase();
+  const rawFilterParam = (
+    Array.isArray(params.filter) ? params.filter[0] : params.filter || ""
+  )
+    .trim()
+    .toUpperCase();
+  const currentParamKey = `${rawTabParam}|${rawFilterParam}`;
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    rawTabParam === "ALL_BOXES" ? "ALL_BOXES" : "MY_SCANS",
+  );
+  const [activeFilter, setActiveFilter] = useState<BoxFilter>(() =>
+    VALID_FILTERS.has(rawFilterParam as BoxFilter)
+      ? (rawFilterParam as BoxFilter)
+      : "ALL",
+  );
+  const [appliedParamKey, setAppliedParamKey] = useState(currentParamKey);
+
+  if (currentParamKey !== appliedParamKey) {
+    setAppliedParamKey(currentParamKey);
+    if (rawTabParam === "ALL_BOXES" || rawTabParam === "MY_SCANS") {
+      setActiveTab(rawTabParam);
+    }
+    if (VALID_FILTERS.has(rawFilterParam as BoxFilter)) {
+      setActiveFilter(rawFilterParam as BoxFilter);
+    }
+  }
+
   const [scans, setScans] = useState<RecentScanItem[]>([]);
   const [allBoxes, setAllBoxes] = useState<DistributionBox[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,17 +85,32 @@ export default function UserBoxesScreen() {
   const [isOfflineCache, setIsOfflineCache] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<BoxFilter>("ALL");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const isMountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    const timer = setTimeout(() => {
+      setDebouncedSearch(trimmed);
+    }, trimmed ? 180 : 0);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const filterTaggedBoxesOnly = useCallback((items: RecentScanItem[]) => {
-    return items.filter((item) => {
-      const status = item.status || item.boxStatus || "ACTIVE";
-      return status !== "NEEDS_TAG";
-    });
+    return items.filter((item) => resolveScanStatus(item) !== "NEEDS_TAG");
   }, []);
 
   const loadData = useCallback(
     async (isManualRefresh = false) => {
+      const reqId = ++loadSeqRef.current;
       if (isManualRefresh) setRefreshing(true);
       try {
         const [scansRes, boxesRes] = await Promise.all([
@@ -48,8 +118,21 @@ export default function UserBoxesScreen() {
           boxService.getAll(),
         ]);
 
+        if (!isMountedRef.current || reqId !== loadSeqRef.current) return;
+
         if (scansRes.success && Array.isArray(scansRes.scans)) {
-          setScans(filterTaggedBoxesOnly(scansRes.scans));
+          const tagged = filterTaggedBoxesOnly(scansRes.scans);
+          setScans(tagged);
+          settingsService.saveOfflineRecentScans(tagged).catch(() => {});
+        } else {
+          const cachedScans = await settingsService.getOfflineRecentScans();
+          if (
+            isMountedRef.current &&
+            reqId === loadSeqRef.current &&
+            cachedScans.length > 0
+          ) {
+            setScans(filterTaggedBoxesOnly(cachedScans as RecentScanItem[]));
+          }
         }
 
         if (boxesRes.success && Array.isArray(boxesRes.boxes)) {
@@ -61,6 +144,7 @@ export default function UserBoxesScreen() {
             settingsService.getOfflineBoxes(),
             settingsService.getLastSyncTimestamp(),
           ]);
+          if (!isMountedRef.current || reqId !== loadSeqRef.current) return;
           if (cached.length > 0) {
             setAllBoxes(cached);
             setIsOfflineCache(true);
@@ -71,19 +155,26 @@ export default function UserBoxesScreen() {
           }
         }
       } catch (err) {
-        console.error("Failed to load boxes & scan history:", err);
-        const [cached, syncTs] = await Promise.all([
+        console.warn("Failed to load boxes & scan history:", err);
+        const [cached, cachedScans, syncTs] = await Promise.all([
           settingsService.getOfflineBoxes(),
+          settingsService.getOfflineRecentScans(),
           settingsService.getLastSyncTimestamp(),
         ]);
+        if (!isMountedRef.current || reqId !== loadSeqRef.current) return;
         if (cached.length > 0) {
           setAllBoxes(cached);
-          setIsOfflineCache(true);
-          setLastSyncTime(settingsService.formatLastSyncTime(syncTs));
         }
+        if (cachedScans.length > 0) {
+          setScans(filterTaggedBoxesOnly(cachedScans as RecentScanItem[]));
+        }
+        setIsOfflineCache(true);
+        setLastSyncTime(settingsService.formatLastSyncTime(syncTs));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (isMountedRef.current && reqId === loadSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [filterTaggedBoxesOnly],
@@ -98,47 +189,53 @@ export default function UserBoxesScreen() {
 
   const handleSwitchTab = (tab: ActiveTab) => {
     setActiveTab(tab);
-    if (tab === "MY_SCANS" && activeFilter === "NEEDS_TAG") {
+    if (
+      tab === "MY_SCANS" &&
+      (activeFilter === "NEEDS_TAG" || activeFilter === "ACTIVE")
+    ) {
       setActiveFilter("ALL");
     }
   };
 
-  // Filtered Personal Scan History (strictly this technician's own scans)
-  const filteredHistory = useMemo(() => {
+  // Deduplicated Personal Scan History (latest scan per unique box)
+  const uniqueScans = useMemo(() => {
     const seen = new Set<string>();
-    return scans.filter((entry) => {
-      const status = entry.status || entry.boxStatus || "ACTIVE";
-      if (status === "NEEDS_TAG") return false;
-
+    const list: RecentScanItem[] = [];
+    for (const entry of scans) {
+      if (resolveScanStatus(entry) === "NEEDS_TAG") continue;
       const key = entry.boxId || entry.boxCode;
       if (key) {
-        if (seen.has(key)) return false;
+        if (seen.has(key)) continue;
         seen.add(key);
       }
+      list.push(entry);
+    }
+    return list;
+  }, [scans]);
 
-      const q = searchQuery.toLowerCase().trim();
+  // Filtered Personal Scan History (strictly this technician's own scans)
+  const filteredHistory = useMemo(() => {
+    const q = debouncedSearch.toLowerCase();
+    return uniqueScans.filter((entry) => {
       const matchesSearch =
         q === "" ||
         entry.boxCode.toLowerCase().includes(q) ||
         (entry.tier || "").toLowerCase().includes(q) ||
         (entry.siteName || "").toLowerCase().includes(q);
 
-      let matchesFilter = true;
-      if (activeFilter === "MAIN_BOX") {
-        matchesFilter = entry.category === "MAIN_BOX";
-      } else if (activeFilter === "SUB_BOX") {
-        matchesFilter = entry.category === "SUB_BOX";
-      } else if (activeFilter === "ISSUE") {
-        matchesFilter = entry.status === "ISSUE" || entry.boxStatus === "ISSUE";
-      }
+      if (!matchesSearch) return false;
 
-      return matchesSearch && matchesFilter;
+      if (activeFilter === "MAIN_BOX") return entry.category === "MAIN_BOX";
+      if (activeFilter === "SUB_BOX") return entry.category === "SUB_BOX";
+      if (activeFilter === "ISSUE") return resolveScanStatus(entry) === "ISSUE";
+      if (activeFilter === "ACTIVE") return resolveScanStatus(entry) === "ACTIVE";
+      return true;
     });
-  }, [scans, searchQuery, activeFilter]);
+  }, [uniqueScans, debouncedSearch, activeFilter]);
 
   // Filtered Network Boxes directory
   const filteredAllBoxes = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = debouncedSearch.toLowerCase();
     return allBoxes.filter((box) => {
       const matchesSearch =
         q === "" ||
@@ -151,19 +248,19 @@ export default function UserBoxesScreen() {
 
       if (activeFilter === "MAIN_BOX") return box.category === "MAIN_BOX";
       if (activeFilter === "SUB_BOX") return box.category === "SUB_BOX";
+      if (activeFilter === "ACTIVE") return box.status === "ACTIVE";
       if (activeFilter === "ISSUE") return box.status === "ISSUE";
       if (activeFilter === "NEEDS_TAG") return box.status === "NEEDS_TAG";
       return true;
     });
-  }, [allBoxes, searchQuery, activeFilter]);
+  }, [allBoxes, debouncedSearch, activeFilter]);
 
-  const todayLabel = useMemo(() => {
-    return `Today · ${new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    })}`;
-  }, []);
+  const todayLabel = `Today · ${new Date().toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "Asia/Manila",
+  })}`;
 
   const formatScanTime = useCallback((createdAt?: string, fallback?: string): string => {
     if (!createdAt) return fallback || "Just now";
@@ -324,14 +421,19 @@ export default function UserBoxesScreen() {
     );
   };
 
-  // Counts for active tab pills
-  const activeSourceCount = activeTab === "MY_SCANS" ? scans.length : allBoxes.length;
+  // Counts for active tab pills (derived from deduplicated uniqueScans on MY_SCANS)
+  const activeSourceCount =
+    activeTab === "MY_SCANS" ? uniqueScans.length : allBoxes.length;
+  const activeBoxesCount = useMemo(
+    () => allBoxes.filter((b) => b.status === "ACTIVE").length,
+    [allBoxes],
+  );
   const issuesCount = useMemo(() => {
     if (activeTab === "MY_SCANS") {
-      return scans.filter((b) => b.status === "ISSUE" || b.boxStatus === "ISSUE").length;
+      return uniqueScans.filter((b) => resolveScanStatus(b) === "ISSUE").length;
     }
     return allBoxes.filter((b) => b.status === "ISSUE").length;
-  }, [activeTab, scans, allBoxes]);
+  }, [activeTab, uniqueScans, allBoxes]);
 
   const needsTagCount = useMemo(
     () => allBoxes.filter((b) => b.status === "NEEDS_TAG").length,
@@ -340,35 +442,55 @@ export default function UserBoxesScreen() {
 
   const mainBoxesCount = useMemo(() => {
     if (activeTab === "MY_SCANS") {
-      return scans.filter((b) => b.category === "MAIN_BOX").length;
+      return uniqueScans.filter((b) => b.category === "MAIN_BOX").length;
     }
     return allBoxes.filter((b) => b.category === "MAIN_BOX").length;
-  }, [activeTab, scans, allBoxes]);
+  }, [activeTab, uniqueScans, allBoxes]);
 
   const subBoxesCount = useMemo(() => {
     if (activeTab === "MY_SCANS") {
-      return scans.filter((b) => b.category === "SUB_BOX").length;
+      return uniqueScans.filter((b) => b.category === "SUB_BOX").length;
     }
     return allBoxes.filter((b) => b.category === "SUB_BOX").length;
-  }, [activeTab, scans, allBoxes]);
+  }, [activeTab, uniqueScans, allBoxes]);
 
   const networkIssuesTotal = useMemo(
     () => allBoxes.filter((b) => b.status === "ISSUE").length,
     [allBoxes],
   );
 
-  const todayScans = filteredHistory.filter(
-    (item) => getScanDateGroup(item.createdAt, item.dateGroup) === "TODAY",
-  );
-  const earlierScans = filteredHistory.filter(
-    (item) => getScanDateGroup(item.createdAt, item.dateGroup) !== "TODAY",
-  );
+  const scanSections = useMemo(() => {
+    const today: RecentScanItem[] = [];
+    const yesterday: RecentScanItem[] = [];
+    const earlier: RecentScanItem[] = [];
+
+    for (const item of filteredHistory) {
+      const group = getScanDateGroup(item.createdAt, item.dateGroup);
+      if (group === "TODAY") {
+        today.push(item);
+      } else if (group === "YESTERDAY") {
+        yesterday.push(item);
+      } else {
+        earlier.push(item);
+      }
+    }
+
+    const sections: { title: string; isToday: boolean; data: RecentScanItem[] }[] =
+      [];
+    if (today.length > 0) {
+      sections.push({ title: todayLabel, isToday: true, data: today });
+    }
+    if (yesterday.length > 0) {
+      sections.push({ title: "Yesterday", isToday: false, data: yesterday });
+    }
+    if (earlier.length > 0) {
+      sections.push({ title: "Earlier", isToday: false, data: earlier });
+    }
+    return sections;
+  }, [filteredHistory, getScanDateGroup, todayLabel]);
 
   const renderScanCard = (item: RecentScanItem, isToday: boolean) => {
-    const status = (item.status || item.boxStatus || "ACTIVE") as
-      | "ACTIVE"
-      | "NEEDS_TAG"
-      | "ISSUE";
+    const status = resolveScanStatus(item);
     return (
       <TouchableOpacity
         key={item.id}
@@ -479,7 +601,7 @@ export default function UserBoxesScreen() {
                 activeTab === "MY_SCANS" ? "text-[#0f172a]" : "text-[#64748b]"
               }`}
             >
-              My Scans ({scans.length})
+              My Scans ({uniqueScans.length})
             </Text>
           </TouchableOpacity>
 
@@ -487,7 +609,7 @@ export default function UserBoxesScreen() {
             onPress={() => handleSwitchTab("ALL_BOXES")}
             activeOpacity={0.85}
             className={`flex-1 py-2 rounded-xl flex-row items-center justify-center ${
-              activeTab === "ALL_BOXES" ? "bg-white shadow-xs" : "bg-transparent"
+              activeTab === "ALL_BOXES" ? "bg-white shadow-sm" : "bg-transparent"
             }`}
           >
             <Ionicons
@@ -503,7 +625,7 @@ export default function UserBoxesScreen() {
               All Boxes ({allBoxes.length})
             </Text>
             {networkIssuesTotal > 0 && (
-              <View className="ml-1.5 bg-rose-100 border border-rose-200 px-1.5 py-0.2 rounded-full">
+              <View className="ml-1.5 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded-full">
                 <Text className="text-[9px] font-poppins-bold text-rose-700">
                   {networkIssuesTotal}
                 </Text>
@@ -524,10 +646,16 @@ export default function UserBoxesScreen() {
             placeholderTextColor="#94a3b8"
             value={searchQuery}
             onChangeText={setSearchQuery}
+            returnKeyType="search"
+            autoCorrect={false}
             className="flex-1 ml-2.5 text-xs font-poppins-medium text-[#0f172a] p-0"
           />
           {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery("")}>
+            <TouchableOpacity
+              onPress={() => setSearchQuery("")}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityLabel="Clear search"
+            >
               <Ionicons name="close-circle" size={16} color="#94a3b8" />
             </TouchableOpacity>
           )}
@@ -557,6 +685,32 @@ export default function UserBoxesScreen() {
                 All ({activeSourceCount})
               </Text>
             </TouchableOpacity>
+
+            {/* Filter: Active Tagged (All Boxes tab) */}
+            {activeTab === "ALL_BOXES" && (
+              <TouchableOpacity
+                onPress={() => setActiveFilter("ACTIVE")}
+                className={`px-3 py-1.5 rounded-full mr-2 border flex-row items-center ${
+                  activeFilter === "ACTIVE"
+                    ? "bg-[#4d6029] border-[#4d6029]"
+                    : "bg-white border-slate-200"
+                }`}
+              >
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={12}
+                  color={activeFilter === "ACTIVE" ? "#ffffff" : "#4d6029"}
+                  style={{ marginRight: 4 }}
+                />
+                <Text
+                  className={`text-[11px] font-poppins-semibold ${
+                    activeFilter === "ACTIVE" ? "text-white" : "text-[#64748b]"
+                  }`}
+                >
+                  Tagged ({activeBoxesCount})
+                </Text>
+              </TouchableOpacity>
+            )}
 
             {/* Filter: Reported Issues */}
             <TouchableOpacity
@@ -682,29 +836,49 @@ export default function UserBoxesScreen() {
           </ScrollView>
         </View>
 
-        {/* Scrollable Content */}
-        <ScrollView
-          className="flex-1"
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 32 }}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => loadData(true)}
-              colors={["#4d6029"]}
-              tintColor="#4d6029"
-            />
-          }
-        >
-          {loading && scans.length === 0 && allBoxes.length === 0 ? (
-            <View className="bg-white rounded-2xl p-8 items-center justify-center border border-slate-200/80 my-4">
-              <ActivityIndicator size="small" color="#4d6029" />
-              <Text className="text-xs font-poppins-medium text-[#64748b] mt-3">
-                Loading distribution boxes...
+        {/* Virtualized List Content */}
+        {loading && uniqueScans.length === 0 && allBoxes.length === 0 ? (
+          <View className="bg-white rounded-2xl p-8 items-center justify-center border border-slate-200/80 my-4">
+            <ActivityIndicator size="small" color="#4d6029" />
+            <Text className="text-xs font-poppins-medium text-[#64748b] mt-3">
+              Loading distribution boxes...
+            </Text>
+          </View>
+        ) : activeTab === "MY_SCANS" ? (
+          <SectionList
+            className="flex-1"
+            sections={scanSections}
+            keyExtractor={(item) => item.id}
+            stickySectionHeadersEnabled={false}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === "android"}
+            contentContainerStyle={{ paddingBottom: 32 }}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => loadData(true)}
+                colors={["#4d6029"]}
+                tintColor="#4d6029"
+              />
+            }
+            renderSectionHeader={({ section }) => (
+              <Text
+                className={`text-[11px] font-poppins-bold text-[#64748b] tracking-wider uppercase mb-2 ml-1 ${
+                  section.isToday ? "" : "mt-2"
+                }`}
+              >
+                {section.title}
               </Text>
-            </View>
-          ) : activeTab === "MY_SCANS" ? (
-            filteredHistory.length === 0 ? (
+            )}
+            renderItem={({ item, section }) =>
+              renderScanCard(item, section.isToday)
+            }
+            ListEmptyComponent={
               <View className="bg-white rounded-2xl p-8 items-center justify-center border border-slate-200/80 my-4">
                 <Ionicons name="file-tray-outline" size={38} color="#94a3b8" />
                 <Text className="text-sm font-poppins-bold text-[#0f172a] mt-3">
@@ -717,10 +891,24 @@ export default function UserBoxesScreen() {
                     ? "Try adjusting your search query or filter pills."
                     : "Boxes you scan with the QR scanner will appear here. Switch to All Boxes to browse the full network."}
                 </Text>
-                {scans.length === 0 && allBoxes.length > 0 && (
+                {(searchQuery.trim() !== "" || activeFilter !== "ALL") && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSearchQuery("");
+                      setActiveFilter("ALL");
+                    }}
+                    className="mt-3 bg-slate-100 border border-slate-200 px-4 py-2 rounded-xl"
+                    activeOpacity={0.85}
+                  >
+                    <Text className="text-xs font-poppins-bold text-[#334155]">
+                      Reset Filters
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {uniqueScans.length === 0 && allBoxes.length > 0 && (
                   <TouchableOpacity
                     onPress={() => handleSwitchTab("ALL_BOXES")}
-                    className="mt-4 bg-[#4d6029] px-4 py-2 rounded-xl"
+                    className="mt-3 bg-[#4d6029] px-4 py-2 rounded-xl"
                     activeOpacity={0.85}
                   >
                     <Text className="text-xs font-poppins-bold text-white">
@@ -729,141 +917,154 @@ export default function UserBoxesScreen() {
                   </TouchableOpacity>
                 )}
               </View>
-            ) : (
-              <View>
-                {todayScans.length > 0 && (
-                  <View>
-                    <Text className="text-[11px] font-poppins-bold text-[#64748b] tracking-wider uppercase mb-2 ml-1">
-                      {todayLabel}
+            }
+          />
+        ) : (
+          <FlatList
+            className="flex-1"
+            data={filteredAllBoxes}
+            keyExtractor={(box) => box.id}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === "android"}
+            contentContainerStyle={{ paddingBottom: 32 }}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => loadData(true)}
+                colors={["#4d6029"]}
+                tintColor="#4d6029"
+              />
+            }
+            ListEmptyComponent={
+              <View className="bg-white rounded-2xl p-8 items-center justify-center border border-slate-200/80 my-4">
+                <Ionicons name="cube-outline" size={38} color="#94a3b8" />
+                <Text className="text-sm font-poppins-bold text-[#0f172a] mt-3">
+                  No Boxes Found
+                </Text>
+                <Text className="text-xs font-poppins-medium text-[#64748b] text-center mt-1">
+                  {activeFilter === "ISSUE"
+                    ? "All distribution boxes are currently nominal."
+                    : searchQuery || activeFilter !== "ALL"
+                    ? "Try adjusting your search query or filter pills."
+                    : "No distribution boxes are available yet."}
+                </Text>
+                {(searchQuery.trim() !== "" || activeFilter !== "ALL") && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSearchQuery("");
+                      setActiveFilter("ALL");
+                    }}
+                    className="mt-3 bg-slate-100 border border-slate-200 px-4 py-2 rounded-xl"
+                    activeOpacity={0.85}
+                  >
+                    <Text className="text-xs font-poppins-bold text-[#334155]">
+                      Reset Filters
                     </Text>
-                    {todayScans.map((item) => renderScanCard(item, true))}
-                  </View>
-                )}
-
-                {earlierScans.length > 0 && (
-                  <View className={todayScans.length > 0 ? "mt-3" : ""}>
-                    <Text className="text-[11px] font-poppins-bold text-[#64748b] tracking-wider uppercase mb-2 ml-1">
-                      Yesterday & Earlier
-                    </Text>
-                    {earlierScans.map((item) => renderScanCard(item, false))}
-                  </View>
+                  </TouchableOpacity>
                 )}
               </View>
-            )
-          ) : filteredAllBoxes.length === 0 ? (
-            <View className="bg-white rounded-2xl p-8 items-center justify-center border border-slate-200/80 my-4">
-              <Ionicons name="cube-outline" size={38} color="#94a3b8" />
-              <Text className="text-sm font-poppins-bold text-[#0f172a] mt-3">
-                No Boxes Found
-              </Text>
-              <Text className="text-xs font-poppins-medium text-[#64748b] text-center mt-1">
-                {activeFilter === "ISSUE"
-                  ? "All distribution boxes are currently nominal."
-                  : searchQuery || activeFilter !== "ALL"
-                  ? "Try adjusting your search query or filter pills."
-                  : "No distribution boxes are available yet."}
-              </Text>
-            </View>
-          ) : (
-            <View>
-              {filteredAllBoxes.map((box) => {
-                const isNeedsTag = box.status === "NEEDS_TAG";
-                const usedPorts = box.portsUsed ?? box.activePorts ?? 0;
-                const totalPorts = box.totalPorts ?? 24;
+            }
+            renderItem={({ item: box }) => {
+              const isNeedsTag = box.status === "NEEDS_TAG";
+              const usedPorts = box.portsUsed ?? box.activePorts ?? 0;
+              const totalPorts = box.totalPorts ?? 24;
 
-                return (
-                  <TouchableOpacity
-                    key={box.id}
-                    onPress={() => handleNetworkBoxPress(box)}
-                    className={`bg-white rounded-2xl p-4 mb-3 border ${
-                      isNeedsTag
-                        ? "border-amber-200/90 shadow-xs"
-                        : box.status === "ISSUE"
-                        ? "border-rose-200/90 shadow-sm shadow-rose-100/40"
-                        : "border-slate-200/80 shadow-sm shadow-slate-200/40"
-                    } active:bg-slate-50`}
-                    activeOpacity={0.78}
-                  >
-                    <View className="flex-row items-center justify-between mb-2">
-                      <View className="flex-row items-center flex-1 pr-2">
-                        <View
-                          className={`w-8 h-8 rounded-xl items-center justify-center mr-2.5 ${
+              return (
+                <TouchableOpacity
+                  onPress={() => handleNetworkBoxPress(box)}
+                  className={`bg-white rounded-2xl p-4 mb-3 border ${
+                    isNeedsTag
+                      ? "border-amber-200/90 shadow-sm"
+                      : box.status === "ISSUE"
+                      ? "border-rose-200/90 shadow-sm shadow-rose-100/40"
+                      : "border-slate-200/80 shadow-sm shadow-slate-200/40"
+                  } active:bg-slate-50`}
+                  activeOpacity={0.78}
+                >
+                  <View className="flex-row items-center justify-between mb-2">
+                    <View className="flex-row items-center flex-1 pr-2">
+                      <View
+                        className={`w-8 h-8 rounded-xl items-center justify-center mr-2.5 ${
+                          box.status === "ISSUE"
+                            ? "bg-rose-50"
+                            : isNeedsTag
+                            ? "bg-amber-50"
+                            : "bg-[#4d6029]/10"
+                        }`}
+                      >
+                        <MaterialCommunityIcons
+                          name={
+                            box.category === "MAIN_BOX"
+                              ? "server-network"
+                              : "cube-outline"
+                          }
+                          size={18}
+                          color={
                             box.status === "ISSUE"
-                              ? "bg-rose-50"
+                              ? "#e11d48"
                               : isNeedsTag
-                              ? "bg-amber-50"
-                              : "bg-[#4d6029]/10"
-                          }`}
+                              ? "#d97706"
+                              : "#4d6029"
+                          }
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <View className="flex-row items-center">
+                          <Text className="text-sm font-poppins-bold text-[#0f172a] mr-2">
+                            {box.code}
+                          </Text>
+                          {getCategoryBadge(box.category)}
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          className="text-[10px] font-poppins-medium text-[#64748b] mt-0.5"
                         >
-                          <MaterialCommunityIcons
-                            name={
-                              box.category === "MAIN_BOX"
-                                ? "server-network"
-                                : "cube-outline"
-                            }
-                            size={18}
-                            color={
-                              box.status === "ISSUE"
-                                ? "#e11d48"
-                                : isNeedsTag
-                                ? "#d97706"
-                                : "#4d6029"
-                            }
-                          />
-                        </View>
-                        <View className="flex-1">
-                          <View className="flex-row items-center">
-                            <Text className="text-sm font-poppins-bold text-[#0f172a] mr-2">
-                              {box.code}
-                            </Text>
-                            {getCategoryBadge(box.category)}
-                          </View>
-                          <Text
-                            numberOfLines={1}
-                            className="text-[10px] font-poppins-medium text-[#64748b] mt-0.5"
-                          >
-                            {box.siteName || box.address || "Distribution Node"}
-                          </Text>
-                        </View>
+                          {box.siteName || box.address || "Distribution Node"}
+                        </Text>
                       </View>
-                      {getStatusPill(box.status, box.latestIssue?.notes)}
                     </View>
+                    {getStatusPill(box.status, box.latestIssue?.notes)}
+                  </View>
 
-                    {isNeedsTag ? (
-                      <View className="flex-row items-center justify-between bg-amber-50/70 rounded-xl p-2.5 my-1 border border-amber-200/60">
-                        <View className="flex-row items-center">
-                          <Ionicons name="lock-closed" size={12} color="#d97706" />
-                          <Text className="text-[11px] font-poppins-medium text-amber-800 ml-1.5">
-                            Scan physical placard on-site to activate
-                          </Text>
-                        </View>
-                        <Ionicons name="qr-code-outline" size={13} color="#b45309" />
+                  {isNeedsTag ? (
+                    <View className="flex-row items-center justify-between bg-amber-50/70 rounded-xl p-2.5 my-1 border border-amber-200/60">
+                      <View className="flex-row items-center">
+                        <Ionicons name="lock-closed" size={12} color="#d97706" />
+                        <Text className="text-[11px] font-poppins-medium text-amber-800 ml-1.5">
+                          Scan physical placard on-site to activate
+                        </Text>
                       </View>
-                    ) : (
-                      <View className="flex-row items-center justify-between bg-[#f8fafc] rounded-xl p-2.5 my-1 border border-slate-100">
-                        <View className="flex-row items-center">
-                          <MaterialCommunityIcons name="lan" size={13} color="#64748b" />
-                          <Text className="text-[11px] font-poppins-medium text-[#475569] ml-1">
-                            {usedPorts}/{totalPorts} Ports
-                          </Text>
-                        </View>
-                        <View className="flex-row items-center flex-1 justify-end ml-3">
-                          <Ionicons name="location-outline" size={12} color="#64748b" />
-                          <Text
-                            numberOfLines={1}
-                            className="text-[10px] font-poppins-medium text-[#64748b] ml-1"
-                          >
-                            {box.zone || box.address || "Iligan City"}
-                          </Text>
-                        </View>
+                      <Ionicons name="qr-code-outline" size={13} color="#b45309" />
+                    </View>
+                  ) : (
+                    <View className="flex-row items-center justify-between bg-[#f8fafc] rounded-xl p-2.5 my-1 border border-slate-100">
+                      <View className="flex-row items-center">
+                        <MaterialCommunityIcons name="lan" size={13} color="#64748b" />
+                        <Text className="text-[11px] font-poppins-medium text-[#475569] ml-1">
+                          {usedPorts}/{totalPorts} Ports
+                        </Text>
                       </View>
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-        </ScrollView>
+                      <View className="flex-row items-center flex-1 justify-end ml-3">
+                        <Ionicons name="location-outline" size={12} color="#64748b" />
+                        <Text
+                          numberOfLines={1}
+                          className="text-[10px] font-poppins-medium text-[#64748b] ml-1"
+                        >
+                          {box.zone || box.address || "Iligan City"}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            }}
+          />
+        )}
       </View>
     </SafeAreaView>
   );

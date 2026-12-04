@@ -1,4 +1,5 @@
 import { SidebarNavigation, useSidebarCollapse } from "@/components/sidebar-navigation";
+import { useAdminToast } from "@/context/admin-toast-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -24,9 +25,26 @@ import { formatDistance } from "@/utils/geo";
 
 export type { Technician, ScanLogEntry, MaintenanceAction };
 
-type TechFilter = "ALL" | "HAS_ALARM";
+type TechFilter = "ALL" | "ACTIVE_TODAY" | "HAS_ALARM";
+type TechSortField = "name" | "todayScans" | "monthlyScans";
+
+const getTechInitials = (name: string): string => {
+  const cleaned = String(name || "")
+    .replace(/^(engr\.?|tech\.?|mr\.?|ms\.?|mrs\.?)\s+/i, "")
+    .trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "TC";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
+
+const isInspectableBoxCode = (code?: string | null): boolean => {
+  const c = String(code || "").trim().toUpperCase();
+  return Boolean(c && c !== "N/A" && c !== "NONE" && c !== "-" && c !== "—");
+};
 
 export default function TechniciansScreen() {
+  const { showToast } = useAdminToast();
   const [technicians, setTechnicians] = useState<Technician[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -34,12 +52,23 @@ export default function TechniciansScreen() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<TechFilter>("ALL");
+  const [sortField, setSortField] = useState<TechSortField | null>(null);
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const { isCollapsed: isSidebarCollapsed, toggleSidebar: toggleSidebarCollapse } = useSidebarCollapse();
 
   useEffect(() => {
     let isMounted = true;
 
     async function loadTechnicians(isBackgroundPoll = false) {
+      if (
+        isBackgroundPoll &&
+        Platform.OS === "web" &&
+        typeof document !== "undefined" &&
+        document.hidden
+      ) {
+        return;
+      }
+
       try {
         const res = await technicianService.getAll();
         if (!isMounted) return;
@@ -64,14 +93,26 @@ export default function TechniciansScreen() {
 
     loadTechnicians(false);
 
-    // Auto-refresh every 8 seconds to reflect live technician telemetry
+    // Auto-refresh every 8 seconds while tab is visible
     const interval = setInterval(() => {
       loadTechnicians(true);
     }, 8000);
 
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        loadTechnicians(true);
+      }
+    };
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
+
     return () => {
       isMounted = false;
       clearInterval(interval);
+      if (Platform.OS === "web" && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
     };
   }, []);
 
@@ -93,9 +134,11 @@ export default function TechniciansScreen() {
     }
   }, []);
 
-  // Inspector Modal State
-  const [selectedTechForDetails, setSelectedTechForDetails] =
-    useState<Technician | null>(null);
+  // Inspector Modal State — track by ID so 8-second live polling keeps modal fresh
+  const [selectedTechId, setSelectedTechId] = useState<string | null>(null);
+  const selectedTechForDetails = selectedTechId
+    ? technicians.find((t) => t.id === selectedTechId) ?? null
+    : null;
   const [activeDetailsTab, setActiveDetailsTab] = useState<
     "LOGS" | "ACTIONS" | "DEVICE"
   >("LOGS");
@@ -105,6 +148,32 @@ export default function TechniciansScreen() {
   const [pageSize, setPageSize] = useState(5);
 
   const isWeb = Platform.OS === "web";
+
+  const handleSortColumn = (field: TechSortField) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDirection(field === "name" ? "asc" : "desc");
+    }
+    setCurrentPage(1);
+  };
+
+  const handleKpiFilter = (target: TechFilter) => {
+    setActiveFilter((prev) =>
+      target !== "ALL" && prev === target ? "ALL" : target,
+    );
+    setCurrentPage(1);
+  };
+
+  const handleJumpToBox = (boxCode: string) => {
+    if (!isInspectableBoxCode(boxCode)) return;
+    setSelectedTechId(null);
+    router.push({
+      pathname: "/admin/box-management",
+      params: { boxCode: boxCode.trim().toUpperCase() },
+    } as any);
+  };
 
   // Filter & Search Logic
   const filteredTechs = technicians.filter((tech) => {
@@ -119,16 +188,50 @@ export default function TechniciansScreen() {
 
     if (!matchesQuery) return false;
 
+    if (activeFilter === "ACTIVE_TODAY") return tech.todayScansCount > 0;
     if (activeFilter === "HAS_ALARM") return tech.activeAlarmsCount > 0;
     return true;
   });
 
-  const totalPages = Math.max(1, Math.ceil(filteredTechs.length / pageSize));
+  // Sort across ALL filtered rows before pagination
+  const sortedTechs = sortField
+    ? filteredTechs.slice().sort((a, b) => {
+        const dir = sortDirection === "asc" ? 1 : -1;
+        if (sortField === "name") {
+          return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) * dir;
+        }
+        if (sortField === "todayScans") {
+          const diff = a.todayScansCount - b.todayScansCount;
+          return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+        }
+        const diff = a.totalScansThisMonth - b.totalScansThisMonth;
+        return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+      })
+    : filteredTechs;
+
+  const totalPages = Math.max(1, Math.ceil(sortedTechs.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const startIndex = (safeCurrentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, filteredTechs.length);
-  const paginatedTechs = filteredTechs.slice(startIndex, endIndex);
+  const endIndex = Math.min(startIndex + pageSize, sortedTechs.length);
+  const paginatedTechs = sortedTechs.slice(startIndex, endIndex);
 
+  const paginationItems: (number | "ellipsis")[] = (() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const items: (number | "ellipsis")[] = [1];
+    if (safeCurrentPage > 3) items.push("ellipsis");
+    const start = Math.max(2, safeCurrentPage - 1);
+    const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+    for (let p = start; p <= end; p++) items.push(p);
+    if (safeCurrentPage < totalPages - 2) items.push("ellipsis");
+    items.push(totalPages);
+    return items;
+  })();
+
+  const activeTodayCount = technicians.filter(
+    (t) => t.todayScansCount > 0,
+  ).length;
   const hasAlarmCount = technicians.filter(
     (t) => t.activeAlarmsCount > 0,
   ).length;
@@ -145,6 +248,77 @@ export default function TechniciansScreen() {
     0,
   );
 
+  const handleExportCsv = () => {
+    if (sortedTechs.length === 0) {
+      showToast({
+        title: "Nothing to Export",
+        description: "No technician records match the current filter.",
+        category: "INFO",
+      });
+      return;
+    }
+
+    const esc = (val: string | number | undefined | null) => {
+      const str = String(val ?? "");
+      return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+    };
+
+    const headers = [
+      "Technician Name",
+      "Role",
+      "Email",
+      "Phone",
+      "Last Box Code",
+      "Last Box Site",
+      "Last Scan Time",
+      "Scans Today",
+      "Scans This Month",
+      "Open Alarms",
+      "Device Model",
+      "App Version",
+    ];
+
+    const rows = sortedTechs.map((t) =>
+      [
+        t.name,
+        t.role,
+        t.email,
+        t.phone,
+        t.lastBoxCode,
+        t.lastBoxName,
+        t.lastScanTime,
+        t.todayScansCount,
+        t.totalScansThisMonth,
+        t.activeAlarmsCount,
+        t.deviceModel,
+        t.appVersion,
+      ]
+        .map(esc)
+        .join(","),
+    );
+
+    const csv = [headers.join(","), ...rows].join("\r\n");
+    const filename = `technicians-telemetry-${new Date().toISOString().slice(0, 10)}.csv`;
+
+    if (isWeb && typeof document !== "undefined") {
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    showToast({
+      title: "Technician Report Exported",
+      description: `Downloaded ${sortedTechs.length} technician record${sortedTechs.length === 1 ? "" : "s"} (${filename}).`,
+      category: "INFO",
+    });
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-[#f0f3f6]">
       <StatusBar style="dark" />
@@ -157,6 +331,10 @@ export default function TechniciansScreen() {
             collapsed={isSidebarCollapsed}
             onToggleCollapse={toggleSidebarCollapse}
             className="hidden md:flex"
+            badgeCounts={{
+              technicians: technicians.length > 0 ? technicians.length : undefined,
+              logs: totalAlarmsCount > 0 ? String(totalAlarmsCount) : undefined,
+            }}
           />
         )}
 
@@ -185,11 +363,11 @@ export default function TechniciansScreen() {
               </View>
 
               {/* Action Buttons */}
-              <View className="flex-row items-center space-x-2.5">
+              <View className="flex-row items-center flex-wrap gap-2">
                 <TouchableOpacity
                   onPress={handleRefresh}
                   disabled={refreshing}
-                  className="bg-white border border-slate-200/80 px-3.5 py-2.5 rounded-2xl flex-row items-center shadow-sm mr-2"
+                  className="bg-white border border-slate-200/80 px-3.5 py-2.5 rounded-2xl flex-row items-center shadow-sm"
                   activeOpacity={0.8}
                 >
                   <Ionicons
@@ -200,6 +378,20 @@ export default function TechniciansScreen() {
                   />
                   <Text className="text-xs font-poppins-bold text-[#334155] ml-1.5">
                     {refreshing ? "Refreshing..." : "Refresh"}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleExportCsv}
+                  disabled={sortedTechs.length === 0}
+                  className={`bg-white border border-slate-200/80 px-3.5 py-2.5 rounded-2xl flex-row items-center shadow-sm ${
+                    sortedTechs.length === 0 ? "opacity-50" : ""
+                  }`}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="download-outline" size={16} color="#475569" />
+                  <Text className="text-xs font-poppins-bold text-[#334155] ml-1.5">
+                    Export CSV
                   </Text>
                 </TouchableOpacity>
 
@@ -234,11 +426,19 @@ export default function TechniciansScreen() {
               </View>
             )}
 
-            {/* 1. TOP ROW OF 4 SUMMARY METRIC CARDS */}
+            {/* 1. TOP ROW OF 4 INTERACTIVE SUMMARY METRIC CARDS */}
             <View className="flex-row flex-wrap -mx-2 mb-5">
               {/* Card 1: Registered Field Crew */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiFilter("ALL")}
+                  activeOpacity={0.8}
+                  className={`p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeFilter === "ALL"
+                      ? "bg-[#4d6029]/[0.04] border-2 border-[#4d6029]"
+                      : "bg-white border border-slate-200/80 hover:border-slate-300"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Field Crew Roster
@@ -257,15 +457,30 @@ export default function TechniciansScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    {technicians.length} Registered Field Personnel
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8]">
+                      {technicians.length} Registered Field Personnel
+                    </Text>
+                    {activeFilter === "ALL" && (
+                      <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                        Showing All
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 2: Today's QR Scans */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiFilter("ACTIVE_TODAY")}
+                  activeOpacity={0.8}
+                  className={`p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeFilter === "ACTIVE_TODAY"
+                      ? "bg-[#4d6029]/[0.06] border-2 border-[#4d6029]"
+                      : "bg-white border border-slate-200/80 hover:border-slate-300"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Today&apos;s QR Field Scans
@@ -284,19 +499,34 @@ export default function TechniciansScreen() {
                     </Text>
                     <View className="bg-[#4d6029]/10 px-2 py-0.5 rounded-full">
                       <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
-                        Live Scans
+                        {activeTodayCount} Active Today
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    Verified Physical Box Inspections
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8]">
+                      Verified Physical Box Inspections
+                    </Text>
+                    {activeFilter === "ACTIVE_TODAY" && (
+                      <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                        Filtered
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 3: Active Alarms / Fault Dispatches */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border-2 border-rose-500/30 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiFilter("HAS_ALARM")}
+                  activeOpacity={0.8}
+                  className={`p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    activeFilter === "HAS_ALARM"
+                      ? "bg-rose-50/80 border-2 border-rose-500"
+                      : "bg-white border-2 border-rose-500/30 hover:border-rose-500/60"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Open Alarm Dispatches
@@ -315,17 +545,32 @@ export default function TechniciansScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    {totalAlarmsCount > 0
-                      ? `${totalAlarmsCount} Nodes Require Attention`
-                      : "All Inspected Nodes Normal"}
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8]">
+                      {totalAlarmsCount > 0
+                        ? `${totalAlarmsCount} Nodes Require Attention`
+                        : "All Inspected Nodes Normal"}
+                    </Text>
+                    {activeFilter === "HAS_ALARM" && (
+                      <Text className="text-[10px] font-poppins-bold text-rose-700">
+                        Filtered
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 4: Monthly Field Scans */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleSortColumn("monthlyScans")}
+                  activeOpacity={0.8}
+                  className={`p-5 rounded-3xl shadow-sm justify-between h-32 ${
+                    sortField === "monthlyScans"
+                      ? "bg-sky-50/70 border-2 border-sky-500"
+                      : "bg-white border border-slate-200/80 hover:border-slate-300"
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Monthly Field Scans
@@ -348,10 +593,17 @@ export default function TechniciansScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]">
-                    Total Physical Verifications This Month
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8]">
+                      Total Physical Verifications This Month
+                    </Text>
+                    {sortField === "monthlyScans" && (
+                      <Text className="text-[10px] font-poppins-bold text-sky-700">
+                        Sorted {sortDirection === "asc" ? "↑" : "↓"}
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
             </View>
 
@@ -361,7 +613,7 @@ export default function TechniciansScreen() {
               <View className="flex-1 flex-row items-center bg-[#f8fafc] border border-slate-200/80 rounded-2xl px-3.5 py-2.5">
                 <Ionicons name="search" size={17} color="#64748b" />
                 <TextInput
-                  placeholder="Search by technician name, email, role, or phone..."
+                  placeholder="Search by technician name, email, role, phone, or box code..."
                   placeholderTextColor="#94a3b8"
                   value={searchQuery}
                   onChangeText={(text) => {
@@ -386,7 +638,11 @@ export default function TechniciansScreen() {
               <View className="flex-row items-center flex-wrap gap-1.5">
                 {[
                   { id: "ALL", label: `All (${technicians.length})` },
-                  { id: "HAS_ALARM", label: `⚠️ Alarms (${hasAlarmCount})` },
+                  {
+                    id: "ACTIVE_TODAY",
+                    label: `Active Today (${activeTodayCount})`,
+                  },
+                  { id: "HAS_ALARM", label: `Alarms (${hasAlarmCount})` },
                 ].map((filter) => (
                   <TouchableOpacity
                     key={filter.id}
@@ -418,19 +674,41 @@ export default function TechniciansScreen() {
             {/* 3. TECHNICIANS INVENTORY DATA TABLE */}
             <View className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden mb-6">
               {/* Table Header Summary Strip */}
-              <View className="px-6 py-4 border-b border-slate-100 flex-row items-center justify-between bg-white">
-                <View className="flex-row items-center">
+              <View className="px-6 py-4 border-b border-slate-100 flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white">
+                <View className="flex-row items-center flex-wrap gap-2">
                   <Text className="text-sm font-poppins-bold text-[#0f172a]">
                     Field Personnel
                   </Text>
-                  <View className="bg-slate-100 px-2.5 py-0.5 rounded-full ml-2.5">
+                  <View className="bg-slate-100 px-2.5 py-0.5 rounded-full">
                     <Text className="text-[11px] font-poppins-bold text-[#475569]">
-                      {filteredTechs.length} Technicians
+                      {sortedTechs.length} Technicians
                     </Text>
                   </View>
+                  {sortField && (
+                    <TouchableOpacity
+                      onPress={() => setSortField(null)}
+                      className="bg-[#4d6029]/10 border border-[#4d6029]/25 px-2.5 py-0.5 rounded-full flex-row items-center"
+                    >
+                      <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                        Sorted:{" "}
+                        {sortField === "name"
+                          ? "Name"
+                          : sortField === "todayScans"
+                            ? "Today's Scans"
+                            : "Monthly Scans"}{" "}
+                        ({sortDirection === "asc" ? "↑" : "↓"})
+                      </Text>
+                      <Ionicons
+                        name="close"
+                        size={11}
+                        color="#4d6029"
+                        style={{ marginLeft: 4 }}
+                      />
+                    </TouchableOpacity>
+                  )}
                 </View>
                 <Text className="text-xs font-poppins text-[#94a3b8]">
-                  Live location updated on each physical QR tag scan
+                  Live telemetry auto-updates every 8s while tab is active
                 </Text>
               </View>
 
@@ -444,11 +722,33 @@ export default function TechniciansScreen() {
                 <View className="w-full flex-1 min-w-[1000px]">
                   {/* Table Column Header */}
                   <View className="flex-row bg-[#f8fafc] border-b border-slate-200/80 px-6 py-3.5 items-center w-full">
-                    <View className="flex-[2.5] min-w-[240px] pr-2">
-                      <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider">
+                    <TouchableOpacity
+                      onPress={() => handleSortColumn("name")}
+                      className="flex-[2.5] min-w-[240px] pr-2 flex-row items-center"
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        className={`text-[11px] font-poppins-bold uppercase tracking-wider ${
+                          sortField === "name"
+                            ? "text-[#4d6029]"
+                            : "text-[#64748b]"
+                        }`}
+                      >
                         Technician & Role
                       </Text>
-                    </View>
+                      <Ionicons
+                        name={
+                          sortField === "name"
+                            ? sortDirection === "asc"
+                              ? "arrow-up"
+                              : "arrow-down"
+                            : "swap-vertical-outline"
+                        }
+                        size={12}
+                        color={sortField === "name" ? "#4d6029" : "#94a3b8"}
+                        style={{ marginLeft: 4 }}
+                      />
+                    </TouchableOpacity>
                     <View className="flex-[2] min-w-[200px] pr-2">
                       <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider">
                         Contact Info
@@ -459,11 +759,35 @@ export default function TechniciansScreen() {
                         Last Box Scanned
                       </Text>
                     </View>
-                    <View className="flex-[1.5] min-w-[150px] pr-2">
-                      <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider">
+                    <TouchableOpacity
+                      onPress={() => handleSortColumn("todayScans")}
+                      className="flex-[1.5] min-w-[150px] pr-2 flex-row items-center"
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        className={`text-[11px] font-poppins-bold uppercase tracking-wider ${
+                          sortField === "todayScans"
+                            ? "text-[#4d6029]"
+                            : "text-[#64748b]"
+                        }`}
+                      >
                         Today&apos;s Activity
                       </Text>
-                    </View>
+                      <Ionicons
+                        name={
+                          sortField === "todayScans"
+                            ? sortDirection === "asc"
+                              ? "arrow-up"
+                              : "arrow-down"
+                            : "swap-vertical-outline"
+                        }
+                        size={12}
+                        color={
+                          sortField === "todayScans" ? "#4d6029" : "#94a3b8"
+                        }
+                        style={{ marginLeft: 4 }}
+                      />
+                    </TouchableOpacity>
                     <View className="w-[100px] min-w-[100px] text-right">
                       <Text className="text-[11px] font-poppins-bold text-[#64748b] uppercase tracking-wider text-right">
                         Actions
@@ -486,8 +810,8 @@ export default function TechniciansScreen() {
                         No Technicians Found
                       </Text>
                       <Text className="text-xs font-poppins text-[#64748b] mt-1 text-center">
-                        {searchQuery
-                          ? "No technicians match your search query."
+                        {searchQuery || activeFilter !== "ALL"
+                          ? "No technicians match your current search or filter."
                           : "No registered field technicians found in database."}
                       </Text>
                     </View>
@@ -503,13 +827,10 @@ export default function TechniciansScreen() {
                         <View className="flex-[2.5] min-w-[240px] pr-2 flex-row items-center">
                           <View
                             className="w-10 h-10 rounded-2xl items-center justify-center mr-3 shadow-xs"
-                            style={{ backgroundColor: tech.avatarColor || '#4d6029' }}
+                            style={{ backgroundColor: tech.avatarColor || "#4d6029" }}
                           >
                             <Text className="text-sm font-poppins-bold text-white">
-                              {tech.name
-                                .split(" ")
-                                .map((n) => n[0])
-                                .join("")}
+                              {getTechInitials(tech.name)}
                             </Text>
                           </View>
                           <View className="flex-1">
@@ -557,14 +878,27 @@ export default function TechniciansScreen() {
                           </View>
                         </View>
 
-                        {/* 3. Last Box Scanned */}
+                        {/* 3. Last Box Scanned (clickable code pill) */}
                         <View className="flex-[2.8] min-w-[260px] pr-3">
                           <View className="flex-row items-center">
-                            <View className="bg-[#0f172a] px-2 py-0.5 rounded-md mr-1.5">
-                              <Text className="text-[10px] font-poppins-bold text-white">
-                                {tech.lastBoxCode}
-                              </Text>
-                            </View>
+                            {isInspectableBoxCode(tech.lastBoxCode) ? (
+                              <TouchableOpacity
+                                onPress={() => handleJumpToBox(tech.lastBoxCode)}
+                                activeOpacity={0.8}
+                                className="bg-[#0f172a] hover:bg-[#4d6029] px-2 py-0.5 rounded-md mr-1.5 flex-row items-center"
+                                accessibilityLabel={`Inspect box ${tech.lastBoxCode}`}
+                              >
+                                <Text className="text-[10px] font-poppins-bold text-white">
+                                  {tech.lastBoxCode}
+                                </Text>
+                              </TouchableOpacity>
+                            ) : (
+                              <View className="bg-slate-200 px-2 py-0.5 rounded-md mr-1.5">
+                                <Text className="text-[10px] font-poppins-bold text-[#475569]">
+                                  {tech.lastBoxCode}
+                                </Text>
+                              </View>
+                            )}
                             <Text
                               className="text-xs font-poppins-bold text-[#0f172a] flex-1"
                               numberOfLines={1}
@@ -592,9 +926,14 @@ export default function TechniciansScreen() {
                                 {tech.todayScansCount}
                               </Text>
                             </View>
-                            <Text className="text-[10px] font-poppins text-[#64748b]">
-                              Scans Today
-                            </Text>
+                            <View>
+                              <Text className="text-[10px] font-poppins text-[#64748b]">
+                                Scans Today
+                              </Text>
+                              <Text className="text-[9px] font-poppins text-[#94a3b8]">
+                                {tech.totalScansThisMonth} this month
+                              </Text>
+                            </View>
                           </View>
                         </View>
 
@@ -602,7 +941,7 @@ export default function TechniciansScreen() {
                         <View className="w-[100px] min-w-[100px] flex-row items-center justify-end">
                           <TouchableOpacity
                             onPress={() => {
-                              setSelectedTechForDetails(tech);
+                              setSelectedTechId(tech.id);
                               setActiveDetailsTab("LOGS");
                             }}
                             className="bg-slate-900 hover:bg-slate-800 px-3 py-1.5 rounded-lg flex-row items-center shadow-xs"
@@ -630,14 +969,21 @@ export default function TechniciansScreen() {
                   <Text className="text-xs font-poppins-medium text-[#64748b]">
                     Showing{" "}
                     <Text className="font-poppins-bold text-[#0f172a]">
-                      {filteredTechs.length === 0 ? 0 : startIndex + 1} -{" "}
+                      {sortedTechs.length === 0 ? 0 : startIndex + 1} -{" "}
                       {endIndex}
                     </Text>{" "}
                     of{" "}
                     <Text className="font-poppins-bold text-[#0f172a]">
-                      {filteredTechs.length}
+                      {sortedTechs.length}
                     </Text>{" "}
-                    technicians
+                    technicians · Page{" "}
+                    <Text className="font-poppins-bold text-[#0f172a]">
+                      {safeCurrentPage}
+                    </Text>{" "}
+                    of{" "}
+                    <Text className="font-poppins-bold text-[#0f172a]">
+                      {totalPages}
+                    </Text>
                   </Text>
 
                   {/* Rows per page selector */}
@@ -668,15 +1014,14 @@ export default function TechniciansScreen() {
                   </View>
                 </View>
 
-                {/* Right: Previous / Next */}
-                <View className="flex-row items-center space-x-1">
-                  {/* Previous Button */}
+                {/* Right: Previous / Page Pills / Next */}
+                <View className="flex-row items-center flex-wrap gap-1">
                   <TouchableOpacity
                     onPress={() =>
                       setCurrentPage((prev) => Math.max(prev - 1, 1))
                     }
                     disabled={safeCurrentPage === 1}
-                    className={`px-3 py-1.5 rounded-xl border flex-row items-center mr-1 ${
+                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ${
                       safeCurrentPage === 1
                         ? "bg-slate-50 border-slate-200 opacity-40"
                         : "bg-white border-slate-200 hover:bg-slate-50"
@@ -688,7 +1033,37 @@ export default function TechniciansScreen() {
                     </Text>
                   </TouchableOpacity>
 
-                  {/* Next Button */}
+                  {paginationItems.map((item, idx) =>
+                    item === "ellipsis" ? (
+                      <Text
+                        key={`ellipsis-${idx}`}
+                        className="px-1.5 text-xs font-poppins-bold text-[#94a3b8]"
+                      >
+                        …
+                      </Text>
+                    ) : (
+                      <TouchableOpacity
+                        key={item}
+                        onPress={() => setCurrentPage(item)}
+                        className={`min-w-[30px] px-2 py-1.5 rounded-xl border items-center justify-center ${
+                          safeCurrentPage === item
+                            ? "bg-[#4d6029] border-[#4d6029]"
+                            : "bg-white border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-poppins-bold ${
+                            safeCurrentPage === item
+                              ? "text-white"
+                              : "text-[#475569]"
+                          }`}
+                        >
+                          {item}
+                        </Text>
+                      </TouchableOpacity>
+                    ),
+                  )}
+
                   <TouchableOpacity
                     onPress={() =>
                       setCurrentPage((prev) => Math.min(prev + 1, totalPages))
@@ -696,7 +1071,7 @@ export default function TechniciansScreen() {
                     disabled={
                       safeCurrentPage === totalPages || totalPages === 0
                     }
-                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ml-1 ${
+                    className={`px-3 py-1.5 rounded-xl border flex-row items-center ${
                       safeCurrentPage === totalPages || totalPages === 0
                         ? "bg-slate-50 border-slate-200 opacity-40"
                         : "bg-white border-slate-200 hover:bg-slate-50"
@@ -724,7 +1099,7 @@ export default function TechniciansScreen() {
           visible={!!selectedTechForDetails}
           transparent
           animationType="fade"
-          onRequestClose={() => setSelectedTechForDetails(null)}
+          onRequestClose={() => setSelectedTechId(null)}
         >
           <View className="flex-1 bg-black/60 items-center justify-center p-4">
             <View className="bg-white rounded-3xl max-w-2xl w-full max-h-[85vh] shadow-2xl border border-slate-100 overflow-hidden flex-col">
@@ -733,13 +1108,10 @@ export default function TechniciansScreen() {
                 <View className="flex-row items-center">
                   <View
                     className="w-12 h-12 rounded-2xl items-center justify-center mr-3.5 shadow-sm"
-                    style={{ backgroundColor: selectedTechForDetails.avatarColor || '#4d6029' }}
+                    style={{ backgroundColor: selectedTechForDetails.avatarColor || "#4d6029" }}
                   >
                     <Text className="text-base font-poppins-bold text-white">
-                      {selectedTechForDetails.name
-                        .split(" ")
-                        .map((n) => n[0])
-                        .join("")}
+                      {getTechInitials(selectedTechForDetails.name)}
                     </Text>
                   </View>
                   <View>
@@ -761,7 +1133,7 @@ export default function TechniciansScreen() {
                 </View>
 
                 <TouchableOpacity
-                  onPress={() => setSelectedTechForDetails(null)}
+                  onPress={() => setSelectedTechId(null)}
                   className="w-8 h-8 rounded-full bg-white border border-slate-200 items-center justify-center shadow-xs"
                 >
                   <Ionicons name="close" size={18} color="#475569" />
@@ -874,11 +1246,24 @@ export default function TechniciansScreen() {
                           >
                             <View className="flex-row items-center justify-between mb-1">
                               <View className="flex-row items-center">
-                                <View className="bg-[#0f172a] px-2.5 py-0.5 rounded-lg mr-2">
-                                  <Text className="text-xs font-poppins-bold text-white">
-                                    {scan.boxCode}
-                                  </Text>
-                                </View>
+                                {isInspectableBoxCode(scan.boxCode) ? (
+                                  <TouchableOpacity
+                                    onPress={() => handleJumpToBox(scan.boxCode)}
+                                    activeOpacity={0.8}
+                                    className="bg-[#0f172a] hover:bg-[#4d6029] px-2.5 py-0.5 rounded-lg mr-2"
+                                    accessibilityLabel={`Inspect box ${scan.boxCode}`}
+                                  >
+                                    <Text className="text-xs font-poppins-bold text-white">
+                                      {scan.boxCode}
+                                    </Text>
+                                  </TouchableOpacity>
+                                ) : (
+                                  <View className="bg-[#0f172a] px-2.5 py-0.5 rounded-lg mr-2">
+                                    <Text className="text-xs font-poppins-bold text-white">
+                                      {scan.boxCode}
+                                    </Text>
+                                  </View>
+                                )}
                                 <Text className="text-xs font-poppins-bold text-[#0f172a]">
                                   {scan.siteName}
                                 </Text>
@@ -1013,11 +1398,26 @@ export default function TechniciansScreen() {
                             >
                               <View className="flex-1 mr-3">
                                 <View className="flex-row items-center mb-0.5">
-                                  <View className="bg-slate-200 px-2 py-0.5 rounded-md mr-1.5">
-                                    <Text className="text-[10px] font-mono font-bold text-[#334155]">
-                                      {action.boxCode}
-                                    </Text>
-                                  </View>
+                                  {isInspectableBoxCode(action.boxCode) ? (
+                                    <TouchableOpacity
+                                      onPress={() =>
+                                        handleJumpToBox(action.boxCode)
+                                      }
+                                      activeOpacity={0.8}
+                                      className="bg-slate-200 hover:bg-[#4d6029]/15 px-2 py-0.5 rounded-md mr-1.5"
+                                      accessibilityLabel={`Inspect box ${action.boxCode}`}
+                                    >
+                                      <Text className="text-[10px] font-mono font-bold text-[#334155]">
+                                        {action.boxCode}
+                                      </Text>
+                                    </TouchableOpacity>
+                                  ) : (
+                                    <View className="bg-slate-200 px-2 py-0.5 rounded-md mr-1.5">
+                                      <Text className="text-[10px] font-mono font-bold text-[#334155]">
+                                        {action.boxCode}
+                                      </Text>
+                                    </View>
+                                  )}
                                   <Text className="text-xs font-poppins-bold text-[#0f172a]">
                                     {action.action}
                                   </Text>
@@ -1060,8 +1460,8 @@ export default function TechniciansScreen() {
                         Mobile Camera Scanner Device Diagnostics:
                       </Text>
 
-                      <View className="grid grid-cols-2 gap-2 text-xs">
-                        <View className="bg-white p-3 rounded-xl border border-slate-200">
+                      <View className="flex-row gap-2.5">
+                        <View className="flex-1 bg-white p-3 rounded-xl border border-slate-200">
                           <Text className="text-[10px] font-poppins text-[#64748b]">
                             Scanner Model
                           </Text>
@@ -1070,7 +1470,7 @@ export default function TechniciansScreen() {
                           </Text>
                         </View>
 
-                        <View className="bg-white p-3 rounded-xl border border-slate-200">
+                        <View className="flex-1 bg-white p-3 rounded-xl border border-slate-200">
                           <Text className="text-[10px] font-poppins text-[#64748b]">
                             Mobile App Version
                           </Text>
@@ -1087,7 +1487,7 @@ export default function TechniciansScreen() {
               {/* Inspector Footer Actions */}
               <View className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex-row items-center justify-end">
                 <TouchableOpacity
-                  onPress={() => setSelectedTechForDetails(null)}
+                  onPress={() => setSelectedTechId(null)}
                   className="px-5 py-2.5 bg-slate-900 rounded-xl"
                 >
                   <Text className="text-xs font-poppins-bold text-white">

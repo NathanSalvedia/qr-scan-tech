@@ -12,7 +12,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -26,7 +26,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 const getGreeting = (date: Date = new Date()): string => {
   const hour = date.getHours();
@@ -88,7 +88,17 @@ const getScanBadge = (scan: RecentScanItem) => {
 
 export default function UserDashboardScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const isMountedRef = useRef(true);
+  const locateSeqRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const [stats, setStats] = useState({
     total: 0,
@@ -111,6 +121,21 @@ export default function UserDashboardScreen() {
   const [outboxItems, setOutboxItems] = useState<OutboxItem[]>([]);
   const [outboxModalOpen, setOutboxModalOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [retryingItemId, setRetryingItemId] = useState<string | null>(null);
+
+  // Keep outbox badge & modal synced whenever background NetInfo sync updates the queue
+  useEffect(() => {
+    return settingsService.subscribeOutboxChanges(() => {
+      settingsService
+        .getOutboxItems()
+        .then((items) => {
+          if (!isMountedRef.current) return;
+          setOutboxItems(items);
+          setOutboxCount(items.length);
+        })
+        .catch(() => {});
+    });
+  }, []);
   const [isOfflineCache, setIsOfflineCache] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
 
@@ -136,8 +161,11 @@ export default function UserDashboardScreen() {
 
   const locateNearestBox = useCallback(async (boxesList: DistributionBox[]) => {
     if (!boxesList || boxesList.length === 0) return;
+    const reqId = ++locateSeqRef.current;
     try {
       const loc = await getCurrentLocationAsync(5000);
+      if (!isMountedRef.current || reqId !== locateSeqRef.current) return;
+
       if (loc) {
         let min = Infinity;
         let closest: (DistributionBox & {
@@ -153,7 +181,7 @@ export default function UserDashboardScreen() {
               Number(b.latitude),
               Number(b.longitude)
             );
-            if (d < min) {
+            if (Number.isFinite(d) && d < min) {
               min = d;
               closest = {
                 ...b,
@@ -217,9 +245,20 @@ export default function UserDashboardScreen() {
       }
     }
 
+    let scans: RecentScanItem[] | null = null;
+    if (scansRes.success && Array.isArray(scansRes.scans)) {
+      scans = scansRes.scans;
+      settingsService.saveOfflineRecentScans(scansRes.scans).catch(() => {});
+    } else {
+      const cachedScans = await settingsService.getOfflineRecentScans();
+      if (cachedScans.length > 0) {
+        scans = cachedScans as RecentScanItem[];
+      }
+    }
+
     return {
       isOnline,
-      isOfflineCache: !isOnline && Boolean(boxesRes.isNetworkError || boxes),
+      isOfflineCache: !isOnline && Boolean(boxesRes.isNetworkError),
       offlineSyncLabel,
       boxes,
       stats: boxes
@@ -230,7 +269,7 @@ export default function UserDashboardScreen() {
             issues: boxes.filter((b) => b.status === "ISSUE").length,
           }
         : null,
-      scans: scansRes.success && scansRes.scans ? scansRes.scans : null,
+      scans,
       outbox: outboxItemsList || [],
     };
   }, []);
@@ -293,7 +332,7 @@ export default function UserDashboardScreen() {
     }, [fetchDashboard, locateNearestBox, drainOutboxInBackground])
   );
 
-  // Also auto-drain outbox when returning to the foreground
+  // Also refresh & auto-drain outbox when returning to the foreground
   useEffect(() => {
     let isMounted = true;
     const sub = AppState.addEventListener("change", (nextState) => {
@@ -301,6 +340,11 @@ export default function UserDashboardScreen() {
         fetchDashboard()
           .then((data) => {
             if (!isMounted) return;
+            setIsOfflineCache(data.isOfflineCache);
+            setLastSyncTime(data.offlineSyncLabel);
+            if (data.boxes) locateNearestBox(data.boxes);
+            if (data.stats) setStats(data.stats);
+            if (data.scans) setRecentScans(data.scans);
             if (data.outbox) {
               setOutboxItems(data.outbox);
               setOutboxCount(data.outbox.length);
@@ -314,67 +358,79 @@ export default function UserDashboardScreen() {
       isMounted = false;
       sub.remove();
     };
-  }, [fetchDashboard, drainOutboxInBackground]);
+  }, [fetchDashboard, locateNearestBox, drainOutboxInBackground]);
 
-  const handleRefresh = useCallback(async () => {
-    setRefreshing(true);
-    setGreeting(getGreeting());
-    try {
-      const data = await fetchDashboard();
-      setIsOfflineCache(data.isOfflineCache);
-      setLastSyncTime(data.offlineSyncLabel);
-      if (data.boxes) {
-        locateNearestBox(data.boxes);
-      }
-      if (data.stats) setStats(data.stats);
-      if (data.scans) setRecentScans(data.scans);
-      if (data.outbox) {
-        setOutboxItems(data.outbox);
-        setOutboxCount(data.outbox.length);
-
-        // Auto-drain outbox if online
-        if (data.outbox.length > 0) {
-          settingsService
-            .syncOutboxQueue()
-            .then(async (syncRes) => {
-              if (syncRes.syncedCount > 0) {
-                const count = await settingsService.getOutboxCount();
-                const items = await settingsService.getOutboxItems();
-                setOutboxCount(count);
-                setOutboxItems(items);
-              }
-            })
-            .catch(() => {});
+  const handleRefresh = useCallback(
+    async (skipAutoDrain = false) => {
+      setRefreshing(true);
+      setGreeting(getGreeting());
+      try {
+        const data = await fetchDashboard();
+        if (!isMountedRef.current) return;
+        setIsOfflineCache(data.isOfflineCache);
+        setLastSyncTime(data.offlineSyncLabel);
+        if (data.boxes) {
+          locateNearestBox(data.boxes);
         }
+        if (data.stats) setStats(data.stats);
+        if (data.scans) setRecentScans(data.scans);
+        if (data.outbox) {
+          setOutboxItems(data.outbox);
+          setOutboxCount(data.outbox.length);
+
+          if (!skipAutoDrain && data.isOnline && data.outbox.length > 0) {
+            drainOutboxInBackground(true, data.outbox.length, () => isMountedRef.current);
+          }
+        }
+      } finally {
+        if (isMountedRef.current) setRefreshing(false);
       }
-    } finally {
-      setRefreshing(false);
-    }
-  }, [fetchDashboard, locateNearestBox]);
+    },
+    [fetchDashboard, locateNearestBox, drainOutboxInBackground]
+  );
 
   const handleSyncNow = useCallback(async () => {
     setIsSyncing(true);
+    let shouldCloseModal = false;
     try {
       const result = await settingsService.syncOutboxQueue();
-      const updatedCount = await settingsService.getOutboxCount();
-      const updatedItems = await settingsService.getOutboxItems();
+      if (!isMountedRef.current) return;
+      const [updatedCount, updatedItems] = await Promise.all([
+        settingsService.getOutboxCount(),
+        settingsService.getOutboxItems(),
+      ]);
+      if (!isMountedRef.current) return;
       setOutboxCount(updatedCount);
       setOutboxItems(updatedItems);
-      await handleRefresh();
+      await handleRefresh(true);
 
-      if (result.syncedCount > 0) {
+      if (result.authExpired) {
+        Alert.alert(
+          "Session Expired",
+          "Your sign-in session expired while offline. Go to Menu → Sign Out (Keep Queue) and sign back in to upload your pending records."
+        );
+      } else if (result.syncedCount > 0 && result.failedCount === 0) {
+        shouldCloseModal = true;
         Alert.alert(
           "Sync Complete",
-          `🎉 Successfully synchronized ${result.syncedCount} offline ${
+          `Successfully synchronized ${result.syncedCount} offline ${
             result.syncedCount === 1 ? "record" : "records"
           } to central NOC!`
         );
       } else if (result.failedCount > 0) {
+        const partialNote =
+          result.syncedCount > 0
+            ? `Synced ${result.syncedCount} item${result.syncedCount === 1 ? "" : "s"}, ${result.failedCount} still pending.\n\n`
+            : "";
         Alert.alert(
           "Sync Incomplete",
-          "Could not reach server. Please check your cellular data or WiFi connection."
+          `${partialNote}${
+            result.errors[0] ||
+            "Could not reach server. Please check your cellular data or WiFi connection."
+          }`
         );
       } else {
+        shouldCloseModal = true;
         Alert.alert("All Synced", "No pending offline items to sync.");
       }
     } catch {
@@ -383,10 +439,65 @@ export default function UserDashboardScreen() {
         "Could not complete sync. Please verify cellular or WiFi connection."
       );
     } finally {
-      setIsSyncing(false);
-      setOutboxModalOpen(false);
+      if (isMountedRef.current) {
+        setIsSyncing(false);
+        if (shouldCloseModal) {
+          setOutboxModalOpen(false);
+        }
+      }
     }
   }, [handleRefresh]);
+
+  const handleRetrySingleItem = useCallback(
+    async (item: OutboxItem) => {
+      if (retryingItemId || isSyncing) return;
+      setRetryingItemId(item.id);
+      try {
+        const res = await settingsService.retryOutboxItem(item.id);
+        if (!isMountedRef.current) return;
+        const updatedItems = await settingsService.getOutboxItems();
+        if (!isMountedRef.current) return;
+        setOutboxItems(updatedItems);
+        setOutboxCount(updatedItems.length);
+        if (res.success) {
+          await handleRefresh(true);
+        } else if (res.authExpired) {
+          Alert.alert(
+            "Session Expired",
+            res.message ||
+              "Sign out (keeping your queue) and sign back in to upload."
+          );
+        } else {
+          Alert.alert("Retry Failed", res.message || "Unable to upload record yet.");
+        }
+      } finally {
+        if (isMountedRef.current) setRetryingItemId(null);
+      }
+    },
+    [retryingItemId, isSyncing, handleRefresh]
+  );
+
+  const handleDiscardSingleItem = useCallback((item: OutboxItem) => {
+    Alert.alert(
+      "Discard Queued Record?",
+      `Remove "${item.title || item.type}" from the offline queue? This action cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: async () => {
+            await settingsService.removeOutboxItem(item.id);
+            if (!isMountedRef.current) return;
+            const updatedItems = await settingsService.getOutboxItems();
+            if (!isMountedRef.current) return;
+            setOutboxItems(updatedItems);
+            setOutboxCount(updatedItems.length);
+          },
+        },
+      ]
+    );
+  }, []);
 
   const totalBoxes = stats.total;
   const taggedBoxes = stats.tagged;
@@ -423,7 +534,7 @@ export default function UserDashboardScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={handleRefresh}
+            onRefresh={() => handleRefresh(false)}
             tintColor="#4d6029"
           />
         }
@@ -520,15 +631,15 @@ export default function UserDashboardScreen() {
             </Text>
           </View>
 
-          <Text className="text-xs font-poppins-regular text-white/90 leading-5 mb-4">
+          <Text className="text-xs font-poppins text-white/90 leading-5 mb-4">
             Scan any distribution box to view optical power, ports, and
             connected subscribers.
           </Text>
 
           <TouchableOpacity
             onPress={() => router.push("/user/scanner")}
-            className="bg-white rounded-xl py-3 px-4 flex-row items-center justify-center active:scale-[0.98] transition-all shadow-sm"
-            activeOpacity={0.88}
+            className="bg-white rounded-xl py-3 px-4 flex-row items-center justify-center shadow-sm"
+            activeOpacity={0.85}
           >
             <MaterialCommunityIcons
               name="camera-outline"
@@ -579,13 +690,19 @@ export default function UserDashboardScreen() {
             {/* Dual Actions: Google Maps Navigation + Open Box Details */}
             <View className="flex-row gap-2">
               <TouchableOpacity
-                onPress={() =>
-                  openGoogleMapsNavigation(
+                onPress={async () => {
+                  const opened = await openGoogleMapsNavigation(
                     nearestBox.latitude,
                     nearestBox.longitude,
                     nearestBox.siteName
-                  )
-                }
+                  );
+                  if (!opened) {
+                    Alert.alert(
+                      "Navigation Unavailable",
+                      "Unable to launch Google Maps for this box's coordinates."
+                    );
+                  }
+                }}
                 className="flex-1 bg-[#4d6029]/10 border border-[#4d6029]/25 py-2.5 rounded-xl flex-row items-center justify-center active:bg-[#4d6029]/20"
                 activeOpacity={0.8}
               >
@@ -608,7 +725,7 @@ export default function UserDashboardScreen() {
                     params: { code: nearestBox.code, id: nearestBox.id },
                   })
                 }
-                className="flex-1 bg-[#4d6029] py-2.5 rounded-xl flex-row items-center justify-center active:opacity-90 shadow-xs"
+                className="flex-1 bg-[#4d6029] py-2.5 rounded-xl flex-row items-center justify-center active:opacity-90 shadow-sm"
                 activeOpacity={0.88}
               >
                 <Ionicons name="cube-outline" size={14} color="#ffffff" />
@@ -626,15 +743,23 @@ export default function UserDashboardScreen() {
             Today{"'"}s Summary
           </Text>
           <Text className="text-[11px] font-poppins-medium text-[#64748b]">
-            Live Network Overview
+            Tap a card to view
           </Text>
         </View>
 
-        {/* 4 Summary Cards (2x2 Grid) in Requested Order:
-            1. All Boxes -> 2. Tagged Box -> 3. Needs Tag -> 4. Issues */}
+        {/* 4 Interactive Summary Cards (2x2 Grid) */}
         <View className="flex-row flex-wrap justify-between mb-6">
           {/* 1. All Boxes */}
-          <View className="w-[48%] bg-white rounded-2xl p-4 mb-3.5 border border-slate-200/80 shadow-sm shadow-slate-200/50">
+          <TouchableOpacity
+            onPress={() =>
+              router.navigate({
+                pathname: "/user/tabs/boxes",
+                params: { tab: "ALL_BOXES", filter: "ALL" },
+              })
+            }
+            activeOpacity={0.82}
+            className="w-[48%] bg-white rounded-2xl p-4 mb-3.5 border border-slate-200/80 shadow-sm shadow-slate-200/50"
+          >
             <View className="flex-row items-center justify-between mb-2">
               <View className="w-8 h-8 rounded-xl bg-slate-100 items-center justify-center">
                 <Ionicons name="cube-outline" size={18} color="#334155" />
@@ -652,10 +777,19 @@ export default function UserDashboardScreen() {
             <Text className="text-[10px] font-poppins-medium text-[#94a3b8] mt-0.5">
               Network infrastructure
             </Text>
-          </View>
+          </TouchableOpacity>
 
           {/* 2. Tagged Box */}
-          <View className="w-[48%] bg-white rounded-2xl p-4 mb-3.5 border border-slate-200/80 shadow-sm shadow-slate-200/50">
+          <TouchableOpacity
+            onPress={() =>
+              router.navigate({
+                pathname: "/user/tabs/boxes",
+                params: { tab: "ALL_BOXES", filter: "ACTIVE" },
+              })
+            }
+            activeOpacity={0.82}
+            className="w-[48%] bg-white rounded-2xl p-4 mb-3.5 border border-slate-200/80 shadow-sm shadow-slate-200/50"
+          >
             <View className="flex-row items-center justify-between mb-2">
               <View className="w-8 h-8 rounded-xl bg-emerald-50 items-center justify-center">
                 <Ionicons
@@ -677,10 +811,19 @@ export default function UserDashboardScreen() {
             <Text className="text-[10px] font-poppins-medium text-[#94a3b8] mt-0.5">
               Verified QR tags
             </Text>
-          </View>
+          </TouchableOpacity>
 
           {/* 3. Needs Tag */}
-          <View className="w-[48%] bg-white rounded-2xl p-4 mb-3.5 border border-slate-200/80 shadow-sm shadow-slate-200/50">
+          <TouchableOpacity
+            onPress={() =>
+              router.navigate({
+                pathname: "/user/tabs/boxes",
+                params: { tab: "ALL_BOXES", filter: "NEEDS_TAG" },
+              })
+            }
+            activeOpacity={0.82}
+            className="w-[48%] bg-white rounded-2xl p-4 mb-3.5 border border-slate-200/80 shadow-sm shadow-slate-200/50"
+          >
             <View className="flex-row items-center justify-between mb-2">
               <View className="w-8 h-8 rounded-xl bg-amber-50 items-center justify-center">
                 <Ionicons name="pricetag-outline" size={18} color="#d97706" />
@@ -698,10 +841,19 @@ export default function UserDashboardScreen() {
             <Text className="text-[10px] font-poppins-medium text-[#94a3b8] mt-0.5">
               Pending installation
             </Text>
-          </View>
+          </TouchableOpacity>
 
           {/* 4. Issues */}
-          <View className="w-[48%] bg-white rounded-2xl p-4 mb-3.5 border border-slate-200/80 shadow-sm shadow-slate-200/50">
+          <TouchableOpacity
+            onPress={() =>
+              router.navigate({
+                pathname: "/user/tabs/boxes",
+                params: { tab: "ALL_BOXES", filter: "ISSUE" },
+              })
+            }
+            activeOpacity={0.82}
+            className="w-[48%] bg-white rounded-2xl p-4 mb-3.5 border border-slate-200/80 shadow-sm shadow-slate-200/50"
+          >
             <View className="flex-row items-center justify-between mb-2">
               <View className="w-8 h-8 rounded-xl bg-rose-50 items-center justify-center">
                 <Ionicons name="warning-outline" size={18} color="#e11d48" />
@@ -719,7 +871,7 @@ export default function UserDashboardScreen() {
             <Text className="text-[10px] font-poppins-medium text-[#94a3b8] mt-0.5">
               Requires field audit
             </Text>
-          </View>
+          </TouchableOpacity>
         </View>
 
         {/* Recent Scanned Boxes (Top 5 Vertical Cards) */}
@@ -730,6 +882,7 @@ export default function UserDashboardScreen() {
             </Text>
             <TouchableOpacity
               onPress={() => router.navigate("/user/tabs/boxes")}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               activeOpacity={0.7}
             >
               <Text className="text-xs font-poppins-semibold text-[#4d6029]">
@@ -738,14 +891,14 @@ export default function UserDashboardScreen() {
             </TouchableOpacity>
           </View>
 
-          {loading && recentScans.length === 0 ? (
+          {loading && displayedScans.length === 0 ? (
             <View className="bg-white rounded-2xl p-6 border border-slate-200/80 items-center">
               <ActivityIndicator size="small" color="#4d6029" />
               <Text className="text-[11px] font-poppins-medium text-[#64748b] mt-2">
                 Loading recent scans...
               </Text>
             </View>
-          ) : recentScans.length === 0 ? (
+          ) : displayedScans.length === 0 ? (
             <View className="bg-white rounded-2xl p-6 border border-slate-200/80 items-center">
               <MaterialCommunityIcons
                 name="qrcode-scan"
@@ -849,11 +1002,15 @@ export default function UserDashboardScreen() {
       <Modal
         visible={outboxModalOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setOutboxModalOpen(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-5 max-w-lg w-full self-center">
+          <View
+            style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
+            className="bg-white rounded-t-3xl px-5 pt-5 max-w-lg w-full self-center"
+          >
             <View className="flex-row items-center justify-between mb-3 pb-3 border-b border-slate-100">
               <View className="flex-row items-center">
                 <View className="w-8 h-8 rounded-xl bg-amber-50 items-center justify-center mr-2.5">
@@ -880,7 +1037,36 @@ export default function UserDashboardScreen() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView className="max-h-60 mb-4">
+            {outboxItems.some((item) => item.lastStatus === 401) && (
+              <View className="mb-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 flex-row items-center justify-between gap-2">
+                <View className="flex-row items-start flex-1">
+                  <Ionicons
+                    name="key-outline"
+                    size={16}
+                    color="#d97706"
+                    style={{ marginTop: 1 }}
+                  />
+                  <Text className="text-[11px] font-poppins-medium text-amber-900 ml-2 flex-1">
+                    Session expired while offline. Re-sign in from Menu (keep
+                    queue) to upload these records.
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    setOutboxModalOpen(false);
+                    router.navigate("/user/tabs/profile");
+                  }}
+                  className="bg-amber-600 px-2.5 py-1.5 rounded-xl shrink-0"
+                  activeOpacity={0.85}
+                >
+                  <Text className="text-[10px] font-poppins-bold text-white">
+                    Menu
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <ScrollView className="max-h-64 mb-4">
               {outboxItems.length === 0 ? (
                 <View className="py-6 items-center">
                   <Ionicons
@@ -896,30 +1082,78 @@ export default function UserDashboardScreen() {
                   </Text>
                 </View>
               ) : (
-                outboxItems.map((item) => (
-                  <View
-                    key={item.id}
-                    className="p-3 mb-2 rounded-xl bg-slate-50 border border-slate-200/70 flex-row items-center justify-between"
-                  >
-                    <View className="flex-1 mr-2">
-                      <Text className="text-xs font-poppins-bold text-[#0f172a]">
-                        {item.title || item.type}
-                      </Text>
-                      <Text className="text-[10px] font-poppins text-slate-500 mt-0.5">
-                        Queued:{" "}
-                        {new Date(item.timestamp).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </Text>
+                outboxItems.map((item) => {
+                  const queuedDate = new Date(item.timestamp);
+                  const queuedLabel = Number.isNaN(queuedDate.getTime())
+                    ? "Pending"
+                    : queuedDate.toLocaleTimeString("en-US", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: true,
+                        timeZone: "Asia/Manila",
+                      });
+                  const isItemRetrying = retryingItemId === item.id;
+                  const hasError = Boolean(item.lastError);
+                  return (
+                    <View
+                      key={item.id}
+                      className={`p-3 mb-2 rounded-xl border ${
+                        hasError
+                          ? "bg-rose-50/60 border-rose-200/90"
+                          : "bg-slate-50 border-slate-200/70"
+                      }`}
+                    >
+                      <View className="flex-row items-center justify-between">
+                        <View className="flex-1 mr-2">
+                          <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                            {item.title || item.type}
+                          </Text>
+                          <Text className="text-[10px] font-poppins text-slate-500 mt-0.5">
+                            Queued: {queuedLabel}
+                            {item.retryCount && item.retryCount > 0
+                              ? ` · ${item.retryCount} ${item.retryCount === 1 ? "attempt" : "attempts"}`
+                              : ""}
+                          </Text>
+                        </View>
+                        <View className="flex-row items-center gap-1.5">
+                          <TouchableOpacity
+                            onPress={() => handleRetrySingleItem(item)}
+                            disabled={isSyncing || Boolean(retryingItemId)}
+                            className="px-2.5 py-1 rounded-lg bg-[#4d6029]/10 border border-[#4d6029]/25 flex-row items-center"
+                            accessibilityLabel={`Retry ${item.title || item.type}`}
+                          >
+                            {isItemRetrying ? (
+                              <ActivityIndicator size="small" color="#4d6029" />
+                            ) : (
+                              <>
+                                <Ionicons name="refresh" size={11} color="#4d6029" />
+                                <Text className="text-[10px] font-poppins-bold text-[#4d6029] ml-1">
+                                  Retry
+                                </Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => handleDiscardSingleItem(item)}
+                            disabled={isSyncing || Boolean(retryingItemId)}
+                            className="p-1.5 rounded-lg bg-rose-50 border border-rose-200"
+                            accessibilityLabel={`Discard ${item.title || item.type}`}
+                          >
+                            <Ionicons name="trash-outline" size={12} color="#dc2626" />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                      {hasError && (
+                        <Text
+                          className="text-[10px] font-poppins-medium text-rose-700 mt-1.5"
+                          numberOfLines={2}
+                        >
+                          {item.lastError}
+                        </Text>
+                      )}
                     </View>
-                    <View className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200">
-                      <Text className="text-[9px] font-poppins-bold text-amber-800">
-                        PENDING
-                      </Text>
-                    </View>
-                  </View>
-                ))
+                  );
+                })
               )}
             </ScrollView>
 

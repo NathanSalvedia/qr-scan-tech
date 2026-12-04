@@ -1,13 +1,10 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import {
-  router,
-  useGlobalSearchParams,
-  useLocalSearchParams,
-} from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   RefreshControl,
   ScrollView,
   Text,
@@ -16,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 
 import { OfflineCacheBanner } from "@/components/offline-cache-banner";
@@ -29,38 +27,80 @@ import type {
   HardwareEquipmentItem,
 } from "@/components/user/box-details/types";
 import { boxService } from "@/services/boxes";
-import { logsService } from "@/services/logs";
+import { generateClientEventId, logsService } from "@/services/logs";
 import { settingsService } from "@/services/settings";
 import { SubscriberRecord, subscriberService } from "@/services/subscribers";
 import {
   calculateDistanceInMeters,
   evaluateProximity,
   getCurrentLocationAsync,
+  normalizeLongitude,
   openGoogleMapsNavigation,
 } from "@/utils/geo";
 
 export type { BoxDetailData, ClientConnectionItem, HardwareEquipmentItem };
 
+// Keep base64 evidence payloads safely under Vercel's 4.5 MB serverless body limit (leaving room for JSON fields)
+const MAX_EVIDENCE_PHOTO_CHARS = 3_800_000;
+const MAX_EVIDENCE_PHOTO_WIDTH = 1280;
+
+/**
+ * Downscales large camera/gallery photos to max 1280px wide (~150-250 KB JPEG)
+ * for fast uploads over weak field data and reliable offline queuing.
+ */
+async function encodeCompressedEvidencePhoto(
+  asset: ImagePicker.ImagePickerAsset,
+): Promise<string | null> {
+  if (asset.uri) {
+    try {
+      const ctx = ImageManipulator.manipulate(asset.uri);
+      if (!asset.width || asset.width > MAX_EVIDENCE_PHOTO_WIDTH) {
+        ctx.resize({ width: MAX_EVIDENCE_PHOTO_WIDTH });
+      }
+      const rendered = await ctx.renderAsync();
+      const saved = await rendered.saveAsync({
+        compress: 0.65,
+        format: SaveFormat.JPEG,
+        base64: true,
+      });
+      if (typeof rendered.release === "function") {
+        rendered.release();
+      }
+      if (typeof ctx.release === "function") {
+        ctx.release();
+      }
+      if (saved.base64) {
+        return `data:image/jpeg;base64,${saved.base64}`;
+      }
+    } catch (err) {
+      console.warn("Image downscale skipped, falling back to picker base64:", err);
+    }
+  }
+  return asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null;
+}
+
 export default function BoxDetailsScreen() {
-  const localParams = useLocalSearchParams<{
-    code?: string;
-    id?: string;
-    distanceMeters?: string;
-    locationVerified?: string;
-    proximityStatus?: string;
+  const params = useLocalSearchParams<{
+    code?: string | string[];
+    id?: string | string[];
+    fromScan?: string | string[];
+    distanceMeters?: string | string[];
+    locationVerified?: string | string[];
+    proximityStatus?: string | string[];
   }>();
-  const globalParams = useGlobalSearchParams<{
-    code?: string;
-    id?: string;
-    distanceMeters?: string;
-    locationVerified?: string;
-    proximityStatus?: string;
-  }>();
-  const params =
-    localParams && (localParams.id || localParams.code)
-      ? localParams
-      : globalParams;
-  const boxIdentifier = (params.id || params.code || "DB-MN-01").trim();
+  const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const rawCode = Array.isArray(params.code) ? params.code[0] : params.code;
+  const rawFromScan = Array.isArray(params.fromScan)
+    ? params.fromScan[0]
+    : params.fromScan;
+  const rawDistanceMeters = Array.isArray(params.distanceMeters)
+    ? params.distanceMeters[0]
+    : params.distanceMeters;
+
+  const boxIdentifier = (rawId || rawCode || "").trim();
+  const isFromLiveScan =
+    rawFromScan === "1" ||
+    (rawDistanceMeters !== undefined && rawDistanceMeters !== "");
 
   // Dynamic box state
   const [box, setBox] = useState<BoxDetailData | null>(null);
@@ -72,8 +112,8 @@ export default function BoxDetailsScreen() {
 
   // Proximity evaluation: check route params from scan first, then fallback to box data
   const resolvedDistanceMeters = useMemo(() => {
-    if (params.distanceMeters !== undefined && params.distanceMeters !== "") {
-      const num = Number(params.distanceMeters);
+    if (rawDistanceMeters !== undefined && rawDistanceMeters !== "") {
+      const num = Number(rawDistanceMeters);
       return Number.isNaN(num) ? null : num;
     }
     if (
@@ -84,7 +124,7 @@ export default function BoxDetailsScreen() {
       return Number.isNaN(num) ? null : num;
     }
     return null;
-  }, [params.distanceMeters, box?.latestScanDistanceMeters]);
+  }, [rawDistanceMeters, box?.latestScanDistanceMeters]);
 
   const proximityInfo = useMemo(
     () => evaluateProximity(resolvedDistanceMeters),
@@ -120,6 +160,7 @@ export default function BoxDetailsScreen() {
     SubscriberRecord[]
   >([]);
   const [loadingWorkOrders, setLoadingWorkOrders] = useState(false);
+  const [workOrdersError, setWorkOrdersError] = useState<string | null>(null);
   const [selectedWorkOrderAcc, setSelectedWorkOrderAcc] = useState<
     string | null
   >(null);
@@ -136,13 +177,52 @@ export default function BoxDetailsScreen() {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [isTorchOn, setIsTorchOn] = useState(false);
 
+  // Toast notification (also surfaced inside active Modals via feedbackBanner prop)
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastType, setToastType] = useState<"success" | "error">("success");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastMessage(null);
+  }, []);
+
+  const showToast = useCallback(
+    (msg: string, type: "success" | "error" = "success") => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      setToastMessage(msg);
+      setToastType(type);
+      toastTimerRef.current = setTimeout(() => {
+        setToastMessage(null);
+        toastTimerRef.current = null;
+      }, 3800);
+    },
+    [],
+  );
+
   const toggleTorch = async () => {
     try {
       if (!isTorchOn) {
         if (!cameraPermission?.granted) {
+          if (cameraPermission?.canAskAgain === false) {
+            showToast(
+              "Camera permission is disabled in Settings. Opening app settings...",
+              "error",
+            );
+            Linking.openSettings().catch(() => {});
+            return;
+          }
           const res = await requestCameraPermission();
           if (!res.granted) {
-            showToast("Camera permission required to activate flashlight.");
+            showToast(
+              "Camera permission required to activate flashlight.",
+              "error",
+            );
             return;
           }
         }
@@ -153,45 +233,57 @@ export default function BoxDetailsScreen() {
         showToast("Cabinet flashlight turned OFF");
       }
     } catch (err: any) {
-      console.error("Failed to toggle torch:", err);
+      console.warn("Failed to toggle torch:", err);
       showToast("Unable to toggle flashlight.", "error");
     }
   };
 
-  // Toast notification
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [toastType, setToastType] = useState<"success" | "error">("success");
-
-  const showToast = (msg: string, type: "success" | "error" = "success") => {
-    setToastMessage(msg);
-    setToastType(type);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3500);
-  };
-
-  // Load pending installation work orders for drop cable activation
+  // Load pending installation work orders for drop cable activation (with offline cache fallback)
   const loadPendingWorkOrders = useCallback(
     async (currentClients: ClientConnectionItem[] = []) => {
-      try {
-        setLoadingWorkOrders(true);
-        const res = await subscriberService.getAllSubscribers();
-        const connectedAccounts = new Set(
-          currentClients.map((c) => String(c.accountNumber).trim()),
+      const connectedAccounts = new Set(
+        currentClients.map((c) => String(c.accountNumber).trim()),
+      );
+      const filterPending = (list: SubscriberRecord[]) =>
+        list.filter(
+          (s) =>
+            !connectedAccounts.has(String(s.accountNumber).trim()) &&
+            (s.status === "PENDING_PROVISIONING" || !s.assignedBoxId),
         );
 
+      try {
+        setLoadingWorkOrders(true);
+        setWorkOrdersError(null);
+        const res = await subscriberService.getAllSubscribers();
+
         if (res.success && Array.isArray(res.subscribers)) {
-          const pendingOnly = res.subscribers.filter(
-            (s) =>
-              !connectedAccounts.has(String(s.accountNumber).trim()) &&
-              (s.status === "PENDING_PROVISIONING" || !s.assignedBoxId),
-          );
-          setPendingWorkOrders(pendingOnly);
+          settingsService.saveOfflineWorkOrders(res.subscribers).catch(() => {});
+          setPendingWorkOrders(filterPending(res.subscribers));
+          return;
+        }
+
+        const cachedOrders = await settingsService.getOfflineWorkOrders();
+        if (cachedOrders.length > 0) {
+          setPendingWorkOrders(filterPending(cachedOrders));
+          return;
+        }
+
+        setPendingWorkOrders([]);
+        setWorkOrdersError(
+          res.message ||
+            "Could not reach subscriber server. Check connection and retry.",
+        );
+      } catch (err: any) {
+        const cachedOrders = await settingsService.getOfflineWorkOrders();
+        if (cachedOrders.length > 0) {
+          setPendingWorkOrders(filterPending(cachedOrders));
           return;
         }
         setPendingWorkOrders([]);
-      } catch {
-        setPendingWorkOrders([]);
+        setWorkOrdersError(
+          err?.message ||
+            "Offline or server unreachable. Sync before going offline to cache work orders.",
+        );
       } finally {
         setLoadingWorkOrders(false);
       }
@@ -431,6 +523,14 @@ export default function BoxDetailsScreen() {
   // Load box details from backend API (with offline cache fallback)
   const fetchBoxDetails = useCallback(
     async (isRefresh = false) => {
+      if (!boxIdentifier) {
+        setBox(null);
+        setError("No distribution box identifier was provided. Please scan a QR code or select a box from the list.");
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+
       try {
         if (isRefresh) setRefreshing(true);
         setError(null);
@@ -439,6 +539,9 @@ export default function BoxDetailsScreen() {
         if (res.success && res.box) {
           setBox(res.box);
           setIsOfflineCache(false);
+          settingsService
+            .updateOfflineBoxCache(res.box.id, () => res.box)
+            .catch(() => {});
           return;
         }
 
@@ -493,7 +596,7 @@ export default function BoxDetailsScreen() {
           res.message || `Distribution box "${boxIdentifier}" not found.`,
         );
       } catch (err: any) {
-        console.error("Failed to load box details:", err);
+        console.warn("Failed to load box details:", err?.message || err);
         const [cachedMatch, syncTs] = await Promise.all([
           findOfflineCachedBox(boxIdentifier),
           settingsService.getLastSyncTimestamp(),
@@ -513,9 +616,18 @@ export default function BoxDetailsScreen() {
     [boxIdentifier, findOfflineCachedBox],
   );
 
-  useEffect(() => {
-    fetchBoxDetails(false);
-  }, [fetchBoxDetails]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchBoxDetails(false);
+      return () => {
+        setIsTorchOn(false);
+        if (toastTimerRef.current) {
+          clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = null;
+        }
+      };
+    }, [fetchBoxDetails]),
+  );
 
   const handleGoBack = () => {
     if (router.canGoBack()) {
@@ -616,31 +728,49 @@ export default function BoxDetailsScreen() {
       // Release the hidden CameraView torch session before opening native camera capture
       if (isTorchOn) {
         setIsTorchOn(false);
-        await new Promise((resolve) => setTimeout(resolve, 180));
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        showToast("Camera access is needed to capture damage proof.");
+        showToast(
+          "Camera access is needed to capture damage proof.",
+          "error",
+        );
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ["images"],
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.45,
+        quality: 0.7,
         base64: true,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        const uri = asset.base64
-          ? `data:image/jpeg;base64,${asset.base64}`
-          : asset.uri;
+        const uri = await encodeCompressedEvidencePhoto(asset);
+        if (!uri) {
+          showToast(
+            "Could not encode photo for upload. Please try again.",
+            "error",
+          );
+          return;
+        }
+        if (uri.length > MAX_EVIDENCE_PHOTO_CHARS) {
+          showToast(
+            "Photo is too large to upload. Crop closer or lower camera resolution.",
+            "error",
+          );
+          return;
+        }
         setEvidencePhoto(uri);
         showToast("Photo evidence attached!");
       }
     } catch (err: any) {
       console.warn("Camera capture error:", err);
-      showToast("Unable to capture photo: " + (err.message || "Unknown error"));
+      showToast(
+        "Unable to capture photo: " + (err.message || "Unknown error"),
+        "error",
+      );
     } finally {
       setIsCapturingPhoto(false);
     }
@@ -652,27 +782,45 @@ export default function BoxDetailsScreen() {
       const permission =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        showToast("Photo library access is needed to attach evidence.");
+        showToast(
+          "Photo library access is needed to attach evidence.",
+          "error",
+        );
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.5,
+        quality: 0.7,
         base64: true,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        const uri = asset.base64
-          ? `data:image/jpeg;base64,${asset.base64}`
-          : asset.uri;
+        const uri = await encodeCompressedEvidencePhoto(asset);
+        if (!uri) {
+          showToast(
+            "Could not encode selected image for upload. Please try another photo.",
+            "error",
+          );
+          return;
+        }
+        if (uri.length > MAX_EVIDENCE_PHOTO_CHARS) {
+          showToast(
+            "Selected photo is too large. Please crop or choose a smaller image.",
+            "error",
+          );
+          return;
+        }
         setEvidencePhoto(uri);
         showToast("Photo evidence attached!");
       }
     } catch (err: any) {
       console.warn("Gallery selection error:", err);
-      showToast("Unable to select photo: " + (err.message || "Unknown error"));
+      showToast(
+        "Unable to select photo: " + (err.message || "Unknown error"),
+        "error",
+      );
     } finally {
       setIsCapturingPhoto(false);
     }
@@ -715,6 +863,7 @@ export default function BoxDetailsScreen() {
 
       let scanLat: number | null = null;
       let scanLon: number | null = null;
+      let gpsAccuracyMeters: number | null = null;
       let distanceMeters: number | null = null;
       let locationVerified = true;
 
@@ -722,24 +871,29 @@ export default function BoxDetailsScreen() {
       if (deviceCoords) {
         scanLat = deviceCoords.latitude;
         scanLon = deviceCoords.longitude;
+        gpsAccuracyMeters = deviceCoords.accuracy ?? null;
 
         if (box.latitude && box.longitude) {
           const bLat = Number(box.latitude);
           const bLon = Number(box.longitude);
-          if (!Number.isNaN(bLat) && !Number.isNaN(bLon)) {
-            distanceMeters = calculateDistanceInMeters(
+          if (Number.isFinite(bLat) && Number.isFinite(bLon)) {
+            const computed = calculateDistanceInMeters(
               bLat,
               bLon,
               scanLat,
               scanLon,
             );
-            const evaluation = evaluateProximity(distanceMeters);
-            locationVerified = evaluation.isVerified;
+            if (Number.isFinite(computed)) {
+              distanceMeters = computed;
+              const evaluation = evaluateProximity(distanceMeters);
+              locationVerified = evaluation.isVerified;
+            }
           }
         }
       }
 
       const auditPayload = {
+        clientEventId: generateClientEventId(),
         boxId: box.id,
         boxCode: box.code,
         scanType,
@@ -751,6 +905,7 @@ export default function BoxDetailsScreen() {
         scanLongitude: scanLon ?? undefined,
         distanceMeters,
         locationVerified,
+        gpsAccuracyMeters,
       };
 
       const res = await logsService.recordScan(auditPayload);
@@ -840,50 +995,14 @@ export default function BoxDetailsScreen() {
     }
   };
 
-  // Fallback hardware list if box has no registered catalog hardware
+  // Return registered box hardware equipment (never fabricate synthetic serials)
   const getDisplayEquipment = (
     boxData: BoxDetailData,
   ): HardwareEquipmentItem[] => {
-    if (boxData.equipment && boxData.equipment.length > 0) {
+    if (Array.isArray(boxData.equipment) && boxData.equipment.length > 0) {
       return boxData.equipment;
     }
-    return [
-      {
-        id: "eq-split",
-        name:
-          boxData.category === "MAIN_BOX"
-            ? "Main Optical Feeder 24-Port"
-            : "1:16 PLC Cassette Splitter",
-        type: "Optical Splitter",
-        category: "Optical Equipment",
-        serial: `SPL-${boxData.code}`,
-        status: "Operational",
-      },
-      {
-        id: "eq-adp",
-        name: "SC/UPC Fiber Coupler Panel",
-        type: "Coupler Plate",
-        category: "Optical Equipment",
-        serial: `ADP-${boxData.code}`,
-        status: "Operational",
-      },
-      {
-        id: "eq-brk",
-        name: boxData.circuitBreaker || "20A DIN-Rail MCB",
-        type: "Circuit Breaker",
-        category: "Circuit / Internal Management",
-        serial: `CB-${boxData.code}`,
-        status: "Operational",
-      },
-      {
-        id: "eq-tray",
-        name: "Fiber Splice Protection Sleeves",
-        type: "Splice Tray",
-        category: "Protection Hardware",
-        serial: `SPT-${boxData.code}`,
-        status: "Operational",
-      },
-    ];
+    return [];
   };
 
   // Loading Screen
@@ -1061,11 +1180,11 @@ export default function BoxDetailsScreen() {
           </View>
 
           {/* Header Action Buttons: Torch, Inspect */}
-          <View className="flex-row items-center gap-1.5 shrink-0">
+          <View className="flex-row items-center gap-2 shrink-0">
             {/* Flashlight / Torch Toggle Button */}
             <TouchableOpacity
               onPress={toggleTorch}
-              className={`w-8 h-8 rounded-xl items-center justify-center border active:opacity-80 ${
+              className={`w-10 h-10 rounded-xl items-center justify-center border active:opacity-80 ${
                 isTorchOn
                   ? "bg-amber-400 border-amber-300 shadow-sm"
                   : "bg-white/20 border-white/30"
@@ -1074,7 +1193,7 @@ export default function BoxDetailsScreen() {
             >
               <Ionicons
                 name={isTorchOn ? "flashlight" : "flashlight-outline"}
-                size={16}
+                size={18}
                 color={isTorchOn ? "#78350f" : "#ffffff"}
               />
             </TouchableOpacity>
@@ -1082,9 +1201,9 @@ export default function BoxDetailsScreen() {
             {/* Field Audit / Inspect Button */}
             <TouchableOpacity
               onPress={handleOpenAuditModal}
-              className="bg-white/25 border border-white/30 px-2.5 py-1.5 rounded-xl flex-row items-center active:bg-white/35"
+              className="bg-white/25 border border-white/30 px-3 py-2 rounded-xl flex-row items-center active:bg-white/35"
             >
-              <Ionicons name="shield-checkmark" size={13} color="#ffffff" />
+              <Ionicons name="shield-checkmark" size={14} color="#ffffff" />
               <Text className="text-[11px] font-poppins-bold text-white ml-1">
                 Inspect
               </Text>
@@ -1112,7 +1231,7 @@ export default function BoxDetailsScreen() {
               {toastMessage}
             </Text>
           </View>
-          <TouchableOpacity onPress={() => setToastMessage(null)}>
+          <TouchableOpacity onPress={dismissToast}>
             <Ionicons name="close" size={16} color="#ffffff" />
           </TouchableOpacity>
         </View>
@@ -1156,10 +1275,12 @@ export default function BoxDetailsScreen() {
                   </View>
                   <View className="flex-1">
                     <Text className="text-xs font-poppins-bold text-rose-900">
-                      Scan Location Mismatch Detected
+                      {isFromLiveScan
+                        ? "Scan Location Mismatch Detected"
+                        : "Last Field Scan Outside Pole Radius"}
                     </Text>
                     <Text className="text-[10px] font-poppins text-rose-600">
-                      Anti-Cheating Geolocation Guard
+                      GPS Proximity Verification
                     </Text>
                   </View>
                 </View>
@@ -1170,12 +1291,24 @@ export default function BoxDetailsScreen() {
                 </View>
               </View>
               <Text className="text-xs font-poppins text-rose-800">
-                You scanned this box{" "}
-                <Text className="font-poppins-bold">
-                  {proximityInfo.formattedDistance}
-                </Text>{" "}
-                away from its registered pole coordinates. This physical audit
-                scan has been flagged in central security logs for review.
+                {isFromLiveScan ? (
+                  <>
+                    You scanned this box{" "}
+                    <Text className="font-poppins-bold">
+                      {proximityInfo.formattedDistance}
+                    </Text>{" "}
+                    away from its registered pole coordinates. This scan has
+                    been flagged in activity logs for review.
+                  </>
+                ) : (
+                  <>
+                    The most recent field scan for this box was recorded{" "}
+                    <Text className="font-poppins-bold">
+                      {proximityInfo.formattedDistance}
+                    </Text>{" "}
+                    away from its registered pole coordinates.
+                  </>
+                )}
               </Text>
             </View>
           )}
@@ -1320,12 +1453,16 @@ export default function BoxDetailsScreen() {
                 <Text className="text-[11px] font-poppins text-slate-500 mt-1">
                   Latitude:{" "}
                   <Text className="font-mono text-[#0f172a]">
-                    {Number(box.latitude).toFixed(4)}
+                    {Number.isFinite(Number(box.latitude))
+                      ? Number(box.latitude).toFixed(4)
+                      : "N/A"}
                   </Text>
                   {" · "}
                   Longitude:{" "}
                   <Text className="font-mono text-[#0f172a]">
-                    {Number(box.longitude).toFixed(4)}
+                    {Number.isFinite(normalizeLongitude(Number(box.longitude)))
+                      ? normalizeLongitude(Number(box.longitude)).toFixed(4)
+                      : "N/A"}
                   </Text>
                 </Text>
               </View>
@@ -1357,13 +1494,19 @@ export default function BoxDetailsScreen() {
 
             {/* Google Maps Turn-by-Turn Navigation */}
             <TouchableOpacity
-              onPress={() =>
-                openGoogleMapsNavigation(
+              onPress={async () => {
+                const opened = await openGoogleMapsNavigation(
                   box.latitude,
                   box.longitude,
-                  box.siteName
-                )
-              }
+                  box.siteName,
+                );
+                if (!opened) {
+                  showToast(
+                    "Unable to open Google Maps for this box's coordinates.",
+                    "error",
+                  );
+                }
+              }}
               className="mt-3 py-2 px-3 bg-[#4d6029]/10 border border-[#4d6029]/25 rounded-2xl flex-row items-center justify-center active:bg-[#4d6029]/20"
               activeOpacity={0.8}
             >
@@ -1384,7 +1527,7 @@ export default function BoxDetailsScreen() {
           </View>
 
           {/* 3. Hardware Equipment Card */}
-          <View className="bg-white border border-slate-200/90 rounded-3xl p-4 mb-3.5 shadow-xs">
+          <View className="bg-white border border-slate-200/90 rounded-3xl p-4 mb-3.5 shadow-sm">
             <View className="flex-row items-center justify-between mb-3 pb-2.5 border-b border-slate-100">
               <View className="flex-row items-center flex-1 mr-2">
                 <View className="w-8 h-8 rounded-xl bg-[#4d6029]/10 items-center justify-center mr-2.5 shrink-0">
@@ -1403,58 +1546,75 @@ export default function BoxDetailsScreen() {
               </View>
               <View className="bg-[#4d6029]/10 border border-[#4d6029]/20 px-2.5 py-0.5 rounded-full shrink-0">
                 <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
-                  {displayEquipment.length} Items Installed
+                  {displayEquipment.length} Registered
                 </Text>
               </View>
             </View>
 
-            <View className="gap-2">
-              {displayEquipment.map((item) => (
-                <View
-                  key={item.id}
-                  className="bg-slate-50 p-3 rounded-2xl border border-slate-200/70 flex-row items-center justify-between"
-                >
-                  <View className="flex-row items-center flex-1 mr-2">
-                    <View className="w-8 h-8 rounded-xl bg-[#4d6029] items-center justify-center mr-2.5 shrink-0">
-                      <MaterialCommunityIcons
-                        name={
-                          (item.type || "").toLowerCase().includes("splitter")
-                            ? "resistor-nodes"
-                            : (item.type || "")
-                                  .toLowerCase()
-                                  .includes("breaker")
-                              ? "flash"
-                              : "shield-check"
-                        }
-                        size={16}
-                        color="#ffffff"
-                      />
+            {displayEquipment.length === 0 ? (
+              <View className="bg-slate-50 p-4 rounded-2xl border border-slate-100 items-center justify-center">
+                <MaterialCommunityIcons
+                  name="toolbox-outline"
+                  size={24}
+                  color="#94a3b8"
+                />
+                <Text className="text-xs font-poppins-bold text-slate-700 mt-1.5">
+                  No Registered Hardware Catalog Items
+                </Text>
+                <Text className="text-[11px] font-poppins text-slate-400 text-center mt-0.5">
+                  Hardware components can be assigned to this box from the Admin
+                  Console.
+                </Text>
+              </View>
+            ) : (
+              <View className="gap-2">
+                {displayEquipment.map((item) => (
+                  <View
+                    key={item.id}
+                    className="bg-slate-50 p-3 rounded-2xl border border-slate-200/70 flex-row items-center justify-between"
+                  >
+                    <View className="flex-row items-center flex-1 mr-2">
+                      <View className="w-8 h-8 rounded-xl bg-[#4d6029] items-center justify-center mr-2.5 shrink-0">
+                        <MaterialCommunityIcons
+                          name={
+                            (item.type || "").toLowerCase().includes("splitter")
+                              ? "resistor-nodes"
+                              : (item.type || "")
+                                    .toLowerCase()
+                                    .includes("breaker")
+                                ? "flash"
+                                : "shield-check"
+                          }
+                          size={16}
+                          color="#ffffff"
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text
+                          className="text-xs font-poppins-bold text-[#0f172a] leading-snug"
+                          numberOfLines={2}
+                        >
+                          {item.name}
+                        </Text>
+                        <Text
+                          className="text-[10px] font-poppins text-[#64748b] mt-0.5"
+                          numberOfLines={1}
+                        >
+                          {item.type} {item.serial ? `· SN: ${item.serial}` : ""}
+                        </Text>
+                      </View>
                     </View>
-                    <View className="flex-1">
-                      <Text
-                        className="text-xs font-poppins-bold text-[#0f172a] leading-snug"
-                        numberOfLines={2}
-                      >
-                        {item.name}
-                      </Text>
-                      <Text
-                        className="text-[10px] font-poppins text-[#64748b] mt-0.5"
-                        numberOfLines={1}
-                      >
-                        {item.type} {item.serial ? `· SN: ${item.serial}` : ""}
-                      </Text>
-                    </View>
-                  </View>
 
-                  <View className="bg-[#AEAC78]/25 border border-[#AEAC78]/80 px-2 py-0.5 rounded-lg flex-row items-center shrink-0">
-                    <View className="w-1.5 h-1.5 rounded-full bg-[#AEAC78] mr-1" />
-                    <Text className="text-[9px] font-poppins-bold text-[#2d3416]">
-                      {item.status || "OPERATIONAL"}
-                    </Text>
+                    <View className="bg-[#AEAC78]/25 border border-[#AEAC78]/80 px-2 py-0.5 rounded-lg flex-row items-center shrink-0">
+                      <View className="w-1.5 h-1.5 rounded-full bg-[#AEAC78] mr-1" />
+                      <Text className="text-[9px] font-poppins-bold text-[#2d3416]">
+                        {item.status || "OPERATIONAL"}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-              ))}
-            </View>
+                ))}
+              </View>
+            )}
           </View>
 
           {/* 4. Splitter Port Matrix (Interactive Technician Drop Cable Activation) */}
@@ -1466,7 +1626,7 @@ export default function BoxDetailsScreen() {
           />
 
           {/* Connected Subscribers / Clients */}
-          <View className="bg-white border border-slate-200/90 rounded-3xl p-4 mb-5 shadow-xs">
+          <View className="bg-white border border-slate-200/90 rounded-3xl p-4 mb-5 shadow-sm">
             <View className="flex-row items-center justify-between mb-3">
               <View className="flex-row items-center flex-1 mr-2">
                 <View className="w-8 h-8 rounded-xl bg-[#4d6029]/10 items-center justify-center mr-2.5 shrink-0">
@@ -1476,11 +1636,11 @@ export default function BoxDetailsScreen() {
                   className="text-[13px] font-poppins-bold text-[#0f172a] flex-1"
                   numberOfLines={1}
                 >
-                  Client Connected
+                  Connected Subscribers
                 </Text>
               </View>
               <Text className="text-xs font-poppins text-[#64748b] shrink-0">
-                {box.clients?.length || 0} Registered
+                {box.clients?.length || 0} Assigned
               </Text>
             </View>
 
@@ -1613,6 +1773,10 @@ export default function BoxDetailsScreen() {
           evidencePhoto={evidencePhoto}
           isCapturingPhoto={isCapturingPhoto}
           isSubmitting={isSubmittingAudit}
+          feedbackBanner={
+            toastMessage ? { message: toastMessage, type: toastType } : null
+          }
+          onDismissFeedback={dismissToast}
           onTogglePadlock={handleTogglePadlock}
           onSelectStatus={handleSelectStatus}
           onSelectIssueType={handleSelectIssueType}
@@ -1633,8 +1797,14 @@ export default function BoxDetailsScreen() {
           portNumber={selectedPortNumber}
           pendingWorkOrders={pendingWorkOrders}
           loadingWorkOrders={loadingWorkOrders}
+          workOrdersError={workOrdersError}
           selectedWorkOrderAcc={selectedWorkOrderAcc}
           isSubmitting={isSubmittingPortAction}
+          feedbackBanner={
+            toastMessage ? { message: toastMessage, type: toastType } : null
+          }
+          onDismissFeedback={dismissToast}
+          onRetryWorkOrders={() => loadPendingWorkOrders(box?.clients || [])}
           onSelectWorkOrder={handleSelectWorkOrder}
           onConfirmAssign={handleConfirmAssignDropWire}
           onClose={() => setIsAssignPortModalOpen(false)}
@@ -1651,6 +1821,10 @@ export default function BoxDetailsScreen() {
             portNumber={selectedPortNumber}
             client={selectedPortClient}
             isSubmitting={isSubmittingPortAction}
+            feedbackBanner={
+              toastMessage ? { message: toastMessage, type: toastType } : null
+            }
+            onDismissFeedback={dismissToast}
             onToggleStatus={handleTogglePortStatus}
             onConfirmRelease={handleReleasePort}
             onClose={() => setIsPortInspectorModalOpen(false)}

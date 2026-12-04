@@ -124,7 +124,7 @@ export const boxService = {
   getById: async (id: string): Promise<BoxesApiResponse> => {
     try {
       const headers = await getAuthHeaders();
-      const res = await apiFetch(`${API_URL}/boxes/${id}`, { headers });
+      const res = await apiFetch(`${API_URL}/boxes/${encodeURIComponent(id)}`, { headers });
       return await parseJsonResponse(res, 'Failed to fetch box.');
     } catch (err: any) {
       return {
@@ -265,53 +265,56 @@ export const boxService = {
   // 8. Delete Box
   delete: async (id: string): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/${id}`, {
         method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to delete box.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to delete box.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to delete box.',
+      };
     }
   },
 
   // 9. Record Single QR Sticker Dispatch (When printing sticker)
   recordDispatch: async (boxId: string, stickerSize?: string): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/${boxId}/dispatch`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
         body: JSON.stringify({ stickerSize }),
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to record QR dispatch.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to record QR dispatch.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to record QR dispatch.',
+      };
     }
   },
 
   // 10. Record Batch QR Sticker Dispatch (When printing A4 sheet queue)
   recordBatchDispatch: async (boxIds: string[], batchNumber?: string): Promise<BoxesApiResponse> => {
     try {
-      const token = authState.getToken();
+      const headers = await getAuthHeaders();
       const res = await apiFetch(`${API_URL}/boxes/dispatch-batch`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
         body: JSON.stringify({ boxIds, batchNumber }),
       });
-      return await res.json();
+      return await parseJsonResponse(res, 'Failed to record batch dispatch.');
     } catch (err: any) {
-      return { success: false, message: err.message || 'Failed to record batch dispatch.' };
+      return {
+        success: false,
+        isNetworkError: true,
+        message: err.message || 'Failed to record batch dispatch.',
+      };
     }
   },
 };

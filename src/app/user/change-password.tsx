@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,8 @@ import { authService } from '@/services/auth';
 
 export default function ChangePasswordScreen() {
   const router = useRouter();
+  const newPasswordRef = useRef<TextInput>(null);
+  const confirmPasswordRef = useRef<TextInput>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -29,27 +31,38 @@ export default function ChangePasswordScreen() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
 
-  const isLengthValid = newPassword.length >= 8 && newPassword.length <= 64;
+  const hasNonWhitespace = /\S/.test(newPassword);
+  const isLengthValid =
+    newPassword.length >= 8 && newPassword.length <= 64 && hasNonWhitespace;
   const isMatching = newPassword.length > 0 && newPassword === confirmPassword;
+  const isDifferentFromCurrent =
+    newPassword.length === 0 || newPassword !== currentPassword;
   const canSubmit =
     currentPassword.length > 0 &&
     isLengthValid &&
     isMatching &&
+    isDifferentFromCurrent &&
     !isSubmitting;
+
+  const handleGoBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/user/tabs/profile');
+    }
+  };
 
   const handleSubmit = async () => {
     setErrorMessage(null);
-    setSuccessMessage(null);
 
     if (!currentPassword) {
       setErrorMessage('Please enter your current password.');
       return;
     }
-    if (!newPassword) {
-      setErrorMessage('Please enter a new password.');
+    if (!newPassword || !/\S/.test(newPassword)) {
+      setErrorMessage('Please enter a valid new password (cannot be spaces only).');
       return;
     }
     if (newPassword.length < 8) {
@@ -73,14 +86,15 @@ export default function ChangePasswordScreen() {
     try {
       const res = await authService.changePassword(currentPassword, newPassword);
       if (res.success) {
-        setSuccessMessage('Your password has been successfully updated!');
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
         setShowSuccessModal(true);
       } else {
         setErrorMessage(
-          res.message || 'Failed to update password. Please check your current password.'
+          res.message ||
+            (res as any).error ||
+            'Failed to update password. Please check your current password.'
         );
       }
     } catch (err: any) {
@@ -95,7 +109,7 @@ export default function ChangePasswordScreen() {
       <StatusBar style="dark" />
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
         <View className="flex-1 px-4 pt-3 max-w-[600px] w-full self-center">
@@ -103,7 +117,9 @@ export default function ChangePasswordScreen() {
           <View className="flex-row items-center justify-between mb-4">
             <View className="flex-row items-center flex-1">
               <TouchableOpacity
-                onPress={() => router.back()}
+                onPress={handleGoBack}
+                disabled={isSubmitting}
+                accessibilityLabel="Go back"
                 className="w-10 h-10 rounded-2xl bg-white border border-slate-200/80 items-center justify-center mr-3 shadow-sm active:bg-slate-100"
                 activeOpacity={0.7}
               >
@@ -126,6 +142,7 @@ export default function ChangePasswordScreen() {
           <ScrollView
             className="flex-1"
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingBottom: 36 }}
           >
             {/* Informational Security Card */}
@@ -153,16 +170,6 @@ export default function ChangePasswordScreen() {
               </View>
             )}
 
-            {/* Success Banner */}
-            {successMessage && (
-              <View className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 mb-4 flex-row items-center">
-                <Ionicons name="checkmark-circle" size={18} color="#059669" style={{ marginRight: 8 }} />
-                <Text className="text-xs font-poppins-medium text-emerald-800 flex-1 leading-relaxed">
-                  {successMessage}
-                </Text>
-              </View>
-            )}
-
             {/* Password Form Card */}
             <View className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm shadow-slate-200/40 mb-5">
               {/* Field 1: Current Password */}
@@ -177,6 +184,11 @@ export default function ChangePasswordScreen() {
                     placeholder="Enter current password"
                     placeholderTextColor="#94a3b8"
                     value={currentPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    textContentType="password"
+                    returnKeyType="next"
+                    onSubmitEditing={() => newPasswordRef.current?.focus()}
                     onChangeText={(val) => {
                       setCurrentPassword(val);
                       if (errorMessage) setErrorMessage(null);
@@ -186,6 +198,7 @@ export default function ChangePasswordScreen() {
                   />
                   <TouchableOpacity
                     onPress={() => setShowCurrent(!showCurrent)}
+                    accessibilityLabel={showCurrent ? 'Hide current password' : 'Show current password'}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Ionicons
@@ -205,11 +218,17 @@ export default function ChangePasswordScreen() {
                 <View className="bg-slate-50 rounded-xl px-3.5 py-2.5 flex-row items-center border border-slate-200">
                   <Ionicons name="key-outline" size={16} color="#64748b" style={{ marginRight: 8 }} />
                   <TextInput
+                    ref={newPasswordRef}
                     secureTextEntry={!showNew}
                     placeholder="Enter new password (8-64 characters)"
                     placeholderTextColor="#94a3b8"
                     value={newPassword}
                     maxLength={64}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    textContentType="newPassword"
+                    returnKeyType="next"
+                    onSubmitEditing={() => confirmPasswordRef.current?.focus()}
                     onChangeText={(val) => {
                       setNewPassword(val);
                       if (errorMessage) setErrorMessage(null);
@@ -219,6 +238,7 @@ export default function ChangePasswordScreen() {
                   />
                   <TouchableOpacity
                     onPress={() => setShowNew(!showNew)}
+                    accessibilityLabel={showNew ? 'Hide new password' : 'Show new password'}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Ionicons
@@ -237,13 +257,23 @@ export default function ChangePasswordScreen() {
                     color={isLengthValid ? '#059669' : '#94a3b8'}
                   />
                   <Text
-                    className={`text-[10px] font-poppins-medium ml-1.5 ${
-                      isLengthValid ? 'text-emerald-700 font-poppins-semibold' : 'text-[#64748b]'
+                    className={`text-[10px] ml-1.5 ${
+                      isLengthValid
+                        ? 'text-emerald-700 font-poppins-semibold'
+                        : 'text-[#64748b] font-poppins-medium'
                     }`}
                   >
                     8 to 64 characters ({newPassword.length}/64)
                   </Text>
                 </View>
+                {!isDifferentFromCurrent && (
+                  <View className="flex-row items-center mt-1 ml-1">
+                    <Ionicons name="close-circle" size={14} color="#e11d48" />
+                    <Text className="text-[10px] font-poppins-medium text-rose-700 ml-1.5">
+                      Must differ from your current password
+                    </Text>
+                  </View>
+                )}
               </View>
 
               {/* Field 3: Confirm New Password */}
@@ -254,11 +284,19 @@ export default function ChangePasswordScreen() {
                 <View className="bg-slate-50 rounded-xl px-3.5 py-2.5 flex-row items-center border border-slate-200">
                   <Ionicons name="checkmark-done-outline" size={16} color="#64748b" style={{ marginRight: 8 }} />
                   <TextInput
+                    ref={confirmPasswordRef}
                     secureTextEntry={!showConfirm}
                     placeholder="Re-enter new password"
                     placeholderTextColor="#94a3b8"
                     value={confirmPassword}
                     maxLength={64}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    textContentType="newPassword"
+                    returnKeyType="done"
+                    onSubmitEditing={() => {
+                      if (canSubmit) handleSubmit();
+                    }}
                     onChangeText={(val) => {
                       setConfirmPassword(val);
                       if (errorMessage) setErrorMessage(null);
@@ -268,6 +306,7 @@ export default function ChangePasswordScreen() {
                   />
                   <TouchableOpacity
                     onPress={() => setShowConfirm(!showConfirm)}
+                    accessibilityLabel={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Ionicons
@@ -287,8 +326,10 @@ export default function ChangePasswordScreen() {
                       color={isMatching ? '#059669' : '#e11d48'}
                     />
                     <Text
-                      className={`text-[10px] font-poppins-medium ml-1.5 ${
-                        isMatching ? 'text-emerald-700 font-poppins-semibold' : 'text-rose-700'
+                      className={`text-[10px] ml-1.5 ${
+                        isMatching
+                          ? 'text-emerald-700 font-poppins-semibold'
+                          : 'text-rose-700 font-poppins-medium'
                       }`}
                     >
                       {isMatching ? 'Passwords match' : 'Passwords do not match'}
@@ -329,7 +370,7 @@ export default function ChangePasswordScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={() => router.back()}
+              onPress={handleGoBack}
               disabled={isSubmitting}
               className="py-2.5 items-center justify-center"
               activeOpacity={0.7}
@@ -350,12 +391,12 @@ export default function ChangePasswordScreen() {
         statusBarTranslucent
         onRequestClose={() => {
           setShowSuccessModal(false);
-          router.back();
+          handleGoBack();
         }}
       >
         <View className="flex-1 bg-slate-900/60 justify-center items-center px-4">
           <View
-            className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full shadow-2xl items-center border border-slate-100"
+            className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl items-center border border-slate-100"
             style={{
               elevation: 20,
               shadowColor: '#0f172a',
@@ -387,7 +428,7 @@ export default function ChangePasswordScreen() {
             <TouchableOpacity
               onPress={() => {
                 setShowSuccessModal(false);
-                router.back();
+                handleGoBack();
               }}
               className="w-full bg-[#4d6029] active:opacity-90 py-3.5 rounded-2xl items-center justify-center flex-row shadow-sm shadow-[#4d6029]/30"
               activeOpacity={0.85}

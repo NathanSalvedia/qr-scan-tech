@@ -17,6 +17,8 @@ interface PortInspectorModalProps {
   portNumber: number | null;
   client: ClientConnectionItem | null;
   isSubmitting: boolean;
+  feedbackBanner?: { message: string; type: "success" | "error" } | null;
+  onDismissFeedback?: () => void;
   onToggleStatus: () => void;
   onConfirmRelease: () => Promise<void> | void;
   onClose: () => void;
@@ -28,6 +30,8 @@ export function PortInspectorModal({
   portNumber,
   client,
   isSubmitting,
+  feedbackBanner,
+  onDismissFeedback,
   onToggleStatus,
   onConfirmRelease,
   onClose,
@@ -97,6 +101,46 @@ export function PortInspectorModal({
               <Ionicons name="close" size={18} color="#475569" />
             </TouchableOpacity>
           </View>
+
+          {feedbackBanner && (
+            <View
+              className={`mb-3 px-3.5 py-2.5 rounded-2xl flex-row items-center justify-between border ${
+                feedbackBanner.type === "error"
+                  ? "bg-rose-50 border-rose-200"
+                  : "bg-emerald-50 border-emerald-200"
+              }`}
+            >
+              <View className="flex-row items-center flex-1 mr-2">
+                <Ionicons
+                  name={
+                    feedbackBanner.type === "error"
+                      ? "alert-circle"
+                      : "checkmark-circle"
+                  }
+                  size={16}
+                  color={feedbackBanner.type === "error" ? "#dc2626" : "#059669"}
+                />
+                <Text
+                  className={`text-[11px] font-poppins-semibold ml-2 flex-1 ${
+                    feedbackBanner.type === "error"
+                      ? "text-rose-800"
+                      : "text-emerald-800"
+                  }`}
+                >
+                  {feedbackBanner.message}
+                </Text>
+              </View>
+              {onDismissFeedback && (
+                <TouchableOpacity onPress={onDismissFeedback}>
+                  <Ionicons
+                    name="close"
+                    size={15}
+                    color={feedbackBanner.type === "error" ? "#dc2626" : "#059669"}
+                  />
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {/* Modal Body ScrollView */}
           <ScrollView

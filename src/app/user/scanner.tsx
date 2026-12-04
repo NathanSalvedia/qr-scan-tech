@@ -11,6 +11,7 @@ import {
   Easing,
   Vibration,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
 } from 'react-native';
@@ -23,7 +24,7 @@ import * as Haptics from 'expo-haptics';
 import Svg, { Path } from 'react-native-svg';
 
 import { boxService, DistributionBox } from '@/services/boxes';
-import { logsService } from '@/services/logs';
+import { generateClientEventId, logsService } from '@/services/logs';
 import { settingsService } from '@/services/settings';
 import { playScanConfirmationBeep } from '@/services/sound';
 import {
@@ -45,6 +46,7 @@ interface RectBounds {
 }
 
 export default function UserScannerScreen() {
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
   const [permission, requestPermission] = useCameraPermissions();
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [facing, setFacing] = useState<'back' | 'front'>('back');
@@ -63,13 +65,15 @@ export default function UserScannerScreen() {
   const containerWindowRef = useRef<RectBounds>({ x: 0, y: 0, width: 0, height: 0 });
   const reticleBoundsRef = useRef<RectBounds>({ x: 0, y: 0, width: RETICLE_SIZE, height: RETICLE_SIZE });
 
-  // Focus tracking refs
+  // Focus & lifecycle timer refs
   const focusStartTimeRef = useRef<number | null>(null);
   const lastAlignedTimeRef = useRef<number>(0);
   const alignedFrameCountRef = useRef<number>(0);
   const focusedDataRef = useRef<string | null>(null);
   const focusResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scanResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLockingRef = useRef<boolean>(false);
   const [reticleScaleAnim] = useState(() => new Animated.Value(1));
   const [scanAnim] = useState(() => new Animated.Value(0));
@@ -148,7 +152,12 @@ export default function UserScannerScreen() {
   }, [reticleScaleAnim]);
 
   const handleOpenManualModal = () => {
+    if (scanResetTimerRef.current) {
+      clearTimeout(scanResetTimerRef.current);
+      scanResetTimerRef.current = null;
+    }
     resetScannerFocus();
+    setScanned(false);
     setManualCodeInput('');
     setIsManualModalOpen(true);
   };
@@ -173,6 +182,11 @@ export default function UserScannerScreen() {
   useFocusEffect(
     useCallback(() => {
       let isCurrent = true;
+      setIsScreenFocused(true);
+      if (scanResetTimerRef.current) {
+        clearTimeout(scanResetTimerRef.current);
+        scanResetTimerRef.current = null;
+      }
       setScanned(false);
       setIsProcessing(false);
       resetScannerFocus();
@@ -205,6 +219,16 @@ export default function UserScannerScreen() {
 
       return () => {
         isCurrent = false;
+        setIsScreenFocused(false);
+        setTorchEnabled(false);
+        if (scanResetTimerRef.current) {
+          clearTimeout(scanResetTimerRef.current);
+          scanResetTimerRef.current = null;
+        }
+        if (toastTimerRef.current) {
+          clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = null;
+        }
         resetScannerFocus();
       };
     }, [resetScannerFocus])
@@ -245,10 +269,14 @@ export default function UserScannerScreen() {
   }, []);
 
   const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'info') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
     setToastMessage(msg);
     setToastType(type);
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setToastMessage(null);
+      toastTimerRef.current = null;
     }, 3200);
   };
 
@@ -274,9 +302,13 @@ export default function UserScannerScreen() {
         const url = new URL(trimmed);
         const codeParam =
           url.searchParams.get('code') ||
+          url.searchParams.get('boxCode') ||
+          url.searchParams.get('box') ||
           url.searchParams.get('token') ||
           url.searchParams.get('id');
         if (codeParam) return codeParam.trim();
+        const urlCodeMatch = trimmed.match(/DB-[A-Z0-9-]+/i);
+        if (urlCodeMatch) return urlCodeMatch[0].toUpperCase();
         const pathParts = url.pathname.split('/').filter(Boolean);
         if (pathParts.length > 0) {
           const lastPart = pathParts[pathParts.length - 1];
@@ -361,9 +393,13 @@ export default function UserScannerScreen() {
     if (!matchedBox) {
       setIsProcessing(false);
       showToast(`Unregistered Box: "${identifier || rawData}" not found in database`, 'error');
-      setTimeout(() => {
+      if (scanResetTimerRef.current) {
+        clearTimeout(scanResetTimerRef.current);
+      }
+      scanResetTimerRef.current = setTimeout(() => {
         resetScannerFocus();
         setScanned(false);
+        scanResetTimerRef.current = null;
       }, 2500);
       return;
     }
@@ -415,14 +451,17 @@ export default function UserScannerScreen() {
     overrideStatus?: string,
     customAuditNotes?: string,
     options?: { navigateToDetails?: boolean }
-  ) => {
+  ): Promise<{ ok: boolean; savedOffline: boolean; errorMessage?: string }> => {
     const shouldNavigate = options?.navigateToDetails !== false;
     let distanceMeters: number | null = null;
     let locationVerified = true;
     let proximityStatus = 'UNKNOWN';
     let scanLat: number | null = null;
     let scanLon: number | null = null;
+    let gpsAccuracyMeters: number | null = null;
     let savedOffline = false;
+    let logSavedOk = false;
+    let serverErrorMessage: string | undefined;
 
     try {
       // 1. Live GPS Proximity Guard: Acquire device coordinates
@@ -430,21 +469,26 @@ export default function UserScannerScreen() {
       if (deviceCoords) {
         scanLat = deviceCoords.latitude;
         scanLon = deviceCoords.longitude;
+        gpsAccuracyMeters = deviceCoords.accuracy ?? null;
 
         if (box.latitude && box.longitude) {
           const bLat = Number(box.latitude);
           const bLon = Number(box.longitude);
-          if (!Number.isNaN(bLat) && !Number.isNaN(bLon)) {
-            distanceMeters = calculateDistanceInMeters(bLat, bLon, scanLat, scanLon);
-            const evaluation = evaluateProximity(distanceMeters);
-            locationVerified = evaluation.isVerified;
-            proximityStatus = evaluation.status;
+          if (Number.isFinite(bLat) && Number.isFinite(bLon)) {
+            const computed = calculateDistanceInMeters(bLat, bLon, scanLat, scanLon);
+            if (Number.isFinite(computed)) {
+              distanceMeters = computed;
+              const evaluation = evaluateProximity(distanceMeters);
+              locationVerified = evaluation.isVerified;
+              proximityStatus = evaluation.status;
+            }
           }
         }
       }
 
       const finalStatus = overrideStatus || box.status;
       const scanPayload = {
+        clientEventId: generateClientEventId(),
         boxId: box.id,
         boxCode: box.code,
         scanType,
@@ -454,6 +498,7 @@ export default function UserScannerScreen() {
         scanLongitude: scanLon ?? undefined,
         distanceMeters,
         locationVerified,
+        gpsAccuracyMeters,
         auditNotes:
           customAuditNotes ||
           (scanType === 'TAG_AFFIXED'
@@ -468,7 +513,9 @@ export default function UserScannerScreen() {
       };
 
       const res = await logsService.recordScan(scanPayload);
-      if (!res.success && res.isNetworkError) {
+      if (res.success) {
+        logSavedOk = true;
+      } else if (res.isNetworkError) {
         await settingsService.addOutboxItem({
           type: 'SCAN',
           title:
@@ -482,39 +529,61 @@ export default function UserScannerScreen() {
           payload: scanPayload,
         });
         savedOffline = true;
+        logSavedOk = true;
+      } else {
+        serverErrorMessage = res.message || 'Server rejected scan log.';
       }
-    } catch (err) {
-      console.error('Failed to submit scan audit log:', err);
+    } catch (err: any) {
+      console.warn('Failed to submit scan audit log:', err?.message || err);
+      serverErrorMessage = err?.message || 'Unable to save scan audit log.';
     } finally {
       setIsProcessing(false);
-      if (shouldNavigate) {
-        router.push({
-          pathname: '/user/box-details',
-          params: {
-            code: box.code,
-            id: box.id,
-            distanceMeters: distanceMeters !== null ? String(distanceMeters) : undefined,
-            locationVerified: String(locationVerified),
-            proximityStatus,
-          },
-        });
-        setTimeout(() => {
-          resetScannerFocus();
-          setScanned(false);
-        }, 1500);
-      } else {
-        showToast(
-          savedOffline
-            ? `Offline: Detection for ${box.code} queued to Outbox. Box remains Pending Tag.`
-            : `Detection logged for ${box.code}. Box remains Pending Tag.`,
-          'info'
-        );
-        setTimeout(() => {
-          resetScannerFocus();
-          setScanned(false);
-        }, 1200);
-      }
     }
+
+    if (shouldNavigate) {
+      if (scanType === 'TAG_AFFIXED' && !logSavedOk) {
+        showToast(
+          serverErrorMessage || 'Could not activate box on server. Please try again.',
+          'error'
+        );
+        resetScannerFocus();
+        setScanned(false);
+        return { ok: false, savedOffline, errorMessage: serverErrorMessage };
+      }
+
+      setTorchEnabled(false);
+      router.push({
+        pathname: '/user/box-details',
+        params: {
+          code: box.code,
+          id: box.id,
+          fromScan: '1',
+          distanceMeters: distanceMeters !== null ? String(distanceMeters) : undefined,
+          locationVerified: String(locationVerified),
+          proximityStatus,
+        },
+      });
+      return { ok: logSavedOk, savedOffline, errorMessage: serverErrorMessage };
+    }
+
+    showToast(
+      !logSavedOk
+        ? serverErrorMessage || `Could not log detection for ${box.code}.`
+        : savedOffline
+        ? `Offline: Detection for ${box.code} queued to Outbox. Box remains Pending Tag.`
+        : `Detection logged for ${box.code}. Box remains Pending Tag.`,
+      !logSavedOk ? 'error' : 'info'
+    );
+    if (scanResetTimerRef.current) {
+      clearTimeout(scanResetTimerRef.current);
+    }
+    scanResetTimerRef.current = setTimeout(() => {
+      resetScannerFocus();
+      setScanned(false);
+      scanResetTimerRef.current = null;
+    }, 1200);
+
+    return { ok: logSavedOk, savedOffline, errorMessage: serverErrorMessage };
   };
 
   /**
@@ -522,9 +591,10 @@ export default function UserScannerScreen() {
    */
   const handleConfirmTagAffixed = async () => {
     if (!tagModalBox) return;
+    const originalBox = tagModalBox;
     try {
       setIsUpdatingTag(true);
-      const updatedBox = { ...tagModalBox, status: 'ACTIVE' as const };
+      const updatedBox = { ...originalBox, status: 'ACTIVE' as const };
 
       // 1. Update local state & offline cache immediately so box-details opens seamlessly even offline
       setBoxes((prev) =>
@@ -537,14 +607,32 @@ export default function UserScannerScreen() {
 
       // 2. Record TAG_AFFIXED audit log (atomically activates box on server, or queues to Outbox if offline) & navigate
       setTagModalBox(null);
-      await executeScanAuditAndNavigate(
+      const result = await executeScanAuditAndNavigate(
         updatedBox,
         'TAG_AFFIXED',
         'ACTIVE',
         `Physical QR placard affixed and ${updatedBox.code} (${updatedBox.siteName}) activated on-site.`
       );
+
+      // Roll back optimistic local/offline status if server explicitly rejected the activation
+      if (!result.ok) {
+        setBoxes((prev) =>
+          prev.map((b) => (b.id === originalBox.id ? originalBox : b))
+        );
+        await settingsService.updateOfflineBoxCache(originalBox.id, (cached) => ({
+          ...cached,
+          status: originalBox.status,
+        }));
+      }
     } catch (err) {
-      console.error('Failed to affix tag:', err);
+      console.warn('Failed to affix tag:', err);
+      setBoxes((prev) =>
+        prev.map((b) => (b.id === originalBox.id ? originalBox : b))
+      );
+      await settingsService.updateOfflineBoxCache(originalBox.id, (cached) => ({
+        ...cached,
+        status: originalBox.status,
+      }));
       showToast('Failed to update box status', 'error');
     } finally {
       setIsUpdatingTag(false);
@@ -752,21 +840,43 @@ export default function UserScannerScreen() {
             Camera Access Required
           </Text>
           <Text className="text-xs font-poppins text-neutral-300 text-center mb-6 max-w-xs">
-            MultiFactors needs camera access to scan physical QR code placards on distribution boxes.
+            {permission.canAskAgain === false
+              ? 'Camera permission is disabled in device settings. Enable it in Settings or enter the box code manually below.'
+              : 'ScanOps needs camera access to scan physical QR code placards on distribution boxes.'}
           </Text>
           <TouchableOpacity
-            onPress={requestPermission}
+            onPress={() => {
+              if (permission.canAskAgain === false) {
+                Linking.openSettings().catch(() => {});
+              } else {
+                requestPermission();
+              }
+            }}
             className="bg-[#4d6029] px-6 py-3.5 rounded-2xl flex-row items-center shadow-lg mb-3"
             activeOpacity={0.85}
           >
-            <Ionicons name="shield-checkmark-outline" size={16} color="#ffffff" />
+            <Ionicons
+              name={permission.canAskAgain === false ? 'settings-outline' : 'shield-checkmark-outline'}
+              size={16}
+              color="#ffffff"
+            />
             <Text className="text-xs font-poppins-bold text-white ml-2">
-              Grant Camera Permission
+              {permission.canAskAgain === false ? 'Open App Settings' : 'Grant Camera Permission'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={handleOpenManualModal}
+            className="bg-white/15 border border-white/25 px-5 py-3 rounded-2xl flex-row items-center mb-2"
+            activeOpacity={0.8}
+          >
+            <Ionicons name="keypad-outline" size={15} color="#ffffff" />
+            <Text className="text-xs font-poppins-bold text-white ml-2">
+              Enter Box Code Manually
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={handleGoBack}
-            className="bg-white/10 border border-white/20 px-5 py-2.5 rounded-2xl mt-2"
+            className="bg-white/10 border border-white/20 px-5 py-2.5 rounded-2xl mt-1"
             activeOpacity={0.7}
           >
             <Text className="text-xs font-poppins-medium text-white/80">
@@ -793,20 +903,22 @@ export default function UserScannerScreen() {
           style={StyleSheet.absoluteFill}
           className="w-full h-full relative"
         >
-          <CameraView
-            style={StyleSheet.absoluteFill}
-            facing={facing}
-            enableTorch={torchEnabled}
-            autofocus="on"
-            barcodeScannerSettings={{
-              barcodeTypes: ['qr'],
-            }}
-            onBarcodeScanned={
-              scanned || isProcessing || isManualModalOpen
-                ? undefined
-                : handleBarcodeScanned
-            }
-          />
+          {isScreenFocused && !isManualModalOpen && (
+            <CameraView
+              style={StyleSheet.absoluteFill}
+              facing={facing}
+              enableTorch={facing === 'back' && torchEnabled}
+              autofocus="on"
+              barcodeScannerSettings={{
+                barcodeTypes: ['qr'],
+              }}
+              onBarcodeScanned={
+                scanned || isProcessing || Boolean(tagModalBox)
+                  ? undefined
+                  : handleBarcodeScanned
+              }
+            />
+          )}
 
           {/* Transparent Overlay with Overlaid Close Button, Reticle & Controls */}
           <SafeAreaView className="flex-1 justify-between z-20">
@@ -826,17 +938,25 @@ export default function UserScannerScreen() {
               </Text>
 
               <TouchableOpacity
-                onPress={() => setTorchEnabled(!torchEnabled)}
+                onPress={() => {
+                  if (facing === 'front') return;
+                  setTorchEnabled((prev) => !prev);
+                }}
+                disabled={facing === 'front'}
                 className={`w-11 h-11 rounded-full items-center justify-center shadow-lg active:opacity-90 ${
-                  torchEnabled ? 'bg-white border-2 border-[#4d6029]' : 'bg-white/95'
+                  facing === 'front'
+                    ? 'bg-white/40 opacity-50'
+                    : torchEnabled
+                    ? 'bg-white border-2 border-[#4d6029]'
+                    : 'bg-white/95'
                 }`}
                 accessibilityLabel="Toggle flashlight"
                 activeOpacity={0.8}
               >
                 <Ionicons
-                  name={torchEnabled ? 'flash' : 'flash-off'}
+                  name={facing === 'back' && torchEnabled ? 'flash' : 'flash-off'}
                   size={22}
-                  color={torchEnabled ? '#4d6029' : '#1e293b'}
+                  color={facing === 'back' && torchEnabled ? '#4d6029' : '#1e293b'}
                 />
               </TouchableOpacity>
             </View>
@@ -1021,7 +1141,13 @@ export default function UserScannerScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  onPress={() => setFacing(facing === 'back' ? 'front' : 'back')}
+                  onPress={() => {
+                    const nextFacing = facing === 'back' ? 'front' : 'back';
+                    if (nextFacing === 'front') {
+                      setTorchEnabled(false);
+                    }
+                    setFacing(nextFacing);
+                  }}
                   className="bg-black/40 border border-white/20 px-4 py-2 rounded-full flex-row items-center active:bg-black/60 shadow-md"
                   activeOpacity={0.8}
                 >
@@ -1140,7 +1266,7 @@ export default function UserScannerScreen() {
         onRequestClose={handleCloseManualModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           className="flex-1 bg-black/75 items-center justify-center p-5"
         >
           <View className="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-slate-200">

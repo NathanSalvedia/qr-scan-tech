@@ -2,7 +2,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   Text,
   TextInput,
@@ -17,8 +19,12 @@ interface AssignPortModalProps {
   portNumber: number | null;
   pendingWorkOrders: SubscriberRecord[];
   loadingWorkOrders: boolean;
+  workOrdersError?: string | null;
   selectedWorkOrderAcc: string | null;
   isSubmitting: boolean;
+  feedbackBanner?: { message: string; type: "success" | "error" } | null;
+  onDismissFeedback?: () => void;
+  onRetryWorkOrders?: () => void;
   onSelectWorkOrder: (order: SubscriberRecord) => void;
   onConfirmAssign: () => void;
   onClose: () => void;
@@ -29,8 +35,12 @@ export function AssignPortModal({
   portNumber,
   pendingWorkOrders,
   loadingWorkOrders,
+  workOrdersError,
   selectedWorkOrderAcc,
   isSubmitting,
+  feedbackBanner,
+  onDismissFeedback,
+  onRetryWorkOrders,
   onSelectWorkOrder,
   onConfirmAssign,
   onClose,
@@ -66,12 +76,15 @@ export function AssignPortModal({
       animationType="fade"
       onRequestClose={handleClose}
     >
-      <View className="flex-1 bg-black/75 items-center justify-center p-4">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        className="flex-1 bg-black/75 items-center justify-center p-4"
+      >
         <View className="bg-white rounded-3xl p-4 max-w-lg w-full max-h-[88%] shadow-2xl border border-slate-100">
           {/* Modal Header */}
           <View className="flex-row items-center justify-between pb-3 border-b border-slate-100 mb-3">
             <View className="flex-row items-center flex-1 mr-2">
-              <View className="w-10 h-10 rounded-2xl bg-[#4d6029] items-center justify-center mr-2.5 shadow-xs shrink-0">
+              <View className="w-10 h-10 rounded-2xl bg-[#4d6029] items-center justify-center mr-2.5 shadow-sm shrink-0">
                 <Text className="text-xs font-poppins-bold text-white">
                   P{portNumber}
                 </Text>
@@ -99,6 +112,46 @@ export function AssignPortModal({
               <Ionicons name="close" size={18} color="#475569" />
             </TouchableOpacity>
           </View>
+
+          {feedbackBanner && (
+            <View
+              className={`mb-3 px-3.5 py-2.5 rounded-2xl flex-row items-center justify-between border ${
+                feedbackBanner.type === "error"
+                  ? "bg-rose-50 border-rose-200"
+                  : "bg-emerald-50 border-emerald-200"
+              }`}
+            >
+              <View className="flex-row items-center flex-1 mr-2">
+                <Ionicons
+                  name={
+                    feedbackBanner.type === "error"
+                      ? "alert-circle"
+                      : "checkmark-circle"
+                  }
+                  size={16}
+                  color={feedbackBanner.type === "error" ? "#dc2626" : "#059669"}
+                />
+                <Text
+                  className={`text-[11px] font-poppins-semibold ml-2 flex-1 ${
+                    feedbackBanner.type === "error"
+                      ? "text-rose-800"
+                      : "text-emerald-800"
+                  }`}
+                >
+                  {feedbackBanner.message}
+                </Text>
+              </View>
+              {onDismissFeedback && (
+                <TouchableOpacity onPress={onDismissFeedback}>
+                  <Ionicons
+                    name="close"
+                    size={15}
+                    color={feedbackBanner.type === "error" ? "#dc2626" : "#059669"}
+                  />
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           <ScrollView
             showsVerticalScrollIndicator={false}
@@ -152,6 +205,50 @@ export function AssignPortModal({
                     Loading pending work orders...
                   </Text>
                 </View>
+              ) : workOrdersError && pendingWorkOrders.length === 0 ? (
+                <View className="py-5 px-4 items-center justify-center bg-rose-50/70 rounded-2xl border border-rose-200">
+                  <Ionicons name="cloud-offline-outline" size={22} color="#dc2626" />
+                  <Text className="text-xs font-poppins-bold text-rose-900 mt-1.5 text-center">
+                    Unable to Load Work Orders
+                  </Text>
+                  <Text className="text-[11px] font-poppins text-rose-700 mt-0.5 text-center">
+                    {workOrdersError}
+                  </Text>
+                  {onRetryWorkOrders && (
+                    <TouchableOpacity
+                      onPress={onRetryWorkOrders}
+                      className="mt-2.5 px-3.5 py-1.5 rounded-xl bg-rose-600"
+                    >
+                      <Text className="text-[11px] font-poppins-bold text-white">
+                        Retry
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : filteredWorkOrders.length === 0 ? (
+                <View className="py-5 px-4 items-center justify-center bg-slate-50 rounded-2xl border border-slate-200/80">
+                  <Ionicons name="clipboard-outline" size={22} color="#94a3b8" />
+                  <Text className="text-xs font-poppins-bold text-[#0f172a] mt-1.5 text-center">
+                    {workOrderSearch.trim()
+                      ? "No Matching Work Orders"
+                      : "No Pending Work Orders"}
+                  </Text>
+                  <Text className="text-[11px] font-poppins text-[#64748b] mt-0.5 text-center">
+                    {workOrderSearch.trim()
+                      ? `No pending work orders match "${workOrderSearch.trim()}".`
+                      : "All installation work orders have been provisioned or none are queued yet."}
+                  </Text>
+                  {workOrderSearch.trim() !== "" && (
+                    <TouchableOpacity
+                      onPress={() => setWorkOrderSearch("")}
+                      className="mt-2.5 px-3.5 py-1.5 rounded-xl bg-slate-200"
+                    >
+                      <Text className="text-[11px] font-poppins-bold text-[#334155]">
+                        Clear Search
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               ) : (
                 <View className="max-h-64 bg-slate-50/70 rounded-2xl border border-slate-200/80 p-2">
                   <ScrollView
@@ -190,7 +287,7 @@ export function AssignPortModal({
                                 {wo.customerName || wo.name}
                               </Text>
                               <View
-                                className={`px-1.5 py-0.2 rounded border ${
+                                className={`px-1.5 py-0.5 rounded border ${
                                   isCommercial
                                     ? "bg-blue-50 border-blue-200"
                                     : "bg-emerald-50 border-emerald-200"
@@ -246,7 +343,7 @@ export function AssignPortModal({
             <TouchableOpacity
               onPress={onConfirmAssign}
               disabled={isSubmitting || !selectedWorkOrderAcc}
-              className={`flex-1 py-3 px-2 rounded-xl items-center justify-center flex-row shadow-xs ${
+              className={`flex-1 py-3 px-2 rounded-xl items-center justify-center flex-row shadow-sm ${
                 selectedWorkOrderAcc
                   ? "bg-[#4d6029] active:opacity-85"
                   : "bg-slate-300"
@@ -277,7 +374,7 @@ export function AssignPortModal({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

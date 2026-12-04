@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { createAudioPlayer } from 'expo-audio';
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { BeepSoundStyle } from './settings';
 
 export { BeepSoundStyle };
@@ -61,9 +61,43 @@ const SOUND_ASSETS: Record<BeepSoundStyle, any> = {
 };
 
 const playerCache: Partial<Record<BeepSoundStyle, any>> = {};
+let audioModeConfigured = false;
+let sharedWebAudioCtx: AudioContext | null = null;
 
-function playNativeSound(style: BeepSoundStyle) {
+function getSharedWebAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioContextClass =
+    window.AudioContext || (window as any).webkitAudioContext;
+  if (!AudioContextClass) return null;
   try {
+    if (!sharedWebAudioCtx || sharedWebAudioCtx.state === 'closed') {
+      sharedWebAudioCtx = new AudioContextClass();
+    }
+    if (sharedWebAudioCtx.state === 'suspended') {
+      sharedWebAudioCtx.resume().catch(() => {});
+    }
+    return sharedWebAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureNativeAudioMode() {
+  if (audioModeConfigured) return;
+  audioModeConfigured = true;
+  try {
+    await setAudioModeAsync({
+      playsInSilentMode: true,
+      interruptionMode: 'mixWithOthers',
+    });
+  } catch (e) {
+    console.debug('[Audio] setAudioModeAsync skipped:', e);
+  }
+}
+
+async function playNativeSound(style: BeepSoundStyle) {
+  try {
+    await ensureNativeAudioMode();
     const asset = SOUND_ASSETS[style] || SOUND_ASSETS['tech-chirp'];
     let player = playerCache[style];
     if (!player) {
@@ -71,7 +105,7 @@ function playNativeSound(style: BeepSoundStyle) {
       playerCache[style] = player;
     }
     if (typeof player.seekTo === 'function') {
-      player.seekTo(0).catch(() => {});
+      await player.seekTo(0).catch(() => {});
     }
     player.play();
   } catch (e) {
@@ -80,13 +114,10 @@ function playNativeSound(style: BeepSoundStyle) {
 }
 
 function playWebSynthesized(style: BeepSoundStyle) {
-  if (typeof window === 'undefined') return;
-  const AudioContextClass =
-    window.AudioContext || (window as any).webkitAudioContext;
-  if (!AudioContextClass) return;
+  const ctx = getSharedWebAudioContext();
+  if (!ctx) return;
 
   try {
-    const ctx = new AudioContextClass();
     const now = ctx.currentTime;
 
     if (style === 'laser-beep') {
@@ -172,27 +203,23 @@ export function playScanConfirmationBeep(style: BeepSoundStyle = 'tech-chirp') {
  */
 export function playNotificationChime() {
   try {
-    if (typeof window !== 'undefined') {
-      const AudioContextClass =
-        window.AudioContext || (window as any).webkitAudioContext;
-      if (AudioContextClass) {
-        const ctx = new AudioContextClass();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+    const ctx = getSharedWebAudioContext();
+    if (ctx) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
 
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(659.25, ctx.currentTime); // E5
-        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08); // A5
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(659.25, ctx.currentTime); // E5
+      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08); // A5
 
-        gain.gain.setValueAtTime(0.12, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
 
-        osc.connect(gain);
-        gain.connect(ctx.destination);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
 
-        osc.start();
-        osc.stop(ctx.currentTime + 0.35);
-      }
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
     }
   } catch (e) {
     console.debug('Notification chime error:', e);

@@ -1,11 +1,49 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Stack, router } from 'expo-router';
 import { View, ActivityIndicator, Alert, Platform } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { useAuth } from '@/services/auth-state';
+import { settingsService } from '@/services/settings';
 
 export default function UserLayout() {
   const { isAuthenticated, isAdmin, isHydrated, logout } = useAuth();
   const isWeb = Platform.OS === 'web';
+  const wasOfflineRef = useRef(false);
+
+  // Auto-drain offline Outbox queue across all technician screens when network reconnects
+  useEffect(() => {
+    if (isWeb || !isHydrated || !isAuthenticated || isAdmin) return;
+
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      const online = Boolean(state.isConnected) && state.isInternetReachable !== false;
+      if (!online) {
+        wasOfflineRef.current = true;
+        return;
+      }
+
+      if (wasOfflineRef.current) {
+        wasOfflineRef.current = false;
+        if (settleTimer) clearTimeout(settleTimer);
+        // Brief settle delay so newly acquired cellular/Wi-Fi routes are ready
+        settleTimer = setTimeout(() => {
+          settingsService
+            .getOutboxCount()
+            .then((count) => {
+              if (count > 0) {
+                return settingsService.syncOutboxQueue();
+              }
+            })
+            .catch(() => {});
+        }, 1500);
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      if (settleTimer) clearTimeout(settleTimer);
+    };
+  }, [isAuthenticated, isAdmin, isHydrated, isWeb]);
 
   useEffect(() => {
     if (!isHydrated) return;

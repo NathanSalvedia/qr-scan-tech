@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,10 @@ import {
   Platform,
   Modal,
   Image,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { SidebarNavigation, useSidebarCollapse } from '@/components/sidebar-navigation';
@@ -18,28 +19,119 @@ import { WebView } from 'react-native-webview';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import type { BoxData } from '@/services/dashboard';
 import { boxService } from '@/services/boxes';
+import { settingsService } from '@/services/settings';
 
 type FilterType = 'ALL' | 'ACTIVE' | 'NEEDS_TAG' | 'ISSUE';
 
+const escapeHtml = (value: string | number | undefined | null): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 export default function AdminDashboardScreen() {
+  const { boxCode: initialBoxCode } = useLocalSearchParams<{ boxCode?: string }>();
   const [activeFilter, setActiveFilter] = useState<FilterType>('ALL');
-  const [selectedPin, setSelectedPin] = useState<BoxData | null>(null);
+  const [manualSelectedPin, setManualSelectedPin] = useState<BoxData | null>(null);
+  const [hasInteractedWithPin, setHasInteractedWithPin] = useState(false);
   const [selectedBoxForQR, setSelectedBoxForQR] = useState<BoxData | null>(null);
   const [mapMode, setMapMode] = useState<'STREET_PINS' | 'SATELLITE'>('STREET_PINS');
   const [showFiberLinks, setShowFiberLinks] = useState<boolean>(true);
   const { isCollapsed: isSidebarCollapsed, toggleSidebar: toggleSidebarCollapse } = useSidebarCollapse();
   const [isMapFullScreen, setIsMapFullScreen] = useState(false);
+  const [placardHeader, setPlacardHeader] = useState('MULTIFACTORS · ILIGAN');
+  const [mapSearchQuery, setMapSearchQuery] = useState('');
+
+  const mapIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const fullscreenIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const isWeb = Platform.OS === 'web';
 
-  const { stats, boxes, loading, refresh } = useDashboardData();
+  const { stats, boxes, loading, error, refresh } = useDashboardData();
 
-  const filteredPins = boxes.filter((pin) => {
-    if (activeFilter === 'ACTIVE') return pin.status === 'ACTIVE';
-    if (activeFilter === 'NEEDS_TAG') return pin.status === 'NEEDS_TAG';
-    if (activeFilter === 'ISSUE') return pin.status === 'ISSUE';
-    return true;
-  });
+  // Load placard header from system settings for thermal QR printing
+  useEffect(() => {
+    let active = true;
+    settingsService
+      .getSystemSettings()
+      .then((sys) => {
+        if (active && sys?.placardHeader) {
+          setPlacardHeader(sys.placardHeader);
+        }
+      })
+      .catch(() => {
+        // Fallback to default header
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const deepLinkedPin = useMemo(() => {
+    if (!initialBoxCode || boxes.length === 0) return null;
+    const target = String(initialBoxCode).trim().toUpperCase();
+    return boxes.find((b) => String(b.code).trim().toUpperCase() === target) || null;
+  }, [initialBoxCode, boxes]);
+
+  const selectedPin = hasInteractedWithPin
+    ? manualSelectedPin
+    : deepLinkedPin || manualSelectedPin;
+
+  const setSelectedPin = useCallback((pin: BoxData | null) => {
+    setHasInteractedWithPin(true);
+    setManualSelectedPin(pin);
+  }, []);
+
+  const focusBoxOnMap = useCallback(
+    (box: BoxData) => {
+      setSelectedPin(box);
+      // If active filter hides this box, switch filter to ALL so the pin is visible
+      if (activeFilter !== 'ALL' && box.status !== activeFilter) {
+        setActiveFilter('ALL');
+      }
+      const message = {
+        type: 'FOCUS_PIN',
+        pinId: box.id,
+        lat: Number(box.latitude),
+        lng: Number(box.longitude),
+      };
+      if (isWeb) {
+        mapIframeRef.current?.contentWindow?.postMessage(message, '*');
+        fullscreenIframeRef.current?.contentWindow?.postMessage(message, '*');
+      }
+    },
+    [activeFilter, isWeb, setSelectedPin]
+  );
+
+  const handleKpiFilter = (target: FilterType) => {
+    setActiveFilter((prev) => (target !== 'ALL' && prev === target ? 'ALL' : target));
+  };
+
+  const mapSearchMatches = useMemo(() => {
+    const q = mapSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return boxes
+      .filter(
+        (b) =>
+          b.code.toLowerCase().includes(q) ||
+          (b.siteName || '').toLowerCase().includes(q) ||
+          (b.address || '').toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [boxes, mapSearchQuery]);
+
+  const filteredPins = useMemo(
+    () =>
+      boxes.filter((pin) => {
+        if (activeFilter === 'ACTIVE') return pin.status === 'ACTIVE';
+        if (activeFilter === 'NEEDS_TAG') return pin.status === 'NEEDS_TAG';
+        if (activeFilter === 'ISSUE') return pin.status === 'ISSUE';
+        return true;
+      }),
+    [boxes, activeFilter]
+  );
 
   // Compute port capacity metadata for a box
   const getPortCapacityMeta = (pin: BoxData) => {
@@ -185,14 +277,14 @@ export default function AdminDashboardScreen() {
             </head>
             <body>
               <div class="sticker">
-                <div class="header">MULTIFACTORS · ILIGAN</div>
+                <div class="header">${escapeHtml(placardHeader)}</div>
                 <div class="qr-box">
-                  <img id="qr-img" src="${qrUrl}" alt="${boxItem.code}" />
+                  <img id="qr-img" src="${qrUrl}" alt="${escapeHtml(boxItem.code)}" />
                 </div>
                 <div>
-                  <div class="code">${boxItem.code}</div>
-                  <div class="tier">${tierLabel}</div>
-                  <div class="site">${boxItem.siteName || ''}</div>
+                  <div class="code">${escapeHtml(boxItem.code)}</div>
+                  <div class="tier">${escapeHtml(tierLabel)}</div>
+                  <div class="site">${escapeHtml(boxItem.siteName || '')}</div>
                 </div>
               </div>
               <script>
@@ -254,7 +346,7 @@ export default function AdminDashboardScreen() {
       window.addEventListener('message', handleMessage);
       return () => window.removeEventListener('message', handleMessage);
     }
-  }, [isWeb, boxes]);
+  }, [isWeb, boxes, setSelectedPin]);
 
   const getStatusColor = (status: BoxData['status']) => {
     switch (status) {
@@ -285,8 +377,14 @@ export default function AdminDashboardScreen() {
     }
   };
 
-  // Generate real interactive Google Maps tiles with Leaflet
-  const generateMapHtml = () => {
+  // Memoized Leaflet HTML — prevents iframe reloads when selecting pins or opening modals
+  const initialFocusPinId = deepLinkedPin?.id ?? null;
+
+  const mapHtml = useMemo(() => {
+    const safePinsJson = JSON.stringify(filteredPins).replace(/</g, '\\u003c');
+    const safeAllBoxesJson = JSON.stringify(boxes).replace(/</g, '\\u003c');
+    const safeInitialFocusId = JSON.stringify(initialFocusPinId);
+
     return `
       <!DOCTYPE html>
       <html>
@@ -430,9 +528,19 @@ export default function AdminDashboardScreen() {
       <body>
         <div id="map"></div>
         <script>
-          var pins = ${JSON.stringify(filteredPins)};
-          var allBoxes = ${JSON.stringify(boxes)};
+          function esc(v) {
+            return String(v == null ? '' : v)
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
+          }
+
+          var pins = ${safePinsJson};
+          var allBoxes = ${safeAllBoxesJson};
           var showFiberLinks = ${showFiberLinks ? 'true' : 'false'};
+          var initialFocusId = ${safeInitialFocusId};
 
           // Compute dynamic centroid center
           var defaultCenter = pins.length > 0
@@ -475,6 +583,25 @@ export default function AdminDashboardScreen() {
 
           var markerGroup = L.featureGroup();
           var fiberLinkGroup = L.layerGroup();
+          var markersById = {};
+
+          function highlightBadge(pinId) {
+            var badges = document.querySelectorAll('.custom-pin-badge.selected');
+            badges.forEach(function(el) { el.classList.remove('selected'); });
+            var target = document.getElementById('badge-' + pinId);
+            if (target) target.classList.add('selected');
+          }
+
+          function focusPin(pinId, lat, lng) {
+            highlightBadge(pinId);
+            var targetMarker = markersById[pinId];
+            var coords = targetMarker
+              ? targetMarker.getLatLng()
+              : (lat != null && lng != null ? [Number(lat), Number(lng)] : null);
+            if (coords) {
+              map.flyTo(coords, Math.max(map.getZoom(), 17), { duration: 0.6 });
+            }
+          }
 
           function notifySelection(pinId) {
             if (window.parent && window.parent.postMessage) {
@@ -500,7 +627,6 @@ export default function AdminDashboardScreen() {
                   var isNeedsTag = !isIssue && (sub.status === 'NEEDS_TAG' || parent.status === 'NEEDS_TAG');
                   var lineColor = isIssue ? '#dc2626' : (isNeedsTag ? '#d97706' : '#4d6029');
 
-                  // Outer halo for visibility on satellite & street tiles
                   L.polyline(
                     [
                       [Number(parent.latitude), Number(parent.longitude)],
@@ -530,7 +656,7 @@ export default function AdminDashboardScreen() {
                   var usedPorts = Number(sub.portsUsed != null ? sub.portsUsed : (sub.clientsCount || 0));
                   var totalPorts = Number(sub.totalPorts || 24);
                   linkLine.bindTooltip(
-                    'Fiber Link: ' + parent.code + ' → ' + sub.code + ' (' + usedPorts + '/' + totalPorts + ' Ports)',
+                    'Fiber Link: ' + esc(parent.code) + ' → ' + esc(sub.code) + ' (' + usedPorts + '/' + totalPorts + ' Ports)',
                     { sticky: true, className: 'fiber-link-tooltip' }
                   );
                   linkLine.addTo(fiberLinkGroup);
@@ -549,12 +675,12 @@ export default function AdminDashboardScreen() {
 
             var icon = L.divIcon({
               className: 'custom-pin-container',
-              html: '<div class="custom-pin-badge" id="badge-' + pin.id + '">' +
+              html: '<div class="custom-pin-badge" id="badge-' + esc(pin.id) + '">' +
                       '<div class="pin-pill ' + statusClass + '">' +
                         '<span class="pin-dot"></span>' +
-                        '<span>' + pin.code + portRatio + '</span>' +
+                        '<span>' + esc(pin.code) + esc(portRatio) + '</span>' +
                       '</div>' +
-                      '<div class="pin-sublabel">' + displayName + '</div>' +
+                      '<div class="pin-sublabel">' + esc(displayName) + '</div>' +
                       '<div class="pin-needle ' + statusClass + '"></div>' +
                       '<div class="pin-ground-dot ' + statusClass + '"></div>' +
                     '</div>',
@@ -564,16 +690,27 @@ export default function AdminDashboardScreen() {
 
             var marker = L.marker([Number(pin.latitude), Number(pin.longitude)], { icon: icon });
             marker.on('click', function() {
-              map.flyTo([Number(pin.latitude), Number(pin.longitude)], Math.max(map.getZoom(), 17), { duration: 0.6 });
+              focusPin(pin.id, pin.latitude, pin.longitude);
               notifySelection(pin.id);
             });
+            markersById[pin.id] = marker;
             markerGroup.addLayer(marker);
           });
 
           markerGroup.addTo(map);
 
-          // Auto-fit to markers with padding
+          // Listen for FOCUS_PIN commands from parent dashboard (search, Near-Full chips, deep links)
+          window.addEventListener('message', function(event) {
+            if (event.data && event.data.type === 'FOCUS_PIN') {
+              focusPin(event.data.pinId, event.data.lat, event.data.lng);
+            }
+          });
+
           function fitMarkers() {
+            if (initialFocusId && markersById[initialFocusId]) {
+              focusPin(initialFocusId);
+              return;
+            }
             if (pins.length > 0) {
               map.fitBounds(markerGroup.getBounds().pad(0.18), { maxZoom: 17 });
             }
@@ -581,7 +718,6 @@ export default function AdminDashboardScreen() {
 
           fitMarkers();
 
-          // Ensure map canvas properly sizes inside iframe
           setTimeout(function() {
             map.invalidateSize();
             fitMarkers();
@@ -594,7 +730,7 @@ export default function AdminDashboardScreen() {
       </body>
       </html>
     `;
-  };
+  }, [filteredPins, boxes, mapMode, showFiberLinks, initialFocusPinId]);
 
   return (
     <SafeAreaView className="flex-1 bg-[#f0f3f6]">
@@ -622,11 +758,46 @@ export default function AdminDashboardScreen() {
             className="flex-1 p-4 md:p-6"
             contentContainerStyle={{ paddingBottom: 32 }}
           >
-            {/* 1. TOP ROW OF 4 KPI METRIC CARDS */}
+            {/* API Error Banner */}
+            {error && (
+              <View className="mb-4 bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 flex-row items-center justify-between gap-3">
+                <View className="flex-row items-center flex-1">
+                  <Ionicons name="alert-circle" size={18} color="#dc2626" />
+                  <View className="ml-2.5 flex-1">
+                    <Text className="text-xs font-poppins-bold text-rose-800">
+                      Unable to load live network telemetry
+                    </Text>
+                    <Text className="text-[11px] font-poppins text-rose-700">
+                      {error}
+                    </Text>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  onPress={refresh}
+                  disabled={loading}
+                  className="bg-rose-600 px-3.5 py-1.5 rounded-xl"
+                  activeOpacity={0.85}
+                >
+                  <Text className="text-[11px] font-poppins-bold text-white">
+                    {loading ? 'Retrying...' : 'Retry'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* 1. TOP ROW OF 4 INTERACTIVE KPI METRIC CARDS */}
             <View className="flex-row flex-wrap -mx-2 mb-4">
               {/* Card 1: Distribution Boxes */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-sm relative justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiFilter('ALL')}
+                  activeOpacity={0.8}
+                  className={`p-4 sm:p-5 rounded-3xl shadow-sm relative justify-between h-32 ${
+                    activeFilter === 'ALL'
+                      ? 'bg-[#4d6029]/[0.04] border-2 border-[#4d6029]'
+                      : 'bg-white border border-slate-200/80 hover:border-slate-300'
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Distribution Boxes
@@ -645,15 +816,30 @@ export default function AdminDashboardScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]" numberOfLines={1}>
-                    Wall & Pole Enclosures across Iligan City
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8] flex-1 mr-1" numberOfLines={1}>
+                      Wall & Pole Enclosures across Iligan City
+                    </Text>
+                    {activeFilter === 'ALL' && (
+                      <Text className="text-[10px] font-poppins-bold text-[#4d6029]">
+                        All Pins
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 2: Tagged & Active (Green border highlight) */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-4 sm:p-5 rounded-3xl border-2 border-emerald-500/40 shadow-sm relative justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiFilter('ACTIVE')}
+                  activeOpacity={0.8}
+                  className={`p-4 sm:p-5 rounded-3xl shadow-sm relative justify-between h-32 ${
+                    activeFilter === 'ACTIVE'
+                      ? 'bg-emerald-50/70 border-2 border-emerald-600'
+                      : 'bg-white border-2 border-emerald-500/40 hover:border-emerald-500/70'
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Tagged & Active
@@ -672,15 +858,30 @@ export default function AdminDashboardScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]" numberOfLines={1}>
-                    Door QR codes mapped & active
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8] flex-1 mr-1" numberOfLines={1}>
+                      Door QR codes mapped & active
+                    </Text>
+                    {activeFilter === 'ACTIVE' && (
+                      <Text className="text-[10px] font-poppins-bold text-emerald-700">
+                        Filtered
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 3: Pending QR Tag (Amber border highlight) */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-4 sm:p-5 rounded-3xl border-2 border-amber-500/40 shadow-sm relative justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiFilter('NEEDS_TAG')}
+                  activeOpacity={0.8}
+                  className={`p-4 sm:p-5 rounded-3xl shadow-sm relative justify-between h-32 ${
+                    activeFilter === 'NEEDS_TAG'
+                      ? 'bg-amber-50/80 border-2 border-amber-500'
+                      : 'bg-white border-2 border-amber-500/40 hover:border-amber-500/70'
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Pending QR Tag
@@ -699,15 +900,30 @@ export default function AdminDashboardScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]" numberOfLines={1}>
-                    Awaiting physical QR label sticker
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8] flex-1 mr-1" numberOfLines={1}>
+                      Awaiting physical QR label sticker
+                    </Text>
+                    {activeFilter === 'NEEDS_TAG' && (
+                      <Text className="text-[10px] font-poppins-bold text-amber-700">
+                        Filtered
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
 
               {/* Card 4: Rack Alarms (Red border highlight) */}
               <View className="w-full sm:w-1/2 lg:w-1/4 px-2 mb-3">
-                <View className="bg-white p-4 sm:p-5 rounded-3xl border-2 border-rose-500/40 shadow-sm relative justify-between h-32">
+                <TouchableOpacity
+                  onPress={() => handleKpiFilter('ISSUE')}
+                  activeOpacity={0.8}
+                  className={`p-4 sm:p-5 rounded-3xl shadow-sm relative justify-between h-32 ${
+                    activeFilter === 'ISSUE'
+                      ? 'bg-rose-50/80 border-2 border-rose-500'
+                      : 'bg-white border-2 border-rose-500/40 hover:border-rose-500/70'
+                  }`}
+                >
                   <View className="flex-row items-center justify-between">
                     <Text className="text-xs font-poppins-medium text-[#64748b]">
                       Rack Alarms & Issues
@@ -726,10 +942,17 @@ export default function AdminDashboardScreen() {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-[11px] font-poppins text-[#94a3b8]" numberOfLines={1}>
-                    Active Maintenance Reports
-                  </Text>
-                </View>
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-poppins text-[#94a3b8] flex-1 mr-1" numberOfLines={1}>
+                      Active Maintenance Reports
+                    </Text>
+                    {activeFilter === 'ISSUE' && (
+                      <Text className="text-[10px] font-poppins-bold text-rose-700">
+                        Filtered
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
               </View>
             </View>
 
@@ -791,7 +1014,7 @@ export default function AdminDashboardScreen() {
                       return (
                         <TouchableOpacity
                           key={hb.id}
-                          onPress={() => setSelectedPin(hb)}
+                          onPress={() => focusBoxOnMap(hb)}
                           className={`px-2.5 py-1 rounded-xl border flex-row items-center ${meta.badgeBg}`}
                           activeOpacity={0.8}
                         >
@@ -809,18 +1032,78 @@ export default function AdminDashboardScreen() {
             {/* 2. MAIN INFRASTRUCTURE REAL GOOGLE MAPS CANVAS */}
             <View className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
               {/* Map Section Header */}
-              <View className="px-5 py-4 border-b border-slate-100 flex-col md:flex-row md:items-center justify-between gap-3 bg-white">
-                <View className="flex-row items-center">
-                  <View className="w-7 h-7 rounded-lg bg-[#4d6029]/10 items-center justify-center mr-2.5">
-                    <Ionicons name="map-outline" size={16} color="#4d6029" />
-                  </View>
-                  <Text className="text-base font-poppins-bold text-[#0f172a] mr-3">
-                    Distribution Box Network Locations
-                  </Text>
-                  <View className="hidden sm:flex bg-slate-100 px-2.5 py-1 rounded-full">
-                    <Text className="text-[11px] font-poppins-medium text-[#64748b]">
-                      🟢 Main Boxes & Sub-Boxes
+              <View
+                className="px-5 py-4 border-b border-slate-100 flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white"
+                style={{ zIndex: mapSearchMatches.length > 0 ? 60 : 5 }}
+              >
+                <View className="flex-row items-center flex-wrap gap-2">
+                  <View className="flex-row items-center">
+                    <View className="w-7 h-7 rounded-lg bg-[#4d6029]/10 items-center justify-center mr-2.5">
+                      <Ionicons name="map-outline" size={16} color="#4d6029" />
+                    </View>
+                    <Text className="text-base font-poppins-bold text-[#0f172a] mr-2">
+                      Distribution Box Network Locations
                     </Text>
+                  </View>
+
+                  {/* Quick Jump Search Input */}
+                  <View
+                    className="relative w-full sm:w-64"
+                    style={{ zIndex: mapSearchMatches.length > 0 ? 70 : 10 }}
+                  >
+                    <View className="flex-row items-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                      <Ionicons name="search" size={13} color="#64748b" />
+                      <TextInput
+                        value={mapSearchQuery}
+                        onChangeText={setMapSearchQuery}
+                        placeholder="Jump to box code or site..."
+                        placeholderTextColor="#94a3b8"
+                        className="flex-1 ml-1.5 text-xs font-poppins-medium text-[#0f172a]"
+                      />
+                      {mapSearchQuery.length > 0 && (
+                        <TouchableOpacity onPress={() => setMapSearchQuery('')}>
+                          <Ionicons name="close-circle" size={14} color="#94a3b8" />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+
+                    {mapSearchMatches.length > 0 && (
+                      <View
+                        className="bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden"
+                        style={{
+                          position: 'absolute',
+                          top: '100%',
+                          left: 0,
+                          right: 0,
+                          marginTop: 6,
+                          zIndex: 999,
+                        }}
+                      >
+                        {mapSearchMatches.map((match) => (
+                          <TouchableOpacity
+                            key={match.id}
+                            onPress={() => {
+                              focusBoxOnMap(match);
+                              setMapSearchQuery('');
+                            }}
+                            className="px-3 py-2 flex-row items-center justify-between border-b border-slate-100 last:border-b-0 hover:bg-slate-50"
+                          >
+                            <View className="flex-1 mr-2">
+                              <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                                {match.code}
+                              </Text>
+                              <Text
+                                className="text-[10px] font-poppins text-[#64748b]"
+                                numberOfLines={1}
+                              >
+                                {match.siteName}
+                              </Text>
+                            </View>
+                            <Ionicons name="locate-outline" size={14} color="#4d6029" />
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
                   </View>
                 </View>
 
@@ -987,9 +1270,10 @@ export default function AdminDashboardScreen() {
                 {isWeb ? (
                   /* Real Street / Satellite Map with Official Google Tiles & Interactive DB-MN / DB-SB Markers */
                   <iframe
+                    ref={mapIframeRef}
                     key={`map-${activeFilter}-${mapMode}-${showFiberLinks}`}
                     title="Iligan Distribution Box Network Map"
-                    srcDoc={generateMapHtml()}
+                    srcDoc={mapHtml}
                     style={{
                       width: '100%',
                       height: '100%',
@@ -1000,7 +1284,7 @@ export default function AdminDashboardScreen() {
                   <WebView
                     key={`admin-map-webview-${activeFilter}-${mapMode}-${showFiberLinks}`}
                     originWhitelist={['*']}
-                    source={{ html: generateMapHtml() }}
+                    source={{ html: mapHtml }}
                     style={{ flex: 1 }}
                     javaScriptEnabled={true}
                     domStorageEnabled={true}
@@ -1196,7 +1480,7 @@ export default function AdminDashboardScreen() {
                     <MaterialCommunityIcons name="qrcode-scan" size={12} color="#ffffff" />
                   </View>
                   <Text className="text-[11px] font-poppins-bold text-[#0f172a] uppercase tracking-wider">
-                    MULTIFACTORS · ILIGAN
+                    {placardHeader}
                   </Text>
                 </View>
 
@@ -1278,9 +1562,10 @@ export default function AdminDashboardScreen() {
           <View className="flex-1 w-full h-full">
             {isWeb ? (
               <iframe
+                ref={fullscreenIframeRef}
                 key={`map-fullscreen-${activeFilter}-${mapMode}-${showFiberLinks}`}
                 title="Fullscreen Iligan Distribution Box Network Map"
-                srcDoc={generateMapHtml()}
+                srcDoc={mapHtml}
                 style={{
                   width: '100%',
                   height: '100%',
@@ -1291,7 +1576,7 @@ export default function AdminDashboardScreen() {
               <WebView
                 key={`admin-map-webview-fullscreen-${activeFilter}-${mapMode}-${showFiberLinks}`}
                 originWhitelist={['*']}
-                source={{ html: generateMapHtml() }}
+                source={{ html: mapHtml }}
                 style={{ flex: 1 }}
                 javaScriptEnabled={true}
                 domStorageEnabled={true}

@@ -31,7 +31,7 @@ import { db, syncNeonToLocal } from './db/index.js';
 
 // Middlewares
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
 // Automatically mirror Neon -> Local PostgreSQL after any write operation (POST / PUT / PATCH / DELETE)
 if (!process.env.VERCEL) {

@@ -114,13 +114,10 @@ export function PortGridCard({
                         ? clientOnPort || {
                             port: `Port ${portNum}`,
                             portNumber: portNum,
-                            accountNumber: `26080000${String(portNum).padStart(
-                              2,
-                              "0",
-                            )}`,
-                            name: `Assigned Subscriber (P${portNum})`,
+                            accountNumber: "Sync online to view",
+                            name: `Occupied Port P${portNum}`,
                             clientType: "Residential",
-                            plan: "100 Mbps Fiber Plan",
+                            plan: "Details available online",
                             status: "CONNECTED",
                           }
                         : null,
@@ -130,9 +127,9 @@ export function PortGridCard({
                   className={`flex-1 h-12 rounded-2xl items-center justify-center border ${
                     isOccupied
                       ? isSuspended
-                        ? "bg-amber-600 border-amber-700 shadow-xs"
-                        : "bg-[#4d6029] border-[#3e4e20] shadow-xs"
-                      : "bg-white border-slate-200 shadow-xs"
+                        ? "bg-amber-600 border-amber-700 shadow-sm"
+                        : "bg-[#4d6029] border-[#3e4e20] shadow-sm"
+                      : "bg-white border-slate-200 shadow-sm"
                   }`}
                 >
                   <Ionicons

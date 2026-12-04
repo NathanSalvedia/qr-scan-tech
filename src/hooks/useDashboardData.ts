@@ -64,23 +64,20 @@ export function useDashboardData() {
         dashboardService.getBoxes(),
       ]);
 
-      const fetchedBoxes =
-        boxesRes.success && Array.isArray(boxesRes.boxes)
-          ? boxesRes.boxes.map(normalizeBoxCoords)
-          : [];
-      setBoxes(fetchedBoxes);
+      if (boxesRes.success && Array.isArray(boxesRes.boxes)) {
+        const fetchedBoxes = boxesRes.boxes.map(normalizeBoxCoords);
+        setBoxes(fetchedBoxes);
 
-      if (statsRes.success && statsRes.stats) {
-        setStats(statsRes.stats);
-      } else if (fetchedBoxes.length > 0) {
-        setStats(calculateStatsFromBoxes(fetchedBoxes));
+        if (statsRes.success && statsRes.stats) {
+          setStats(statsRes.stats);
+        } else {
+          setStats(calculateStatsFromBoxes(fetchedBoxes));
+        }
       } else {
-        setStats(emptyStats);
+        setError(boxesRes.message || 'Failed to refresh dashboard data.');
       }
     } catch (err: any) {
       setError(err.message || 'Failed to load dashboard data');
-      setBoxes([]);
-      setStats(emptyStats);
     } finally {
       setLoading(false);
     }
@@ -98,17 +95,19 @@ export function useDashboardData() {
 
         if (!isMounted) return;
 
-        const fetchedBoxes =
-          boxesRes.success && Array.isArray(boxesRes.boxes)
-            ? boxesRes.boxes.map(normalizeBoxCoords)
-            : [];
-        setBoxes(fetchedBoxes);
+        if (boxesRes.success && Array.isArray(boxesRes.boxes)) {
+          const fetchedBoxes = boxesRes.boxes.map(normalizeBoxCoords);
+          setBoxes(fetchedBoxes);
+          setError(null);
 
-        if (statsRes.success && statsRes.stats) {
-          setStats(statsRes.stats);
-        } else if (fetchedBoxes.length > 0) {
-          setStats(calculateStatsFromBoxes(fetchedBoxes));
+          if (statsRes.success && statsRes.stats) {
+            setStats(statsRes.stats);
+          } else {
+            setStats(calculateStatsFromBoxes(fetchedBoxes));
+          }
         } else {
+          setError(boxesRes.message || 'Failed to load dashboard data.');
+          setBoxes([]);
           setStats(emptyStats);
         }
       } catch (err: any) {

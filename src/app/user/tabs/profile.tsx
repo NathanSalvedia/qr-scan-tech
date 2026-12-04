@@ -3,11 +3,12 @@ import { useAuth } from "@/services/auth-state";
 import { boxService } from "@/services/boxes";
 import { BeepSoundStyle, settingsService } from "@/services/settings";
 import { BEEP_SOUND_OPTIONS } from "@/services/sound";
+import { subscriberService } from "@/services/subscribers";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import Constants from "expo-constants";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -21,37 +22,47 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function UserProfileScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const isMountedRef = useRef(true);
+  const syncToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (syncToastTimerRef.current) {
+        clearTimeout(syncToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Dynamic Technician Profile Details
   const initials = useMemo(() => {
-    const first = user?.firstName?.[0] || "";
-    const last = user?.lastName?.[0] || "";
+    const first = user?.firstName?.trim()?.[0] || "";
+    const last = user?.lastName?.trim()?.[0] || "";
     if (first || last) return (first + last).toUpperCase();
-    if (user?.name) {
-      const parts = user.name.trim().split(" ");
-      return (parts[0][0] + (parts[1]?.[0] || "")).toUpperCase();
+    const parts = (user?.name || "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    if (parts.length === 1 && parts[0].length > 0) {
+      return parts[0].slice(0, 2).toUpperCase();
     }
     return "TU";
   }, [user]);
 
   const fullName = useMemo(() => {
-    if (user?.firstName || user?.lastName) {
-      return `${user.firstName || ""} ${user.lastName || ""}`.trim();
-    }
-    if (user?.name) return user.name;
-    return "User";
+    const combined = `${user?.firstName || ""} ${user?.lastName || ""}`.trim();
+    if (combined) return combined;
+    if (user?.name?.trim()) return user.name.trim();
+    return "Technician";
   }, [user]);
 
   const email = useMemo(() => {
-    return user?.email || "user@multifactors.com";
+    return user?.email || "No email on file";
   }, [user]);
 
-  const roleLabel = useMemo(() => {
-    return user?.role?.toLowerCase() === "admin"
-      ? "Network Administrator"
-      : "Field Technician";
-  }, [user]);
+  const roleLabel = "Field Technician";
 
   // Scanner Preferences (Persisted in AsyncStorage)
   const [vibrateOnScan, setVibrateOnScan] = useState(true);
@@ -69,11 +80,41 @@ export default function UserProfileScreen() {
 
   // Sync State
   const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSyncTime, setLastSyncTime] = useState("Loading...");
-  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [lastSyncTime, setLastSyncTime] = useState("Checking...");
+  const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
+
+  useEffect(() => {
+    return settingsService.subscribeOutboxChanges(() => {
+      settingsService
+        .getOutboxCount()
+        .then((cnt) => {
+          if (isMountedRef.current) setPendingOutboxCount(cnt);
+        })
+        .catch(() => {});
+    });
+  }, []);
+  const [syncToast, setSyncToast] = useState<{
+    message: string;
+    type: "success" | "error";
+  } | null>(null);
 
   // Logout Modal State
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const showSyncToast = useCallback(
+    (message: string, type: "success" | "error") => {
+      if (syncToastTimerRef.current) {
+        clearTimeout(syncToastTimerRef.current);
+      }
+      setSyncToast({ message, type });
+      syncToastTimerRef.current = setTimeout(() => {
+        if (isMountedRef.current) setSyncToast(null);
+        syncToastTimerRef.current = null;
+      }, 3800);
+    },
+    [],
+  );
 
   // Load and refresh persisted settings on mount and screen focus
   useFocusEffect(
@@ -81,9 +122,10 @@ export default function UserProfileScreen() {
       let isMounted = true;
       (async () => {
         try {
-          const [prefs, syncTs] = await Promise.all([
+          const [prefs, syncTs, outboxCnt] = await Promise.all([
             settingsService.getScannerPreferences(),
             settingsService.getLastSyncTimestamp(),
+            settingsService.getOutboxCount(),
           ]);
           if (!isMounted) return;
           setVibrateOnScan(prefs.vibrateOnScan);
@@ -93,8 +135,9 @@ export default function UserProfileScreen() {
             setBeepSoundStyle(prefs.beepSoundStyle);
           }
           setLastSyncTime(settingsService.formatLastSyncTime(syncTs));
+          setPendingOutboxCount(outboxCnt);
         } catch (e) {
-          console.error("Failed to load user settings:", e);
+          console.warn("Failed to load user settings:", e);
         }
       })();
       return () => {
@@ -118,39 +161,85 @@ export default function UserProfileScreen() {
     await settingsService.setScannerPreferences({ beepOnScan: val });
   };
 
-  // Dynamic Offline Sync
+  // Dynamic Offline Sync (uploads pending Outbox items + refreshes local box & work-order caches)
   const handleSyncData = async () => {
+    if (isSyncing) return;
     setIsSyncing(true);
     try {
-      const res = await boxService.getAll();
+      const outboxRes = await settingsService.syncOutboxQueue();
+      const remainingOutbox = await settingsService.getOutboxCount();
+      if (isMountedRef.current) {
+        setPendingOutboxCount(remainingOutbox);
+      }
+
+      if (outboxRes.authExpired) {
+        showSyncToast(
+          "Session expired. Tap Sign Out → Keep Queue, then sign back in to upload.",
+          "error",
+        );
+        return;
+      }
+
+      const [res, subsRes] = await Promise.all([
+        boxService.getAll(),
+        subscriberService.getAllSubscribers().catch(() => null),
+      ]);
+      if (!isMountedRef.current) return;
+
+      if (subsRes && subsRes.success && Array.isArray(subsRes.subscribers)) {
+        await settingsService.saveOfflineWorkOrders(subsRes.subscribers);
+      }
+
       if (res.success && Array.isArray(res.boxes)) {
         await settingsService.saveOfflineBoxes(res.boxes);
         const nowIso = new Date().toISOString();
+        if (!isMountedRef.current) return;
         setLastSyncTime(settingsService.formatLastSyncTime(nowIso));
-        setSyncToast(
-          `Successfully synced ${res.boxes.length} box records for offline use!`,
+        const uploadedNote =
+          outboxRes.syncedCount > 0
+            ? ` Uploaded ${outboxRes.syncedCount} pending record${outboxRes.syncedCount === 1 ? "" : "s"}.`
+            : "";
+        showSyncToast(
+          `Synced ${res.boxes.length} box records & work orders for offline use.${uploadedNote}`,
+          "success",
         );
       } else {
-        setSyncToast("Sync failed: Could not load distribution boxes.");
+        showSyncToast(
+          res.message || "Sync failed: Could not load distribution boxes.",
+          "error",
+        );
       }
     } catch (e: any) {
-      console.error("Sync offline data error:", e);
-      setSyncToast("Sync failed: Server connection unavailable.");
+      console.warn("Sync offline data error:", e?.message || e);
+      if (isMountedRef.current) {
+        showSyncToast("Sync failed: Server connection unavailable.", "error");
+      }
     } finally {
-      setIsSyncing(false);
-      setTimeout(() => setSyncToast(null), 3800);
+      if (isMountedRef.current) {
+        setIsSyncing(false);
+      }
     }
   };
 
-  // Sign Out Handler
-  const handleConfirmLogout = async () => {
-    setShowLogoutModal(false);
-    await authService.logout(user);
-    logout();
-    router.replace("/auth/sign-in" as any);
+  // Sign Out Handler (clears shared-device caches; optionally preserves user-scoped Outbox for re-auth)
+  const handleConfirmLogout = async (preserveOutbox = false) => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await settingsService.clearOfflineUserData({ preserveOutbox });
+      await authService.logout(user);
+      if (isMountedRef.current) {
+        setShowLogoutModal(false);
+      }
+      router.replace("/auth/sign-in");
+    } finally {
+      if (isMountedRef.current) {
+        setIsLoggingOut(false);
+      }
+    }
   };
 
-  const appVersion = Constants.expoConfig?.version || "1.2.0";
+  const appVersion = Constants.expoConfig?.version || "1.0.0";
 
   return (
     <SafeAreaView edges={["top", "left", "right"]} className="flex-1 bg-[#f8fafc]">
@@ -175,13 +264,28 @@ export default function UserProfileScreen() {
 
         {/* Sync Toast Notification */}
         {syncToast && (
-          <View className="bg-emerald-600 rounded-xl py-2.5 px-4 mb-3 flex-row items-center justify-between shadow-sm">
+          <View
+            className={`rounded-xl py-2.5 px-4 mb-3 flex-row items-center justify-between shadow-sm ${
+              syncToast.type === "error" ? "bg-rose-600" : "bg-emerald-600"
+            }`}
+          >
             <View className="flex-row items-center flex-1 mr-2">
-              <Ionicons name="checkmark-circle" size={18} color="#ffffff" />
-              <Text className="text-xs font-poppins-semibold text-white ml-2">
-                {syncToast}
+              <Ionicons
+                name={
+                  syncToast.type === "error"
+                    ? "alert-circle"
+                    : "checkmark-circle"
+                }
+                size={18}
+                color="#ffffff"
+              />
+              <Text className="text-xs font-poppins-semibold text-white ml-2 flex-1">
+                {syncToast.message}
               </Text>
             </View>
+            <TouchableOpacity onPress={() => setSyncToast(null)}>
+              <Ionicons name="close" size={16} color="#ffffff" />
+            </TouchableOpacity>
           </View>
         )}
 
@@ -304,9 +408,11 @@ export default function UserProfileScreen() {
 
               {/* Beep Sound Tone Selector Page Navigation */}
               <TouchableOpacity
-                onPress={() => router.push("/user/scan-sound" as any)}
+                onPress={() => router.push("/user/scan-sound")}
                 activeOpacity={0.7}
-                className="px-4 py-3 bg-slate-50/70 flex-row items-center justify-between active:bg-slate-100"
+                className={`px-4 py-3 bg-slate-50/70 flex-row items-center justify-between active:bg-slate-100 ${
+                  beepOnScan ? "" : "opacity-60"
+                }`}
               >
                 <View className="flex-row items-center flex-1 pr-2">
                   <View className="w-8 h-8 rounded-xl bg-[#4d6029]/10 items-center justify-center mr-3 border border-[#4d6029]/20">
@@ -317,7 +423,7 @@ export default function UserProfileScreen() {
                       Beep Sound Tone
                     </Text>
                     <Text className="text-[10px] font-poppins-medium text-[#64748b] mt-0.5">
-                      Current:{" "}
+                      {beepOnScan ? "Current: " : "Muted · "}
                       <Text className="font-poppins-bold text-[#4d6029]">
                         {currentSoundOption.name}
                       </Text>
@@ -349,10 +455,13 @@ export default function UserProfileScreen() {
                   </View>
                   <View className="flex-1">
                     <Text className="text-xs font-poppins-bold text-[#0f172a]">
-                      Sync Box Data Offline
+                      Sync Box Data & Outbox
                     </Text>
                     <Text className="text-[10px] font-poppins-medium text-[#64748b] mt-0.5">
                       Last updated: {lastSyncTime}
+                      {pendingOutboxCount > 0
+                        ? ` · ${pendingOutboxCount} pending upload`
+                        : ""}
                     </Text>
                   </View>
                 </View>
@@ -385,7 +494,7 @@ export default function UserProfileScreen() {
 
               {/* Change Password */}
               <TouchableOpacity
-                onPress={() => router.push("/user/change-password" as any)}
+                onPress={() => router.push("/user/change-password")}
                 className="p-4 flex-row items-center justify-between border-b border-slate-100 active:bg-slate-50"
                 activeOpacity={0.75}
               >
@@ -448,7 +557,9 @@ export default function UserProfileScreen() {
         transparent
         animationType="fade"
         statusBarTranslucent
-        onRequestClose={() => setShowLogoutModal(false)}
+        onRequestClose={() => {
+          if (!isLoggingOut) setShowLogoutModal(false);
+        }}
       >
         <View className="flex-1 bg-black/60 justify-center px-5">
           <View className="bg-white rounded-3xl p-6 max-w-sm w-full self-center items-center shadow-2xl">
@@ -459,32 +570,99 @@ export default function UserProfileScreen() {
             <Text className="text-base font-poppins-bold text-[#0f172a] text-center">
               Sign Out?
             </Text>
-            <Text className="text-xs font-poppins-regular text-[#64748b] text-center mt-1 mb-5">
+            <Text className="text-xs font-poppins text-[#64748b] text-center mt-1 mb-4">
               Are you sure you want to end your current session? You will need
               to log in again.
             </Text>
 
-            <View className="flex-row gap-3 w-full">
-              <TouchableOpacity
-                onPress={() => setShowLogoutModal(false)}
-                className="flex-1 bg-slate-100 py-3 rounded-xl items-center justify-center"
-                activeOpacity={0.8}
-              >
-                <Text className="text-xs font-poppins-semibold text-[#64748b]">
-                  Cancel
+            {pendingOutboxCount > 0 && (
+              <View className="w-full bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-4 flex-row items-start">
+                <Ionicons
+                  name="warning"
+                  size={16}
+                  color="#d97706"
+                  style={{ marginTop: 1 }}
+                />
+                <Text className="text-[11px] font-poppins-medium text-amber-900 ml-2 flex-1">
+                  You have {pendingOutboxCount} unsynced offline{" "}
+                  {pendingOutboxCount === 1 ? "record" : "records"}. Choose{" "}
+                  <Text className="font-poppins-bold">Keep Queue</Text> if you
+                  are re-signing in to refresh an expired session (saved under
+                  your account only).
                 </Text>
-              </TouchableOpacity>
+              </View>
+            )}
 
-              <TouchableOpacity
-                onPress={handleConfirmLogout}
-                className="flex-1 bg-rose-600 py-3 rounded-xl items-center justify-center shadow-sm"
-                activeOpacity={0.88}
-              >
-                <Text className="text-xs font-poppins-bold text-white">
-                  Sign Out
-                </Text>
-              </TouchableOpacity>
-            </View>
+            {pendingOutboxCount > 0 ? (
+              <View className="w-full gap-2">
+                <TouchableOpacity
+                  onPress={() => handleConfirmLogout(true)}
+                  disabled={isLoggingOut}
+                  className="w-full bg-[#4d6029] py-3 rounded-xl flex-row items-center justify-center shadow-sm"
+                  activeOpacity={0.88}
+                >
+                  {isLoggingOut ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text className="text-xs font-poppins-bold text-white">
+                      Sign Out & Keep Unsynced Queue
+                    </Text>
+                  )}
+                </TouchableOpacity>
+
+                <View className="flex-row gap-2.5 w-full">
+                  <TouchableOpacity
+                    onPress={() => setShowLogoutModal(false)}
+                    disabled={isLoggingOut}
+                    className="flex-1 bg-slate-100 py-3 rounded-xl items-center justify-center"
+                    activeOpacity={0.8}
+                  >
+                    <Text className="text-xs font-poppins-semibold text-[#64748b]">
+                      Cancel
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => handleConfirmLogout(false)}
+                    disabled={isLoggingOut}
+                    className="flex-1 bg-rose-600 py-3 rounded-xl items-center justify-center shadow-sm"
+                    activeOpacity={0.88}
+                  >
+                    <Text className="text-xs font-poppins-bold text-white">
+                      Discard & Sign Out
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <View className="flex-row gap-3 w-full">
+                <TouchableOpacity
+                  onPress={() => setShowLogoutModal(false)}
+                  disabled={isLoggingOut}
+                  className="flex-1 bg-slate-100 py-3 rounded-xl items-center justify-center"
+                  activeOpacity={0.8}
+                >
+                  <Text className="text-xs font-poppins-semibold text-[#64748b]">
+                    Cancel
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => handleConfirmLogout(false)}
+                  disabled={isLoggingOut}
+                  className="flex-1 bg-rose-600 py-3 rounded-xl flex-row items-center justify-center shadow-sm"
+                  activeOpacity={0.88}
+                >
+                  {isLoggingOut ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text className="text-xs font-poppins-bold text-white">
+                      Sign Out
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>

@@ -7,8 +7,16 @@ import { Linking, Platform } from 'react-native';
 const EARTH_RADIUS_METERS = 6371000;
 
 /**
+ * Normalizes legacy Philippine longitudes mistakenly stored as 20..35 instead of 120..135.
+ */
+export function normalizeLongitude(longitude: number): number {
+  if (!Number.isFinite(longitude)) return NaN;
+  return longitude >= 20 && longitude <= 35 ? longitude + 100 : longitude;
+}
+
+/**
  * Calculates geodesic distance between two latitude/longitude points in meters
- * using the Haversine formula.
+ * using the Haversine formula. Returns NaN when any coordinate is invalid.
  */
 export function calculateDistanceInMeters(
   lat1: number,
@@ -17,17 +25,20 @@ export function calculateDistanceInMeters(
   lon2: number
 ): number {
   if (
-    Number.isNaN(lat1) ||
-    Number.isNaN(lon1) ||
-    Number.isNaN(lat2) ||
-    Number.isNaN(lon2)
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lon1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lon2)
   ) {
-    return 0;
+    return NaN;
   }
+
+  const normLon1 = normalizeLongitude(lon1);
+  const normLon2 = normalizeLongitude(lon2);
 
   const toRad = (angle: number) => (angle * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
+  const dLon = toRad(normLon2 - normLon1);
 
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
@@ -44,6 +55,9 @@ export function calculateDistanceInMeters(
  * Formats distance into a clean, human-readable string (e.g. "14 m" or "2.4 km").
  */
 export function formatDistance(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 0) {
+    return 'N/A';
+  }
   if (meters < 1000) {
     return `${Math.round(meters)} m`;
   }
@@ -138,11 +152,11 @@ export function evaluateProximity(
 
 /**
  * Gracefully requests and gets the current device GPS position.
- * Returns { latitude, longitude } or null on timeout/error.
+ * Returns { latitude, longitude, accuracy } or null on timeout/error.
  */
 export async function getCurrentLocationAsync(
   timeoutMs = 5000
-): Promise<{ latitude: number; longitude: number } | null> {
+): Promise<{ latitude: number; longitude: number; accuracy?: number | null } | null> {
   // 1. Web navigator.geolocation fallback
   if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
     try {
@@ -163,6 +177,7 @@ export async function getCurrentLocationAsync(
       return {
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
+        accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
       };
     } catch {
       // Fall through to expo-location or return null
@@ -173,41 +188,53 @@ export async function getCurrentLocationAsync(
   try {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
-      const lastKnown = await Location.getLastKnownPositionAsync().catch(() => null);
-      if (lastKnown && 'coords' in lastKnown) {
-        return {
-          latitude: lastKnown.coords.latitude,
-          longitude: lastKnown.coords.longitude,
-        };
-      }
+      // Never read cached position when permission is denied
       return null;
     }
 
-    // Fast path: try cached last-known position immediately
-    const lastKnown = await Location.getLastKnownPositionAsync().catch(() => null);
+    const MAX_LAST_KNOWN_AGE_MS = 2 * 60 * 1000;
+    const MAX_LAST_KNOWN_ACCURACY_M = 150;
 
+    // Fast path candidate: read cached last-known position (only used if fresh & accurate)
+    const lastKnown = await Location.getLastKnownPositionAsync({
+      maxAge: MAX_LAST_KNOWN_AGE_MS,
+      requiredAccuracy: MAX_LAST_KNOWN_ACCURACY_M,
+    }).catch(() => null);
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
     const locationPromise = Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
 
-    const timeoutPromise = new Promise<null>((resolve) =>
-      setTimeout(() => resolve(null), timeoutMs)
-    );
+    const timeoutPromise = new Promise<null>((resolve) => {
+      timeoutId = setTimeout(() => resolve(null), timeoutMs);
+    });
 
     const result = await Promise.race([locationPromise, timeoutPromise]);
+    if (timeoutId) clearTimeout(timeoutId);
+
     if (result && 'coords' in result) {
       return {
         latitude: result.coords.latitude,
         longitude: result.coords.longitude,
+        accuracy:
+          typeof result.coords.accuracy === 'number' && Number.isFinite(result.coords.accuracy)
+            ? result.coords.accuracy
+            : null,
       };
     }
 
-    // Fallback if current fix took longer than timeout
+    // Fallback if current fix took longer than timeout AND lastKnown is fresh & reasonably accurate
     if (lastKnown && 'coords' in lastKnown) {
-      return {
-        latitude: lastKnown.coords.latitude,
-        longitude: lastKnown.coords.longitude,
-      };
+      const ageMs = typeof lastKnown.timestamp === 'number' ? Date.now() - lastKnown.timestamp : Infinity;
+      const accuracyM = typeof lastKnown.coords.accuracy === 'number' ? lastKnown.coords.accuracy : Infinity;
+      if (ageMs <= MAX_LAST_KNOWN_AGE_MS && accuracyM <= MAX_LAST_KNOWN_ACCURACY_M) {
+        return {
+          latitude: lastKnown.coords.latitude,
+          longitude: lastKnown.coords.longitude,
+          accuracy: Number.isFinite(accuracyM) ? accuracyM : null,
+        };
+      }
     }
   } catch (error) {
     console.warn('GPS coordinates fetch error:', error);
@@ -226,9 +253,9 @@ export async function openGoogleMapsNavigation(
   siteName?: string
 ): Promise<boolean> {
   const lat = Number(latitude);
-  const lon = Number(longitude);
+  const lon = normalizeLongitude(Number(longitude));
 
-  if (!lat || !lon || Number.isNaN(lat) || Number.isNaN(lon)) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat === 0 || lon === 0) {
     return false;
   }
 

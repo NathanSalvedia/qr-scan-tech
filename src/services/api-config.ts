@@ -167,10 +167,17 @@ export const getActiveApiBaseUrl = (): string => {
 /**
  * Universal Fetch wrapper with automatic tunnel bypass headers and persistent auth token injection
  */
-export const apiFetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
+export type ApiFetchOptions = RequestInit & {
+  /** Override the default 12-second request timeout (e.g., for large photo uploads). */
+  timeoutMs?: number;
+};
+
+export const apiFetch = async (url: string, options: ApiFetchOptions = {}): Promise<Response> => {
   await authState.ensureHydrated();
   await loadCustomApiUrl();
   const token = authState.getToken();
+
+  const { timeoutMs, ...fetchOptions } = options;
 
   const activeBase = getActiveApiBaseUrl();
   let targetUrl = url;
@@ -185,7 +192,7 @@ export const apiFetch = async (url: string, options: RequestInit = {}): Promise<
     'X-Client-Platform': Platform.OS,
   };
 
-  const optionHeaders = (options.headers || {}) as Record<string, string>;
+  const optionHeaders = (fetchOptions.headers || {}) as Record<string, string>;
   const hasAuth = Object.keys(optionHeaders).some((k) => k.toLowerCase() === 'authorization');
 
   if (token && !hasAuth) {
@@ -197,5 +204,30 @@ export const apiFetch = async (url: string, options: RequestInit = {}): Promise<
     ...optionHeaders,
   };
 
-  return fetch(targetUrl, { ...options, headers: mergedHeaders });
+  const DEFAULT_TIMEOUT_MS = 12000;
+  const effectiveTimeoutMs =
+    typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  if (controller && !fetchOptions.signal) {
+    timer = setTimeout(() => {
+      controller.abort();
+    }, effectiveTimeoutMs);
+  }
+
+  try {
+    return await fetch(targetUrl, {
+      ...fetchOptions,
+      headers: mergedHeaders,
+      ...(controller && !fetchOptions.signal ? { signal: controller.signal } : {}),
+    });
+  } catch (err: any) {
+    if (err?.name === 'AbortError' && !fetchOptions.signal) {
+      throw new Error('Request timed out. Please check your connection.');
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 };

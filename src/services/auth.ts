@@ -218,7 +218,20 @@ export const authService = {
         },
         body: JSON.stringify({ currentPassword, newPassword }),
       });
-      return await res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        return {
+          success: false,
+          message:
+            data?.message ||
+            data?.error ||
+            `Failed to update password (HTTP ${res.status}).`,
+        };
+      }
+      if (!data) {
+        return { success: false, message: 'Unexpected empty response from server.' };
+      }
+      return data;
     } catch (err: any) {
       return { success: false, message: err.message || 'Network request failed' };
     }

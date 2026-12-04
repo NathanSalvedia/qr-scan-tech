@@ -200,6 +200,7 @@ router.get('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response)
         clientType: c.clientType || 'Residential',
         plan: c.servicePlan || '100 Mbps Fiber Plan',
         status: c.status,
+        signalDbm: c.signalDbm || null,
       }));
 
     const equipList = rawEquipment.map((e) => {
@@ -254,12 +255,15 @@ router.get('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response)
           }
         : null;
 
+    const rawLon = Number(box.longitude);
+    const normalizedLon = rawLon >= 20 && rawLon <= 35 ? rawLon + 100 : rawLon;
+
     return res.json({
       success: true,
       box: {
         ...box,
         latitude: Number(box.latitude),
-        longitude: Number(box.longitude),
+        longitude: normalizedLon,
         activePorts,
         portsUsed: activePorts,
         clientsCount: mappedClients.length,

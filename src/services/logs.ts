@@ -63,6 +63,23 @@ export interface RecordScanPayload {
   scanLongitude?: number | string;
   distanceMeters?: number | null;
   locationVerified?: boolean;
+  gpsAccuracyMeters?: number | null;
+  clientEventId?: string;
+}
+
+/**
+ * Generates an RFC-4122 UUID v4 used as an idempotency key for scan/audit submissions
+ * so offline outbox retries never create duplicate records on flaky networks.
+ */
+export function generateClientEventId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 export interface RecentScanItem {
@@ -98,6 +115,7 @@ export interface RecentScansResponse {
 
 export interface RecordScanResponse {
   success: boolean;
+  deduplicated?: boolean;
   message?: string;
   auditLog?: any;
   status?: number;
@@ -192,6 +210,7 @@ export const logsService = {
         `${API_URL}/logs/scan/${encodeURIComponent(scanRecordId)}/photo`,
         {
           method: 'GET',
+          timeoutMs: 30000,
           headers: {
             'Content-Type': 'application/json',
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -223,13 +242,18 @@ export const logsService = {
   recordScan: async (payload: RecordScanPayload): Promise<RecordScanResponse> => {
     try {
       const token = authState.getToken();
+      const payloadWithId: RecordScanPayload = payload.clientEventId
+        ? payload
+        : { ...payload, clientEventId: generateClientEventId() };
+      const hasPhotoPayload = Boolean(payloadWithId.evidencePhoto);
       const response = await apiFetch(`${API_URL}/logs/scan`, {
         method: 'POST',
+        timeoutMs: hasPhotoPayload ? 45000 : 12000,
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payloadWithId),
       });
 
       const data = await response.json().catch(() => null);
