@@ -17,13 +17,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { authService, getPlatformAccessError } from "@/services/auth";
 import { authState } from "@/services/auth-state";
-import { sendFirebasePhoneOtp } from "@/services/phone-auth";
 
 export default function OtpVerificationScreen() {
   const userEmail = authState.getEmail();
-  const userPhone = authState.getPhone();
   const mode = authState.getMode();
-  const otpType = authState.getOtpType();
 
   const [code, setCode] = useState("");
   const [isInputFocused, setIsInputFocused] = useState(true);
@@ -78,30 +75,16 @@ export default function OtpVerificationScreen() {
     inputRef.current?.focus();
 
     try {
-      if (otpType === "sms") {
-        const phoneToUse = userPhone || authState.getPendingRegistration()?.phone || "";
-        const newConfirmation = await sendFirebasePhoneOtp(phoneToUse);
-        authState.setConfirmationResult(newConfirmation);
-        setResentRecipient(phoneToUse);
+      const res = await authService.resendOtp(userEmail, mode);
+      if (res.success) {
+        setResentRecipient(userEmail);
         setShowResentModal(true);
       } else {
-        const res = await authService.resendOtp(userEmail, mode);
-        if (res.success) {
-          setResentRecipient(userEmail);
-          setShowResentModal(true);
-        } else {
-          setErrorMessage(res.message || res.error || "Failed to resend code.");
-        }
+        setErrorMessage(res.message || res.error || "Failed to resend code.");
       }
     } catch (err: any) {
       console.error("Resend OTP error:", err);
-      let msg = err.message || "Could not connect to server.";
-      if (err.code === "auth/too-many-requests") {
-        msg = "Too many resend attempts. Please wait a moment before trying again.";
-      } else if (err.code === "auth/quota-exceeded") {
-        msg = "Daily SMS quota has been reached.";
-      }
-      setErrorMessage(msg);
+      setErrorMessage(err?.message || "Could not connect to server.");
     }
   };
 
@@ -115,38 +98,26 @@ export default function OtpVerificationScreen() {
     setErrorMessage(null);
 
     try {
-      if (otpType === "sms") {
-        const confirmation = authState.getConfirmationResult();
-        if (!confirmation) {
-          setErrorMessage("SMS verification session not found. Please return to sign up and try again.");
-          setIsVerifying(false);
-          return;
-        }
+      const res = await authService.verifyOtp(userEmail, codeToVerify, mode);
 
-        // 1. Confirm Firebase OTP
-        const userCredential = await confirmation.confirm(codeToVerify);
-        const idToken = await userCredential.user.getIdToken();
-
-        // 2. Complete backend registration & obtain JWT session
-        const pending = authState.getPendingRegistration();
-        const res = await authService.registerWithPhone({
-          firstName: pending?.firstName || "",
-          lastName: pending?.lastName || "",
-          email: pending?.email || userEmail,
-          phone: pending?.phone || userPhone,
-          password: pending?.password || "",
-          idToken,
-        });
-
-        if (!res.success) {
-          setErrorMessage(res.message || res.error || "Registration failed.");
-          setIsVerifying(false);
-          return;
-        }
-
-        authState.clearPendingRegistration();
+      if (!res.success) {
+        setErrorMessage(res.message || res.error || "Invalid verification code.");
         setIsVerifying(false);
+        return;
+      }
 
+      setIsVerifying(false);
+
+      if (mode === "reset") {
+        if (!res.resetToken) {
+          setErrorMessage(
+            "Verification succeeded, but no reset token was returned. Please request a new code."
+          );
+          return;
+        }
+        authState.setResetToken(res.resetToken);
+        router.replace("/auth/reset-password");
+      } else {
         const userRole = res.user?.role?.toLowerCase();
         const platformError = getPlatformAccessError(userRole);
         if (platformError) {
@@ -159,51 +130,11 @@ export default function OtpVerificationScreen() {
         } else {
           router.replace("/user/tabs/dashboard");
         }
-      } else {
-        const res = await authService.verifyOtp(userEmail, codeToVerify, mode);
-
-        if (!res.success) {
-          setErrorMessage(res.message || res.error || "Invalid verification code.");
-          setIsVerifying(false);
-          return;
-        }
-
-        setIsVerifying(false);
-
-        if (mode === "reset") {
-          if (!res.resetToken) {
-            setErrorMessage(
-              "Verification succeeded, but no reset token was returned. Please request a new code."
-            );
-            return;
-          }
-          authState.setResetToken(res.resetToken);
-          router.replace("/auth/reset-password");
-        } else {
-          const userRole = res.user?.role?.toLowerCase();
-          const platformError = getPlatformAccessError(userRole);
-          if (platformError) {
-            authState.logout();
-            setErrorMessage(platformError);
-            return;
-          }
-          if (userRole === "admin") {
-            router.replace("/admin/dashboard");
-          } else {
-            router.replace("/user/tabs/dashboard");
-          }
-        }
       }
     } catch (err: any) {
       console.error("Verification error:", err);
       setIsVerifying(false);
-      let msg = err.message || "An unexpected error occurred.";
-      if (err.code === "auth/invalid-verification-code") {
-        msg = "Incorrect SMS verification code. Please check and try again.";
-      } else if (err.code === "auth/code-expired") {
-        msg = "This verification code has expired. Please request a new one.";
-      }
-      setErrorMessage(msg);
+      setErrorMessage(err?.message || "An unexpected error occurred.");
     }
   };
 
@@ -268,11 +199,9 @@ export default function OtpVerificationScreen() {
                   <View style={styles.iconBadgeInner}>
                     <MaterialCommunityIcons
                       name={
-                        otpType === "sms"
-                          ? "cellphone-check"
-                          : mode === "reset"
-                            ? "lock-reset"
-                            : "email-check-outline"
+                        mode === "reset"
+                          ? "lock-reset"
+                          : "email-check-outline"
                       }
                       size={28}
                       color="#ffffff"
@@ -289,29 +218,17 @@ export default function OtpVerificationScreen() {
 
               {/* Main Titles */}
               <Text style={styles.titleText}>
-                {otpType === "sms"
-                  ? "Verify Your Phone"
-                  : mode === "reset"
-                    ? "Reset Password"
-                    : "Verify Your Email"}
+                {mode === "reset" ? "Reset Password" : "Verify Your Email"}
               </Text>
 
               <Text style={styles.subtitleText}>
-                {otpType === "sms"
-                  ? "Enter the 6-digit verification code sent via SMS to"
-                  : "Enter the 6-digit verification code sent to"}
+                Enter the 6-digit verification code sent to
               </Text>
 
               {/* Address / Contact Pill Badge */}
               <View style={styles.emailPill}>
-                <Ionicons
-                  name={otpType === "sms" ? "call" : "mail"}
-                  size={13}
-                  color="#4d6029"
-                />
-                <Text style={styles.emailPillText}>
-                  {otpType === "sms" ? (userPhone || "your phone") : userEmail}
-                </Text>
+                <Ionicons name="mail" size={13} color="#4d6029" />
+                <Text style={styles.emailPillText}>{userEmail}</Text>
               </View>
             </View>
 
@@ -482,17 +399,13 @@ export default function OtpVerificationScreen() {
 
             {/* Subtitle / Description */}
             <Text className="text-xs font-poppins text-[#64748b] text-center mb-4 leading-relaxed px-2">
-              A new 6-digit verification code has been dispatched. Please check your inbox or messages.
+              A new 6-digit verification code has been dispatched. Please check your inbox and spam folder.
             </Text>
 
             {/* Recipient Pill */}
             {Boolean(resentRecipient) && (
               <View className="w-full bg-slate-50 border border-slate-200/80 rounded-2xl p-3 mb-5 flex-row items-center justify-center">
-                <Ionicons
-                  name={otpType === "sms" ? "phone-portrait" : "mail"}
-                  size={16}
-                  color="#4d6029"
-                />
+                <Ionicons name="mail" size={16} color="#4d6029" />
                 <Text
                   className="text-xs font-poppins-bold text-[#0f172a] ml-2 shrink"
                   numberOfLines={1}

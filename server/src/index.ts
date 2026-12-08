@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
+import { sql } from 'drizzle-orm';
 import authRouter from './routes/auth.js';
 import dashboardRouter from './routes/dashboard.js';
 import boxesRouter from './routes/boxes.js';
@@ -10,6 +11,7 @@ import logsRouter from './routes/logs.js';
 import settingsRouter from './routes/settings.js';
 import subscribersRouter from './routes/subscribers.js';
 import { getJwtSecret } from './middleware/auth.js';
+import { db, syncNeonToLocal } from './db/index.js';
 
 // Load environment variables from root .env
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
@@ -23,15 +25,76 @@ if (configuredJwtSecret.length < 32 || configuredJwtSecret === 'secret') {
 }
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
-import { sql } from 'drizzle-orm';
-import { db, syncNeonToLocal } from './db/index.js';
+const isProductionEnv =
+  process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
 
-// Middlewares
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+const buildAllowedOrigins = (): Set<string> => {
+  const origins = new Set<string>([
+    'https://qr-scan-tech.vercel.app',
+  ]);
+  if (process.env.VERCEL_URL) {
+    origins.add(`https://${process.env.VERCEL_URL}`);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    origins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  }
+  if (process.env.ALLOWED_ORIGINS) {
+    for (const raw of process.env.ALLOWED_ORIGINS.split(',')) {
+      const trimmed = raw.trim().replace(/\/+$/, '');
+      if (trimmed) origins.add(trimmed);
+    }
+  }
+  return origins;
+};
+
+const allowedOrigins = buildAllowedOrigins();
+const DEV_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/i;
+
+// Security Headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
+// Origin-restricted CORS (allows mobile native clients without an Origin header)
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.has(normalized)) {
+        return callback(null, true);
+      }
+      if (!isProductionEnv && DEV_ORIGIN_REGEX.test(normalized)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Client-Platform',
+      'Bypass-Tunnel-Reminder',
+    ],
+  })
+);
+
+// Route-scoped JSON limits: 10mb ONLY on /api/logs (for base64 field audit photos), 512kb everywhere else
+const standardJsonParser = express.json({ limit: '512kb' });
+const largeLogJsonParser = express.json({ limit: '10mb' });
+
+app.use('/api/logs', largeLogJsonParser);
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/logs')) return next();
+  return standardJsonParser(req, res, next);
+});
 
 // Automatically mirror Neon -> Local PostgreSQL after any write operation (POST / PUT / PATCH / DELETE)
 if (!process.env.VERCEL) {
@@ -86,7 +149,6 @@ app.get('/api/health', handleHealthCheck);
 if (!process.env.VERCEL) {
   app.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`🚀 Backend server is running on http://localhost:${PORT}`);
-    console.log(`🌐 Network URL: http://192.168.111.16:${PORT}`);
     console.log(`🔐 Auth API: http://localhost:${PORT}/api/auth`);
     console.log(`📊 Dashboard API: http://localhost:${PORT}/api/dashboard`);
     console.log(`📦 Boxes API: http://localhost:${PORT}/api/boxes`);

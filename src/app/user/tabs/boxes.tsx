@@ -58,25 +58,39 @@ export default function UserBoxesScreen() {
     .toUpperCase();
   const currentParamKey = `${rawTabParam}|${rawFilterParam}`;
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
-    rawTabParam === "ALL_BOXES" ? "ALL_BOXES" : "MY_SCANS",
-  );
-  const [activeFilter, setActiveFilter] = useState<BoxFilter>(() =>
-    VALID_FILTERS.has(rawFilterParam as BoxFilter)
-      ? (rawFilterParam as BoxFilter)
-      : "ALL",
-  );
-  const [appliedParamKey, setAppliedParamKey] = useState(currentParamKey);
+  const [userSelection, setUserSelection] = useState<{
+    paramKey: string;
+    tab?: ActiveTab;
+    filter?: BoxFilter;
+  }>({ paramKey: currentParamKey });
 
-  if (currentParamKey !== appliedParamKey) {
-    setAppliedParamKey(currentParamKey);
-    if (rawTabParam === "ALL_BOXES" || rawTabParam === "MY_SCANS") {
-      setActiveTab(rawTabParam);
-    }
-    if (VALID_FILTERS.has(rawFilterParam as BoxFilter)) {
-      setActiveFilter(rawFilterParam as BoxFilter);
-    }
-  }
+  const activeTab: ActiveTab =
+    userSelection.paramKey === currentParamKey && userSelection.tab
+      ? userSelection.tab
+      : rawTabParam === "ALL_BOXES"
+        ? "ALL_BOXES"
+        : "MY_SCANS";
+
+  const activeFilter: BoxFilter =
+    userSelection.paramKey === currentParamKey && userSelection.filter
+      ? userSelection.filter
+      : VALID_FILTERS.has(rawFilterParam as BoxFilter)
+        ? (rawFilterParam as BoxFilter)
+        : "ALL";
+
+  const setActiveTab = (nextTab: ActiveTab) =>
+    setUserSelection((prev) => ({
+      paramKey: currentParamKey,
+      filter: prev.paramKey === currentParamKey ? prev.filter : undefined,
+      tab: nextTab,
+    }));
+
+  const setActiveFilter = (nextFilter: BoxFilter) =>
+    setUserSelection((prev) => ({
+      paramKey: currentParamKey,
+      tab: prev.paramKey === currentParamKey ? prev.tab : undefined,
+      filter: nextFilter,
+    }));
 
   const [scans, setScans] = useState<RecentScanItem[]>([]);
   const [allBoxes, setAllBoxes] = useState<DistributionBox[]>([]);

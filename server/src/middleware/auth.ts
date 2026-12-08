@@ -1,10 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { eq } from 'drizzle-orm';
+import { db, ensureSecuritySchema } from '../db/index.js';
+import { users } from '../db/schema.js';
 
 export interface AuthUserPayload {
   id: string;
   email: string;
   role: 'user' | 'admin';
+  tv?: number;
+  iat?: number;
 }
 
 // Extend Express Request interface to include user
@@ -28,9 +33,10 @@ export function getJwtSecret(): string {
 
 /**
  * 1. requireAuth Middleware
- * Verifies JWT token from Authorization header (Bearer <token>)
+ * Verifies JWT token from Authorization header (Bearer <token>),
+ * checks live user activation status, and enforces integer `token_version` revocation.
  */
-export const requireAuth = (
+export const requireAuth = async (
   req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
@@ -57,15 +63,67 @@ export const requireAuth = (
     });
   }
 
+  let decoded: AuthUserPayload;
   try {
-    const decoded = jwt.verify(token, jwtSecret) as AuthUserPayload;
-
-    req.user = decoded;
-    next();
+    decoded = jwt.verify(token, jwtSecret) as AuthUserPayload;
   } catch {
     return res.status(401).json({
       success: false,
       message: 'Invalid or expired token. Please log in again.',
+    });
+  }
+
+  if (!decoded?.id) {
+    return res.status(401).json({
+      success: false,
+      message: 'Invalid session token. Please log in again.',
+    });
+  }
+
+  try {
+    await ensureSecuritySchema();
+    const [dbUser] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        role: users.role,
+        isActive: users.isActive,
+        tokenVersion: users.tokenVersion,
+      })
+      .from(users)
+      .where(eq(users.id, decoded.id))
+      .limit(1);
+
+    if (!dbUser || !dbUser.isActive) {
+      return res.status(401).json({
+        success: false,
+        code: 'ACCOUNT_INACTIVE',
+        message: 'Your account is inactive or no longer authorized. Please contact an administrator.',
+      });
+    }
+
+    const tokenTv = typeof decoded.tv === 'number' ? decoded.tv : 0;
+    if (tokenTv !== dbUser.tokenVersion) {
+      return res.status(401).json({
+        success: false,
+        code: 'TOKEN_REVOKED',
+        message: 'Your session has been signed out or expired. Please log in again.',
+      });
+    }
+
+    req.user = {
+      id: dbUser.id,
+      email: dbUser.email,
+      role: dbUser.role,
+      tv: dbUser.tokenVersion,
+      iat: decoded.iat,
+    };
+    next();
+  } catch (err: any) {
+    console.error('[Auth] Session verification error:', err?.message || err);
+    return res.status(503).json({
+      success: false,
+      message: 'Unable to verify session right now. Please try again.',
     });
   }
 };

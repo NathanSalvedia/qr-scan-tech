@@ -222,7 +222,7 @@ export default function UserDashboardScreen() {
   const fetchDashboard = useCallback(async () => {
     const [boxesRes, scansRes, outboxItemsList] = await Promise.all([
       boxService.getAll(),
-      logsService.getMyRecentScans(5),
+      logsService.getMyRecentScans(20),
       settingsService.getOutboxItems(),
     ]);
 
@@ -1093,21 +1093,31 @@ export default function UserDashboardScreen() {
                         timeZone: "Asia/Manila",
                       });
                   const isItemRetrying = retryingItemId === item.id;
+                  const isConflict = item.status === "FAILED_CONFLICT";
                   const hasError = Boolean(item.lastError);
                   return (
                     <View
                       key={item.id}
                       className={`p-3 mb-2 rounded-xl border ${
-                        hasError
+                        isConflict || hasError
                           ? "bg-rose-50/60 border-rose-200/90"
                           : "bg-slate-50 border-slate-200/70"
                       }`}
                     >
                       <View className="flex-row items-center justify-between">
                         <View className="flex-1 mr-2">
-                          <Text className="text-xs font-poppins-bold text-[#0f172a]">
-                            {item.title || item.type}
-                          </Text>
+                          <View className="flex-row items-center gap-1.5 flex-wrap">
+                            <Text className="text-xs font-poppins-bold text-[#0f172a]">
+                              {item.title || item.type}
+                            </Text>
+                            {isConflict && (
+                              <View className="px-1.5 py-0.5 rounded bg-rose-100 border border-rose-300">
+                                <Text className="text-[9px] font-poppins-bold text-rose-700 uppercase">
+                                  Conflict
+                                </Text>
+                              </View>
+                            )}
+                          </View>
                           <Text className="text-[10px] font-poppins text-slate-500 mt-0.5">
                             Queued: {queuedLabel}
                             {item.retryCount && item.retryCount > 0

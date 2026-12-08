@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
-import { db, withDbRetry } from '../db/index.js';
+import { db, ensureSecuritySchema, withDbRetry } from '../db/index.js';
 import { subscribers, clientConnections } from '../db/schema.js';
-import { eq, or, ilike, sql, desc } from 'drizzle-orm';
+import { eq, sql, desc } from 'drizzle-orm';
 import { requireAuth, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
 
 const router = Router();
@@ -45,6 +45,8 @@ export function format10DigitAccount(seqNumber: number, branchCode: string = '08
 // =========================================================================
 router.get('/next-account', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    await ensureSecuritySchema();
+
     let nextAcc = '';
     let isUnique = false;
     let attempts = 0;
@@ -114,6 +116,7 @@ router.get('/lookup/:accountNumber', requireAuth, async (req: AuthenticatedReque
     );
 
     if (sub) {
+      const isAdmin = req.user?.role === 'admin';
       return res.json({
         success: true,
         matched: true,
@@ -126,7 +129,7 @@ router.get('/lookup/:accountNumber', requireAuth, async (req: AuthenticatedReque
           category: sub.subscriberType,
           servicePlan: sub.servicePlan,
           plan: sub.servicePlan,
-          contactNumber: sub.contactNumber,
+          ...(isAdmin ? { contactNumber: sub.contactNumber } : {}),
           address: sub.address,
           status: sub.status,
           assignedBoxId: sub.assignedBoxId,
@@ -170,7 +173,7 @@ router.get('/lookup/:accountNumber', requireAuth, async (req: AuthenticatedReque
     });
   } catch (error: any) {
     console.error('Error looking up subscriber:', error);
-    return res.status(500).json({ success: false, message: error.message || 'Lookup failed.' });
+    return res.status(500).json({ success: false, message: 'Subscriber lookup failed.' });
   }
 });
 
@@ -181,9 +184,17 @@ router.get('/lookup/:accountNumber', requireAuth, async (req: AuthenticatedReque
 router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { search, status } = req.query;
+    const isAdmin = req.user?.role === 'admin';
 
+    // Technicians only need pending installation work orders (avoid exposing full active PII directory)
     let allSubs = await withDbRetry(() =>
-      db.select().from(subscribers).orderBy(desc(subscribers.createdAt))
+      isAdmin
+        ? db.select().from(subscribers).orderBy(desc(subscribers.createdAt))
+        : db
+            .select()
+            .from(subscribers)
+            .where(eq(subscribers.status, 'PENDING_PROVISIONING'))
+            .orderBy(desc(subscribers.createdAt))
     );
 
     if (search && typeof search === 'string') {
@@ -198,7 +209,7 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
       );
     }
 
-    if (status && typeof status === 'string') {
+    if (isAdmin && status && typeof status === 'string') {
       allSubs = allSubs.filter((s) => s.status === status);
     }
 
@@ -213,7 +224,7 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
         subscriberType: s.subscriberType,
         plan: s.servicePlan,
         servicePlan: s.servicePlan,
-        contactNumber: s.contactNumber,
+        ...(isAdmin ? { contactNumber: s.contactNumber } : {}),
         address: s.address,
         status: s.status,
         assignedBoxId: s.assignedBoxId,
@@ -222,7 +233,7 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
     });
   } catch (error: any) {
     console.error('Error listing subscribers:', error);
-    return res.status(500).json({ success: false, message: error.message || 'Failed to list subscribers.' });
+    return res.status(500).json({ success: false, message: 'Failed to list subscribers.' });
   }
 });
 
@@ -241,6 +252,36 @@ router.post('/', requireAuth, requireRole('admin'), async (req: AuthenticatedReq
     const cleanName = String(customerName).trim();
     const cleanType = subscriberType || 'Residential';
     const cleanPlan = servicePlan || '200 Mbps Fiber Pro';
+    const cleanEmail = email ? String(email).trim() : null;
+
+    // Never overwrite an already-ACTIVE subscriber or an actively connected port assignment
+    const [existingSub, existingConn] = await withDbRetry(() =>
+      Promise.all([
+        db
+          .select({ id: subscribers.id, status: subscribers.status, assignedBoxId: subscribers.assignedBoxId })
+          .from(subscribers)
+          .where(eq(subscribers.accountNumber, cleanAcc))
+          .limit(1)
+          .then((rows) => rows[0]),
+        db
+          .select({ id: clientConnections.id, status: clientConnections.status })
+          .from(clientConnections)
+          .where(eq(clientConnections.accountNumber, cleanAcc))
+          .limit(1)
+          .then((rows) => rows[0]),
+      ])
+    );
+
+    if (
+      existingSub?.status === 'ACTIVE' ||
+      existingConn?.status === 'CONNECTED' ||
+      existingConn?.status === 'ACTIVE'
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: 'Account number is already assigned to an active subscriber and cannot be reset.',
+      });
+    }
 
     const [newSub] = await withDbRetry(async () => {
       await db.execute(sql`
@@ -248,7 +289,7 @@ router.post('/', requireAuth, requireRole('admin'), async (req: AuthenticatedReq
           account_number, customer_name, subscriber_type, service_plan, contact_number, email, address, status, assigned_box_id, assigned_port
         )
         VALUES (
-          ${cleanAcc}, ${cleanName}, ${cleanType}, ${cleanPlan}, ${contactNumber || null}, ${email || null}, ${address || null}, 'PENDING_PROVISIONING', NULL, NULL
+          ${cleanAcc}, ${cleanName}, ${cleanType}, ${cleanPlan}, ${contactNumber || null}, ${cleanEmail}, ${address || null}, 'PENDING_PROVISIONING', NULL, NULL
         )
         ON CONFLICT (account_number) DO UPDATE
         SET
@@ -256,11 +297,13 @@ router.post('/', requireAuth, requireRole('admin'), async (req: AuthenticatedReq
           subscriber_type = EXCLUDED.subscriber_type,
           service_plan = EXCLUDED.service_plan,
           contact_number = COALESCE(EXCLUDED.contact_number, subscribers.contact_number),
+          email = COALESCE(EXCLUDED.email, subscribers.email),
           address = COALESCE(EXCLUDED.address, subscribers.address),
           status = 'PENDING_PROVISIONING',
           assigned_box_id = NULL,
           assigned_port = NULL,
-          updated_at = NOW();
+          updated_at = NOW()
+        WHERE subscribers.status <> 'ACTIVE';
       `);
       return db
         .select()
@@ -269,6 +312,13 @@ router.post('/', requireAuth, requireRole('admin'), async (req: AuthenticatedReq
         .limit(1);
     });
 
+    if (newSub?.status === 'ACTIVE') {
+      return res.status(409).json({
+        success: false,
+        message: 'Account number is already assigned to an active subscriber and cannot be reset.',
+      });
+    }
+
     return res.json({
       success: true,
       message: 'Subscriber queued as Pending Work Order successfully.',
@@ -276,7 +326,7 @@ router.post('/', requireAuth, requireRole('admin'), async (req: AuthenticatedReq
     });
   } catch (error: any) {
     console.error('Error creating subscriber:', error);
-    return res.status(500).json({ success: false, message: error.message || 'Failed to create subscriber.' });
+    return res.status(500).json({ success: false, message: 'Failed to create subscriber.' });
   }
 });
 

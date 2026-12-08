@@ -95,7 +95,7 @@ export default function ForgotPasswordScreen() {
                 Forgot Password?
               </Text>
               <Text className="text-[#64748b] text-sm mt-2 font-poppins-medium text-center px-2 leading-5">
-                Enter the email associated with your account and we&apos;ll send you a link to reset your password.
+                Enter the email associated with your account and we&apos;ll send you a 6-digit verification code to reset your password.
               </Text>
             </View>
 

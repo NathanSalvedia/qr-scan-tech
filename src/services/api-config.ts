@@ -15,6 +15,12 @@ export const normalizeApiUrl = (rawUrl: string): string => {
 };
 
 export const loadCustomApiUrl = async (): Promise<string | null> => {
+  // Never allow custom API URL overrides in production builds
+  if (!__DEV__) {
+    memoryCustomApiUrl = null;
+    isStorageLoaded = true;
+    return null;
+  }
   if (isStorageLoaded) return memoryCustomApiUrl;
   try {
     const saved = await AsyncStorage.getItem(STORAGE_KEY_CUSTOM_API_URL);
@@ -39,10 +45,13 @@ export const loadCustomApiUrl = async (): Promise<string | null> => {
   return memoryCustomApiUrl;
 };
 
-// Eager initialization on app launch
-loadCustomApiUrl();
+// Eager initialization on app launch (dev builds only)
+if (__DEV__) {
+  loadCustomApiUrl();
+}
 
 export const setCustomApiUrl = async (url: string | null): Promise<void> => {
+  if (!__DEV__) return;
   try {
     if (url && url.trim()) {
       const cleanUrl = normalizeApiUrl(url);
@@ -58,6 +67,7 @@ export const setCustomApiUrl = async (url: string | null): Promise<void> => {
 };
 
 export const getCustomApiUrl = (): string | null => {
+  if (!__DEV__) return null;
   return memoryCustomApiUrl;
 };
 
@@ -142,8 +152,8 @@ export const getApiBaseUrl = (): string => {
     return DEFAULT_REMOTE_URL;
   }
 
-  // 3. Physical Android device fallback (Standalone APK)
-  if (Platform.OS === 'android') {
+  // 3. Standalone mobile builds fallback (Android APK & iOS IPA)
+  if (Platform.OS === 'android' || Platform.OS === 'ios') {
     return DEFAULT_REMOTE_URL;
   }
 
@@ -217,11 +227,33 @@ export const apiFetch = async (url: string, options: ApiFetchOptions = {}): Prom
   }
 
   try {
-    return await fetch(targetUrl, {
+    const response = await fetch(targetUrl, {
       ...fetchOptions,
       headers: mergedHeaders,
       ...(controller && !fetchOptions.signal ? { signal: controller.signal } : {}),
     });
+
+    // Global 401 session-expiry handler: if an authenticated API call returns 401
+    // (revoked tokenVersion, deactivated user, or expired JWT), clear stale session
+    // while preserving any unsynced offline outbox records.
+    if (response.status === 401 && token) {
+      const normalizedPath = targetUrl.toLowerCase();
+      const isCredentialCheckEndpoint =
+        normalizedPath.includes('/auth/login') ||
+        normalizedPath.includes('/auth/register') ||
+        normalizedPath.includes('/auth/verify-otp') ||
+        normalizedPath.includes('/auth/forgot-password') ||
+        normalizedPath.includes('/auth/reset-password') ||
+        normalizedPath.includes('/auth/change-password') ||
+        normalizedPath.includes('/auth/profile') ||
+        normalizedPath.includes('/auth/logout');
+
+      if (!isCredentialCheckEndpoint) {
+        authState.logout();
+      }
+    }
+
+    return response;
   } catch (err: any) {
     if (err?.name === 'AbortError' && !fetchOptions.signal) {
       throw new Error('Request timed out. Please check your connection.');

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 
 export interface AuthUser {
   id: string | number;
@@ -19,13 +20,54 @@ const STORAGE_KEYS = {
   TOKEN: 'qr_auth_token',
 };
 
+const isNativePlatform = Platform.OS !== 'web';
+
+async function readStoredToken(): Promise<string | null> {
+  if (!isNativePlatform) {
+    return AsyncStorage.getItem(STORAGE_KEYS.TOKEN);
+  }
+  try {
+    const secureToken = await SecureStore.getItemAsync(STORAGE_KEYS.TOKEN);
+    if (secureToken) return secureToken;
+
+    // Seamless one-time migration from legacy plaintext AsyncStorage -> hardware-backed SecureStore
+    const legacyToken = await AsyncStorage.getItem(STORAGE_KEYS.TOKEN);
+    if (legacyToken) {
+      await SecureStore.setItemAsync(STORAGE_KEYS.TOKEN, legacyToken);
+      await AsyncStorage.removeItem(STORAGE_KEYS.TOKEN).catch(() => {});
+      return legacyToken;
+    }
+    return null;
+  } catch {
+    return AsyncStorage.getItem(STORAGE_KEYS.TOKEN);
+  }
+}
+
+async function writeStoredToken(token: string): Promise<void> {
+  if (!isNativePlatform) {
+    await AsyncStorage.setItem(STORAGE_KEYS.TOKEN, token);
+    return;
+  }
+  try {
+    await SecureStore.setItemAsync(STORAGE_KEYS.TOKEN, token);
+    // Ensure no legacy plaintext copy remains in AsyncStorage
+    await AsyncStorage.removeItem(STORAGE_KEYS.TOKEN).catch(() => {});
+  } catch {
+    await AsyncStorage.setItem(STORAGE_KEYS.TOKEN, token);
+  }
+}
+
+async function deleteStoredToken(): Promise<void> {
+  await AsyncStorage.removeItem(STORAGE_KEYS.TOKEN).catch(() => {});
+  if (isNativePlatform) {
+    await SecureStore.deleteItemAsync(STORAGE_KEYS.TOKEN).catch(() => {});
+  }
+}
+
 class AuthStateManager {
   private email: string = '';
   private phone: string = '';
   private mode: 'verification' | 'reset' = 'verification';
-  private otpType: 'sms' | 'email' = 'email';
-  private confirmationResult: any = null;
-  private pendingRegistration: any = null;
   private resetToken: string | null = null;
   private user: AuthUser | null = null;
   private token: string | null = null;
@@ -55,9 +97,9 @@ class AuthStateManager {
 
   private async initStorage(): Promise<void> {
     try {
-      const [[, userVal], [, tokenVal]] = await AsyncStorage.multiGet([
-        STORAGE_KEYS.USER,
-        STORAGE_KEYS.TOKEN,
+      const [userVal, tokenVal] = await Promise.all([
+        AsyncStorage.getItem(STORAGE_KEYS.USER),
+        readStoredToken(),
       ]);
 
       if (tokenVal && tokenVal !== this.token) {
@@ -90,11 +132,10 @@ class AuthStateManager {
   }
 
   // OTP flow helpers
-  setAuthTarget(email: string, mode: 'verification' | 'reset' = 'verification', phone = '', otpType: 'sms' | 'email' = 'email') {
+  setAuthTarget(email: string, mode: 'verification' | 'reset' = 'verification', phone = '') {
     this.email = email.trim().toLowerCase();
     this.phone = phone.trim();
     this.mode = mode;
-    this.otpType = otpType;
     this.resetToken = null;
   }
 
@@ -110,38 +151,8 @@ class AuthStateManager {
     this.resetToken = null;
   }
 
-  setPendingRegistration(data: any, confirmationResult: any) {
-    this.pendingRegistration = data;
-    this.confirmationResult = confirmationResult;
-    this.email = data.email?.trim().toLowerCase() || '';
-    this.phone = data.phone?.trim() || '';
-    this.mode = 'verification';
-    this.otpType = 'sms';
-  }
-
-  setConfirmationResult(confirmationResult: any) {
-    this.confirmationResult = confirmationResult;
-  }
-
-  clearPendingRegistration() {
-    this.pendingRegistration = null;
-    this.confirmationResult = null;
-  }
-
-  getPendingRegistration() {
-    return this.pendingRegistration;
-  }
-
-  getConfirmationResult() {
-    return this.confirmationResult;
-  }
-
   getPhone(): string {
     return this.phone;
-  }
-
-  getOtpType(): 'sms' | 'email' {
-    return this.otpType;
   }
 
   getEmail(): string {
@@ -159,12 +170,10 @@ class AuthStateManager {
       this.token = token;
     }
 
-    // Persist session
+    // Persist session (JWT encrypted in SecureStore on native, localStorage on web)
     if (user && this.token) {
-      AsyncStorage.multiSet([
-        [STORAGE_KEYS.USER, JSON.stringify(user)],
-        [STORAGE_KEYS.TOKEN, this.token],
-      ]).catch(() => {});
+      AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(user)).catch(() => {});
+      writeStoredToken(this.token).catch(() => {});
 
       if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
         try {
@@ -209,7 +218,8 @@ class AuthStateManager {
   }
 
   private clearPersisted() {
-    AsyncStorage.multiRemove([STORAGE_KEYS.USER, STORAGE_KEYS.TOKEN]).catch(() => {});
+    AsyncStorage.removeItem(STORAGE_KEYS.USER).catch(() => {});
+    deleteStoredToken().catch(() => {});
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
       try {
         window.localStorage.removeItem(STORAGE_KEYS.USER);

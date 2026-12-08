@@ -105,16 +105,23 @@ export default function SettingsScreen() {
     setErrorMessage(null);
     setSaveSuccessMessage(null);
 
+    const activeUserCheck = user || authState.getUser();
+    const isEmailChanging =
+      Boolean(adminEmail.trim()) &&
+      adminEmail.trim().toLowerCase() !== activeUserCheck?.email?.toLowerCase();
+
     // Validation
-    if (newPassword && !currentPassword) {
-      const err = 'Current password is required to set a new password.';
+    if ((newPassword || isEmailChanging) && !currentPassword) {
+      const err = newPassword
+        ? 'Current password is required to set a new password.'
+        : 'Current password is required to change your administrator email.';
       setErrorMessage(err);
       if (!isWeb) Alert.alert('Error', err);
       return;
     }
 
-    if (newPassword && newPassword.length < 6) {
-      const err = 'New password must be at least 6 characters.';
+    if (newPassword && (newPassword.length < 8 || newPassword.length > 64)) {
+      const err = 'New password must be between 8 and 64 characters.';
       setErrorMessage(err);
       if (!isWeb) Alert.alert('Error', err);
       return;
@@ -155,7 +162,8 @@ export default function SettingsScreen() {
         const profileResult = await settingsService.updateAdminProfile({
           name: adminName.trim(),
           email: adminEmail.trim(),
-          ...(newPassword ? { currentPassword, newPassword } : {}),
+          ...(currentPassword ? { currentPassword } : {}),
+          ...(newPassword ? { newPassword } : {}),
         });
 
         if (!profileResult.success) {
@@ -212,17 +220,23 @@ export default function SettingsScreen() {
     }
 
     setIsSaving(true);
+    setErrorMessage(null);
+    setSaveSuccessMessage(null);
     try {
       const res = await settingsService.resetSystemSettings();
-      confirmReset();
       if (res.success) {
-        setSaveSuccessMessage('System settings have been restored to defaults.');
+        confirmReset();
+        setSaveSuccessMessage('System settings have been restored to defaults on the server.');
         setTimeout(() => setSaveSuccessMessage(null), 4000);
+      } else {
+        const msg = res.message || 'Failed to reset system settings on the server.';
+        setErrorMessage(msg);
+        if (!isWeb) Alert.alert('Reset Failed', msg);
       }
-    } catch {
-      confirmReset();
-      setSaveSuccessMessage('System settings restored to local defaults.');
-      setTimeout(() => setSaveSuccessMessage(null), 4000);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to reset system settings on the server.';
+      setErrorMessage(msg);
+      if (!isWeb) Alert.alert('Reset Failed', msg);
     } finally {
       setIsSaving(false);
     }
@@ -534,20 +548,38 @@ export default function SettingsScreen() {
                       </View>
                     </View>
 
-                    {/* Field Dispatch Mobile Number */}
-                    <View>
-                      <Text className="text-xs font-poppins-semibold text-[#475569] mb-1.5">
-                        Field Dispatch Mobile Number:
-                      </Text>
-                      <View className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center">
-                        <Ionicons name="phone-portrait-outline" size={16} color="#64748b" />
-                        <TextInput
-                          value={mobileDispatch}
-                          onChangeText={setMobileDispatch}
-                          placeholder="+63 917 800 9000"
-                          placeholderTextColor="#94a3b8"
-                          className="flex-1 ml-2.5 text-xs font-poppins-medium text-[#0f172a]"
-                        />
+                    {/* Office Hotline & Field Dispatch Mobile Number */}
+                    <View className="flex-col sm:flex-row gap-4">
+                      <View className="flex-1">
+                        <Text className="text-xs font-poppins-semibold text-[#475569] mb-1.5">
+                          Operations Hotline / Landline:
+                        </Text>
+                        <View className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center">
+                          <Ionicons name="call-outline" size={16} color="#64748b" />
+                          <TextInput
+                            value={hotline}
+                            onChangeText={setHotline}
+                            placeholder="(063) 221-4400"
+                            placeholderTextColor="#94a3b8"
+                            className="flex-1 ml-2.5 text-xs font-poppins-medium text-[#0f172a]"
+                          />
+                        </View>
+                      </View>
+
+                      <View className="flex-1">
+                        <Text className="text-xs font-poppins-semibold text-[#475569] mb-1.5">
+                          Field Dispatch Mobile Number:
+                        </Text>
+                        <View className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex-row items-center">
+                          <Ionicons name="phone-portrait-outline" size={16} color="#64748b" />
+                          <TextInput
+                            value={mobileDispatch}
+                            onChangeText={setMobileDispatch}
+                            placeholder="+63 917 800 9000"
+                            placeholderTextColor="#94a3b8"
+                            className="flex-1 ml-2.5 text-xs font-poppins-medium text-[#0f172a]"
+                          />
+                        </View>
                       </View>
                     </View>
                   </View>

@@ -1,7 +1,7 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useState, useRef } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -19,17 +19,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { authService } from "@/services/auth";
 import { authState } from "@/services/auth-state";
-import { formatToE164, sendFirebasePhoneOtp } from "@/services/phone-auth";
-import {
-  FirebaseRecaptchaModal,
-  FirebaseRecaptchaRef,
-} from "@/components/firebase-recaptcha-modal";
-
-// Feature flag: Set to true whenever you want to switch to Firebase SMS OTP in the future
-const USE_SMS_OTP = false;
 
 export default function SignUpScreen() {
-  const recaptchaRef = useRef<FirebaseRecaptchaRef>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -56,8 +47,7 @@ export default function SignUpScreen() {
   const [successInfo, setSuccessInfo] = useState<{
     firstName: string;
     target: string;
-    type: "email" | "sms";
-  }>({ firstName: "", target: "", type: "email" });
+  }>({ firstName: "", target: "" });
 
   const handleProceedToOtp = () => {
     setShowSuccessModal(false);
@@ -181,118 +171,68 @@ export default function SignUpScreen() {
         return;
       }
 
-      if (USE_SMS_OTP) {
-        // --- SMS OTP Flow (Preserved for future use) ---
+      // Email OTP registration flow
+      const res = await authService.register({
+        firstName: cleanFirstName,
+        lastName: cleanLastName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        password,
+      });
 
-        const formattedPhone = formatToE164(cleanPhone);
-        const appVerifier = Platform.OS === "web" ? undefined : {
-          type: "recaptcha",
-          verify: async () => {
-            if (recaptchaRef.current) {
-              return await recaptchaRef.current.verify();
-            }
-            return "native-token";
-          },
-          _reset: () => {},
-          render: async () => "0",
-          clear: () => {},
-        };
-
-        const confirmationResult = await sendFirebasePhoneOtp(formattedPhone, appVerifier as any);
-
-        authState.setPendingRegistration(
-          {
-            firstName: cleanFirstName,
-            lastName: cleanLastName,
-            email: cleanEmail,
-            phone: formattedPhone,
-            password,
-          },
-          confirmationResult
-        );
-
-        setSuccessInfo({
-          firstName: cleanFirstName,
-          target: formattedPhone,
-          type: "sms",
-        });
-        setShowSuccessModal(true);
-      } else {
-        // --- Email OTP Flow (Active) ---
-        const res = await authService.register({
-          firstName: cleanFirstName,
-          lastName: cleanLastName,
-          email: cleanEmail,
-          phone: cleanPhone,
-          password,
-        });
-
-        if (!res.success) {
-          setIsLoading(false);
-          const errText = res.message || res.error || "Could not complete registration.";
-          const lower = errText.toLowerCase();
-          if (
-            lower.includes("phone") &&
-            (lower.includes("registered") ||
-              lower.includes("already") ||
-              lower.includes("duplicate") ||
-              lower.includes("exists"))
-          ) {
-            setErrorMsg(errText);
-            setDuplicateModalInfo({
-              type: "phone",
-              title: "Duplicate Phone Number",
-              message: errText,
-              target: cleanPhone,
-            });
-            setShowDuplicateModal(true);
-            return;
-          }
-          if (
-            lower.includes("email") &&
-            (lower.includes("registered") ||
-              lower.includes("already") ||
-              lower.includes("duplicate") ||
-              lower.includes("exists"))
-          ) {
-            setErrorMsg(errText);
-            setDuplicateModalInfo({
-              type: "email",
-              title: "Account Exists",
-              message: errText,
-              target: cleanEmail,
-            });
-            setShowDuplicateModal(true);
-            return;
-          }
-          showAlert("Registration Failed", errText);
+      if (!res.success) {
+        setIsLoading(false);
+        const errText = res.message || res.error || "Could not complete registration.";
+        const lower = errText.toLowerCase();
+        if (
+          lower.includes("phone") &&
+          (lower.includes("registered") ||
+            lower.includes("already") ||
+            lower.includes("duplicate") ||
+            lower.includes("exists"))
+        ) {
+          setErrorMsg(errText);
+          setDuplicateModalInfo({
+            type: "phone",
+            title: "Duplicate Phone Number",
+            message: errText,
+            target: cleanPhone,
+          });
+          setShowDuplicateModal(true);
           return;
         }
-
-        authState.setAuthTarget(cleanEmail, "verification", cleanPhone, "email");
-
-        setSuccessInfo({
-          firstName: cleanFirstName,
-          target: cleanEmail,
-          type: "email",
-        });
-        setShowSuccessModal(true);
+        if (
+          lower.includes("email") &&
+          (lower.includes("registered") ||
+            lower.includes("already") ||
+            lower.includes("duplicate") ||
+            lower.includes("exists"))
+        ) {
+          setErrorMsg(errText);
+          setDuplicateModalInfo({
+            type: "email",
+            title: "Account Exists",
+            message: errText,
+            target: cleanEmail,
+          });
+          setShowDuplicateModal(true);
+          return;
+        }
+        showAlert("Registration Failed", errText);
+        return;
       }
+
+      authState.setAuthTarget(cleanEmail, "verification", cleanPhone);
+
+      setSuccessInfo({
+        firstName: cleanFirstName,
+        target: cleanEmail,
+      });
+      setShowSuccessModal(true);
     } catch (err: any) {
-      console.error("Firebase Phone Auth error:", err);
-      let message = err.message || "Failed to send SMS verification code.";
-      if (err.code === "auth/invalid-phone-number") {
-        message = "Invalid phone number format. Please check your mobile number (e.g. 09171234567).";
-      } else if (err.code === "auth/quota-exceeded") {
-        message = "Daily SMS quota has been reached. Please try again later or use a Firebase test number.";
-      } else if (err.code === "auth/billing-not-enabled") {
-        message = "Live SMS requires a billing account in Firebase. Add your number under 'Phone numbers for testing' in Firebase Console for free instant testing, or upgrade to Blaze.";
-      } else if (err.code === "auth/too-many-requests") {
-        message = "Too many attempts. Please wait a few moments before trying again.";
-      } else if (err.code === "auth/captcha-check-failed") {
-        message = "Security verification failed. Please try again.";
-      }
-      showAlert("SMS Verification Failed", message);
+      console.error("Registration error:", err);
+      const message = err?.message || "Could not complete registration. Please try again.";
+      showAlert("Registration Failed", message);
     } finally {
       setIsLoading(false);
     }
@@ -301,7 +241,6 @@ export default function SignUpScreen() {
   return (
     <SafeAreaView className="flex-1 bg-[#f0f3f6]">
       <StatusBar style={showSuccessModal ? "light" : "dark"} />
-      <FirebaseRecaptchaModal ref={recaptchaRef} />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         className="flex-1"
@@ -651,7 +590,9 @@ export default function SignUpScreen() {
               activeOpacity={0.7}
             >
               <Text className="text-xs font-poppins-semibold text-[#64748b]">
-                Change Phone Number
+                {duplicateModalInfo.type === "email"
+                  ? "Use Different Email"
+                  : "Change Phone Number"}
               </Text>
             </TouchableOpacity>
           </View>
@@ -699,14 +640,13 @@ export default function SignUpScreen() {
 
             {/* Subtitle */}
             <Text className="text-xs font-poppins text-[#64748b] text-center mb-3 leading-relaxed px-2">
-              Welcome {successInfo.firstName}! A 6-digit verification code has been sent to your{" "}
-              {successInfo.type === "sms" ? "phone" : "email"}:
+              Welcome {successInfo.firstName}! A 6-digit verification code has been sent to your email:
             </Text>
 
             {/* Highlight Box */}
             <View className="w-full bg-slate-50 border border-slate-200/80 rounded-2xl p-3 mb-3.5 flex-row items-center justify-center">
               <Ionicons
-                name={successInfo.type === "sms" ? "phone-portrait-outline" : "mail"}
+                name="mail"
                 size={16}
                 color="#4d6029"
               />
@@ -726,9 +666,7 @@ export default function SignUpScreen() {
                 color="#78350f"
               />
               <Text className="text-[11px] font-poppins text-[#78350f] ml-2 flex-1 leading-4">
-                {successInfo.type === "sms"
-                  ? "Please check your SMS messages. The code expires in 10 minutes."
-                  : "Please check your inbox and spam folder. The code expires in 10 minutes."}
+                Please check your inbox and spam folder. The code expires in 10 minutes.
               </Text>
             </View>
 

@@ -1,3 +1,4 @@
+import { LocalQrCode } from "@/components/local-qr-code";
 import { SidebarNavigation, useSidebarCollapse } from "@/components/sidebar-navigation";
 import { useAdminToast } from "@/context/admin-toast-context";
 import { boxService } from "@/services/boxes";
@@ -8,7 +9,6 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   Platform,
   ScrollView,
   Text,
@@ -36,6 +36,24 @@ export interface PrintableBox {
 
 type FilterType = "ALL" | "NEEDS_TAG" | "MAIN_BOX" | "SUB_BOX";
 type SheetLayoutMode = 4 | 2;
+
+function mapPrintableBox(b: any, prefix = "ScanOps-Box-"): PrintableBox {
+  return {
+    id: b.id,
+    code: b.code,
+    category: b.category,
+    parentCode: b.parentCode || b.parentBoxId,
+    siteName: b.siteName || b.site_name,
+    address: b.address,
+    zone: b.zone || (b.poleNumber ? `Pole ${b.poleNumber}` : "Iligan City"),
+    latitude: Number(b.latitude) || 0,
+    longitude: Number(b.longitude) || 0,
+    status: b.status || "NEEDS_TAG",
+    totalPorts: Number(b.totalPorts || b.total_ports) || 24,
+    activePorts: Number(b.activePorts) || 0,
+    qrToken: b.qrToken || b.qr_token || `${prefix}${b.code}`,
+  };
+}
 
 /**
  * Standard Placard Component (Reference Design)
@@ -94,14 +112,10 @@ function PlacardCard({
             : "w-52 h-52 rounded-3xl p-2.5"
         } bg-[#f8fafc] border border-slate-200/80 items-center justify-center`}
       >
-        <Image
-          source={{
-            uri: `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(
-              box.qrToken,
-            )}`,
-          }}
+        <LocalQrCode
+          value={box.qrToken || box.code}
+          size={compact ? 160 : 176}
           className={compact ? "w-40 h-40" : "w-44 h-44"}
-          resizeMode="contain"
         />
       </View>
 
@@ -194,22 +208,7 @@ export default function QRPrintScreen() {
   const [placardsPerSheet, setPlacardsPerSheet] = useState<SheetLayoutMode>(4);
   const [showDuplicateIfSingle, setShowDuplicateIfSingle] = useState(true);
   const [placardHeader, setPlacardHeader] = useState("MULTIFACTORS · ILIGAN");
-
-  const mapPrintableBox = (b: any): PrintableBox => ({
-    id: b.id,
-    code: b.code,
-    category: b.category,
-    parentCode: b.parentCode || b.parentBoxId,
-    siteName: b.siteName || b.site_name,
-    address: b.address,
-    zone: b.zone || (b.poleNumber ? `Pole ${b.poleNumber}` : "Iligan City"),
-    latitude: Number(b.latitude) || 8.232,
-    longitude: Number(b.longitude) || 124.248,
-    status: b.status || "NEEDS_TAG",
-    totalPorts: Number(b.totalPorts || b.total_ports) || 24,
-    activePorts: Number(b.activePorts) || 0,
-    qrToken: b.qrToken || b.qr_token || `ScanOps-Box-${b.code}`,
-  });
+  const [tokenPrefix, setTokenPrefix] = useState("ScanOps-Box-");
 
   const handleRefreshBoxes = useCallback(async () => {
     setLoading(true);
@@ -217,7 +216,7 @@ export default function QRPrintScreen() {
     try {
       const res = await boxService.getAll();
       if (res.success && Array.isArray(res.boxes)) {
-        setBoxes(res.boxes.map(mapPrintableBox));
+        setBoxes(res.boxes.map((b: any) => mapPrintableBox(b, tokenPrefix)));
       } else {
         setLoadError(res.message || "Failed to load distribution boxes.");
       }
@@ -226,13 +225,14 @@ export default function QRPrintScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tokenPrefix]);
 
   // Load real boxes & system settings from API
   useEffect(() => {
     let isMounted = true;
 
     async function loadData() {
+      let resolvedPrefix = "ScanOps-Box-";
       try {
         // Fetch system settings
         try {
@@ -244,6 +244,17 @@ export default function QRPrintScreen() {
             if (sys.autoFillDuplicate !== undefined) {
               setShowDuplicateIfSingle(sys.autoFillDuplicate);
             }
+            if (sys.tokenPrefix) {
+              resolvedPrefix = sys.tokenPrefix;
+              setTokenPrefix(sys.tokenPrefix);
+            }
+            if (sys.paperFormat) {
+              if (sys.paperFormat.includes("2 Placards")) {
+                setPlacardsPerSheet(2);
+              } else if (sys.paperFormat.includes("4 Placards")) {
+                setPlacardsPerSheet(4);
+              }
+            }
           }
         } catch (settingsErr) {
           console.warn("Failed to load settings in QR Print:", settingsErr);
@@ -252,7 +263,9 @@ export default function QRPrintScreen() {
         const res = await boxService.getAll();
         if (!isMounted) return;
         if (res.success && Array.isArray(res.boxes)) {
-          const mapped = res.boxes.map(mapPrintableBox);
+          const mapped = res.boxes.map((b: any) =>
+            mapPrintableBox(b, resolvedPrefix),
+          );
           setBoxes(mapped);
           setLoadError(null);
 
@@ -373,32 +386,56 @@ export default function QRPrintScreen() {
 
   const handlePrint = async () => {
     if (selectedBoxIds.length === 0 || isPrinting) return;
-    setIsPrinting(true);
-    try {
-      const res = await boxService.recordBatchDispatch(selectedBoxIds);
-      if (res.success) {
-        showToast({
-          title: "Batch QR Dispatch Logged",
-          description: `Recorded ${selectedBoxIds.length} QR placard${selectedBoxIds.length === 1 ? "" : "s"} across ${a4Sheets.length} A4 sheet${a4Sheets.length === 1 ? "" : "s"}.`,
-          category: "INFO",
-        });
-      } else {
-        showToast({
-          title: "Dispatch Log Warning",
-          description:
-            res.message ||
-            "Could not log dispatch record, proceeding to print preview.",
-          category: "ALARM",
-        });
+
+    const boxIdsSnapshot = [...selectedBoxIds];
+    const sheetCountSnapshot = a4Sheets.length;
+
+    const recordDispatchBatch = async () => {
+      setIsPrinting(true);
+      try {
+        const res = await boxService.recordBatchDispatch(boxIdsSnapshot);
+        if (res.success) {
+          showToast({
+            title: "Batch QR Dispatch Logged",
+            description: `Recorded ${boxIdsSnapshot.length} QR placard${boxIdsSnapshot.length === 1 ? "" : "s"} across ${sheetCountSnapshot} A4 sheet${sheetCountSnapshot === 1 ? "" : "s"}.`,
+            category: "INFO",
+          });
+        } else {
+          showToast({
+            title: "Dispatch Log Warning",
+            description:
+              res.message ||
+              "Could not log dispatch record. Please retry from Print Studio.",
+            category: "ALARM",
+          });
+        }
+      } catch (err) {
+        console.warn("Failed to log batch qr_dispatch:", err);
+      } finally {
+        setIsPrinting(false);
       }
-    } catch (err) {
-      console.warn("Failed to log batch qr_dispatch:", err);
-    } finally {
-      setIsPrinting(false);
-    }
-    if (isWeb) {
+    };
+
+    if (isWeb && typeof window !== "undefined") {
+      let handled = false;
+      const onAfterPrint = () => {
+        if (handled) return;
+        handled = true;
+        window.removeEventListener("afterprint", onAfterPrint);
+        const confirmed = window.confirm(
+          `Did you complete printing ${boxIdsSnapshot.length} QR placard${boxIdsSnapshot.length === 1 ? "" : "s"}?\n\nClick OK to log this batch dispatch to Activity Logs, or Cancel if you cancelled printing.`,
+        );
+        if (confirmed) {
+          void recordDispatchBatch();
+        }
+      };
+
+      window.addEventListener("afterprint", onAfterPrint);
       window.print();
+      return;
     }
+
+    await recordDispatchBatch();
   };
 
   const pendingTagCount = boxes.filter((b) => b.status === "NEEDS_TAG").length;

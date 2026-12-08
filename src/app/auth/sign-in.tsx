@@ -54,11 +54,12 @@ export default function SignInScreen() {
     variant: "error",
   });
 
-  // Hidden developer easter egg: tap logo 5 times to reveal server settings
+  // Hidden developer easter egg: tap logo 5 times in dev builds to reveal server settings
   const logoTapCountRef = useRef(0);
   const lastLogoTapTimeRef = useRef(0);
 
   const handleLogoPress = () => {
+    if (!__DEV__) return;
     const now = Date.now();
     if (now - lastLogoTapTimeRef.current > 1500) {
       logoTapCountRef.current = 1;

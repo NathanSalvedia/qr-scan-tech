@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -19,9 +19,14 @@ export function AdminRightToast() {
 
   const [translateX] = useState(() => new Animated.Value(380));
   const [opacity] = useState(() => new Animated.Value(0));
+  const activeToastRef = useRef(activeToast);
 
   useEffect(() => {
+    activeToastRef.current = activeToast;
     if (activeToast) {
+      const currentToast = activeToast;
+      translateX.stopAnimation();
+      opacity.stopAnimation();
       translateX.setValue(380);
       opacity.setValue(0);
 
@@ -39,7 +44,7 @@ export function AdminRightToast() {
         }),
       ]).start();
 
-      const duration = activeToast.duration ?? 4500;
+      const duration = currentToast.duration ?? 4500;
       const timer = setTimeout(() => {
         Animated.parallel([
           Animated.timing(translateX, {
@@ -52,8 +57,10 @@ export function AdminRightToast() {
             duration: 180,
             useNativeDriver: Platform.OS !== 'web',
           }),
-        ]).start(() => {
-          hideToast();
+        ]).start(({ finished }) => {
+          if (finished && activeToastRef.current === currentToast) {
+            hideToast();
+          }
         });
       }, duration);
 
@@ -66,6 +73,7 @@ export function AdminRightToast() {
   }
 
   const handleDismiss = () => {
+    const currentToast = activeToast;
     Animated.parallel([
       Animated.timing(translateX, {
         toValue: 380,
@@ -77,12 +85,15 @@ export function AdminRightToast() {
         duration: 180,
         useNativeDriver: Platform.OS !== 'web',
       }),
-    ]).start(() => {
-      hideToast();
+    ]).start(({ finished }) => {
+      if (finished && activeToastRef.current === currentToast) {
+        hideToast();
+      }
     });
   };
 
   const handleCardPress = () => {
+    const currentToast = activeToast;
     Animated.parallel([
       Animated.timing(translateX, {
         toValue: 380,
@@ -94,10 +105,12 @@ export function AdminRightToast() {
         duration: 180,
         useNativeDriver: Platform.OS !== 'web',
       }),
-    ]).start(() => {
-      hideToast();
-      if (activeToast.onPress) {
-        activeToast.onPress();
+    ]).start(({ finished }) => {
+      if (finished && activeToastRef.current === currentToast) {
+        hideToast();
+      }
+      if (currentToast.onPress) {
+        currentToast.onPress();
       } else {
         router.push('/admin/activity-logs');
       }
@@ -125,12 +138,17 @@ export function AdminRightToast() {
     badgeBg = 'bg-sky-500/10 border-sky-500/20';
     badgeColor = '#0284c7';
     badgeLabel = 'BOX UPDATE';
+  } else if (activeToast.category === 'INFO') {
+    badgeBg = 'bg-slate-500/10 border-slate-300';
+    badgeColor = '#334155';
+    badgeLabel = 'NOTICE';
   }
 
   const cardWidth = Math.min(380, width - 32);
 
   return (
     <Animated.View
+      className="no-print"
       pointerEvents={activeToast ? 'auto' : 'none'}
       style={{
         position: 'absolute',
@@ -162,6 +180,8 @@ export function AdminRightToast() {
                 <Ionicons name="warning" size={16} color={badgeColor} />
               ) : activeToast.category === 'BOX_UPDATE' ? (
                 <MaterialCommunityIcons name="cube-outline" size={16} color={badgeColor} />
+              ) : activeToast.category === 'INFO' ? (
+                <Ionicons name="information-circle" size={16} color={badgeColor} />
               ) : (
                 <Ionicons name="person-add" size={16} color={badgeColor} />
               )}

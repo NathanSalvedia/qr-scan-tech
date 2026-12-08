@@ -233,58 +233,71 @@ export default function UserMapScreen() {
     });
   }, [selectedPin, selectedPinProximity]);
 
-  const mapRawBoxToPin = useCallback((b: any): UserMapPin => ({
-    id: String(b.id),
-    code: String(b.code || "BOX"),
-    category: b.category === "MAIN_BOX" ? "MAIN_BOX" : "SUB_BOX",
-    status:
-      b.status === "ACTIVE" ||
-      b.status === "NEEDS_TAG" ||
-      b.status === "ISSUE"
-        ? b.status
-        : "ACTIVE",
-    siteName: String(b.siteName || "Distribution Site"),
-    address: String(b.address || "Iligan City"),
-    parentCode: b.parentCode || null,
-    equipmentItems: Array.isArray(b.equipmentItems)
-      ? b.equipmentItems
-      : Array.isArray(b.equipment)
-      ? b.equipment.map((e: any) =>
-          typeof e === "string" ? e : e.name || "Equipment",
-        )
-      : ["Optical Splitter", "Terminal Block"],
-    clientsCount: Number(b.clientsCount ?? b.clients?.length ?? 0),
-    latitude: Number(b.latitude) || 8.232,
-    longitude:
-      Number(b.longitude) >= 20 && Number(b.longitude) <= 35
-        ? Number(b.longitude) + 100
-        : Number(b.longitude) || 124.248,
-    zone: String(b.zone || "Poblacion"),
-    tier: String(
-      b.tier ||
-        (b.category === "MAIN_BOX"
-          ? "Tier 1 · Main Feeder"
-          : "Tier 2 · Sub-Distribution"),
-    ),
-    portsUsed: Number(b.portsUsed ?? b.activePorts ?? 0),
-    totalPorts: Number(b.totalPorts ?? 24),
-    opticalLoss: String(b.opticalLoss || "-18.5 dBm"),
-    circuitBreaker: String(b.circuitBreaker || "20A 1P MCB"),
-    voltage: String(b.voltage || "228.4 V"),
-    temperature: String(b.temperature || "31.2 °C"),
-    lastScannedBy: b.lastScannedBy ? String(b.lastScannedBy) : "Unverified",
-    lastScannedAt: b.lastScannedAt
-      ? String(b.lastScannedAt)
-      : "Pending Field Audit",
-    latestIssue: b.latestIssue || null,
-  }), []);
+  const mapRawBoxToPin = useCallback((b: any): UserMapPin | null => {
+    const parsedLat = Number(b.latitude);
+    const rawLng = Number(b.longitude);
+    const parsedLng = rawLng >= 20 && rawLng <= 35 ? rawLng + 100 : rawLng;
+    if (
+      !Number.isFinite(parsedLat) ||
+      !Number.isFinite(parsedLng) ||
+      (parsedLat === 0 && parsedLng === 0)
+    ) {
+      return null;
+    }
+
+    return {
+      id: String(b.id),
+      code: String(b.code || "BOX"),
+      category: b.category === "MAIN_BOX" ? "MAIN_BOX" : "SUB_BOX",
+      status:
+        b.status === "ACTIVE" ||
+        b.status === "NEEDS_TAG" ||
+        b.status === "ISSUE"
+          ? b.status
+          : "ACTIVE",
+      siteName: String(b.siteName || "Distribution Site"),
+      address: String(b.address || "Iligan City"),
+      parentCode: b.parentCode || null,
+      equipmentItems: Array.isArray(b.equipmentItems)
+        ? b.equipmentItems
+        : Array.isArray(b.equipment)
+        ? b.equipment.map((e: any) =>
+            typeof e === "string" ? e : e.name || "Equipment",
+          )
+        : ["Optical Splitter", "Terminal Block"],
+      clientsCount: Number(b.clientsCount ?? b.clients?.length ?? 0),
+      latitude: parsedLat,
+      longitude: parsedLng,
+      zone: String(b.zone || "Poblacion"),
+      tier: String(
+        b.tier ||
+          (b.category === "MAIN_BOX"
+            ? "Tier 1 · Main Feeder"
+            : "Tier 2 · Sub-Distribution"),
+      ),
+      portsUsed: Number(b.portsUsed ?? b.activePorts ?? 0),
+      totalPorts: Number(b.totalPorts ?? 24),
+      opticalLoss: b.opticalLoss ? String(b.opticalLoss) : "N/A",
+      circuitBreaker: b.circuitBreaker ? String(b.circuitBreaker) : "N/A",
+      voltage: b.voltage ? String(b.voltage) : "N/A",
+      temperature: b.temperature ? String(b.temperature) : "N/A",
+      lastScannedBy: b.lastScannedBy ? String(b.lastScannedBy) : "Unverified",
+      lastScannedAt: b.lastScannedAt
+        ? String(b.lastScannedAt)
+        : "Pending Field Audit",
+      latestIssue: b.latestIssue || null,
+    };
+  }, []);
 
   const fetchMapBoxes = useCallback(async () => {
+    const toPins = (raw: any[]): UserMapPin[] =>
+      raw.map(mapRawBoxToPin).filter((pin): pin is UserMapPin => pin !== null);
+
     try {
       const res = await boxService.getAll();
       if (res.success && Array.isArray(res.boxes)) {
         settingsService.saveOfflineBoxes(res.boxes).catch(() => {});
-        const mapped: UserMapPin[] = res.boxes.map(mapRawBoxToPin);
+        const mapped = toPins(res.boxes);
         return { boxes: mapped, error: null, isOffline: false, syncTime: null };
       }
 
@@ -294,7 +307,7 @@ export default function UserMapScreen() {
       ]);
       if (cached.length > 0) {
         return {
-          boxes: cached.map(mapRawBoxToPin),
+          boxes: toPins(cached),
           error: null,
           isOffline: true,
           syncTime: settingsService.formatLastSyncTime(syncTs),
@@ -313,7 +326,7 @@ export default function UserMapScreen() {
       ]);
       if (cached.length > 0) {
         return {
-          boxes: cached.map(mapRawBoxToPin),
+          boxes: toPins(cached),
           error: null,
           isOffline: true,
           syncTime: settingsService.formatLastSyncTime(syncTs),
@@ -330,7 +343,10 @@ export default function UserMapScreen() {
 
   const reloadMapData = useCallback(
     async (isManualRetry = false) => {
-      if (isManualRetry) setRefreshing(true);
+      if (isManualRetry) {
+        setRefreshing(true);
+        setMapLoadError(false);
+      }
       try {
         const {
           boxes: fetched,
@@ -340,6 +356,9 @@ export default function UserMapScreen() {
         } = await fetchMapBoxes();
         setBoxes(fetched);
         setError(fetchErr);
+        if (!fetchErr) {
+          setMapLoadError(false);
+        }
         setIsOfflineCache(isOffline);
         setLastSyncTime(syncTime);
         setSelectedPin((prev) =>

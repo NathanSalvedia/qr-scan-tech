@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { requireAuth, requireRole, AuthenticatedRequest } from '../middleware/auth.js';
-import { db } from '../db/index.js';
+import { db, ensureSecuritySchema, withDbRetry } from '../db/index.js';
 import {
   users,
   distributionBoxes,
@@ -93,21 +93,6 @@ function formatRelativeTime(date: Date): string {
   return `${Math.floor(diffDays / 7)}w ago`;
 }
 
-async function withDbRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
-  let lastError: any;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      return await fn();
-    } catch (err: any) {
-      lastError = err;
-      if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
-      }
-    }
-  }
-  throw lastError;
-}
-
 // =========================================================================
 // GET ALL AUDIT ACTIVITY LOGS
 // Aggregates live logs across:
@@ -118,6 +103,8 @@ async function withDbRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
 // =========================================================================
 router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    await ensureSecuritySchema();
+
     const rawLimit = Number(req.query.limit);
     const limit =
       Number.isFinite(rawLimit) && rawLimit > 0
@@ -131,7 +118,18 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
       await withDbRetry(() =>
         Promise.all([
           db.select().from(distributionBoxes),
-          db.select().from(users),
+          db
+            .select({
+              id: users.id,
+              firstName: users.firstName,
+              lastName: users.lastName,
+              email: users.email,
+              phoneNumber: users.phoneNumber,
+              role: users.role,
+              isActive: users.isActive,
+              createdAt: users.createdAt,
+            })
+            .from(users),
           db
             .select({
               id: scanAuditLogs.id,
@@ -249,8 +247,11 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
           box?.latitude && box?.longitude
             ? `${Number(box.latitude).toFixed(4)}° N, ${Number(box.longitude).toFixed(4)}° E`
             : undefined,
-        distanceMeters: scan.distanceMeters ? Number(scan.distanceMeters) : null,
-        locationVerified: scan.locationVerified !== null ? Boolean(scan.locationVerified) : true,
+        distanceMeters:
+          scan.distanceMeters !== null && scan.distanceMeters !== undefined
+            ? Number(scan.distanceMeters)
+            : null,
+        locationVerified: scan.locationVerified !== null ? Boolean(scan.locationVerified) : false,
         scanLatitude: scan.scanLatitude ? String(scan.scanLatitude) : null,
         scanLongitude: scan.scanLongitude ? String(scan.scanLongitude) : null,
         scanRecordId: scan.id,
@@ -273,7 +274,7 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
         'Sticker Format': dispatch.stickerSize || '50x50mm Door Placard',
         'Dispatch Tag Status': dispatch.tagStatus,
       };
-      if (dispatch.batchNumber) metadata['Batch Batch'] = dispatch.batchNumber;
+      if (dispatch.batchNumber) metadata['Batch Number'] = dispatch.batchNumber;
       if (dispatch.affixedAt) metadata['Affixed Timestamp'] = formatTimestamp(new Date(dispatch.affixedAt));
 
       aggregatedLogs.push({
@@ -299,6 +300,10 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
       const createDate = new Date(box.createdAt);
       const boxCode = box.code;
       const boxName = box.siteName;
+      const boxCreator = box.createdBy ? userMap.get(box.createdBy) : undefined;
+      const boxActorName = boxCreator
+        ? `${boxCreator.firstName} ${boxCreator.lastName}`.trim()
+        : adminName;
 
       aggregatedLogs.push({
         id: `LOG-BOX-${box.id.slice(0, 8)}`,
@@ -306,7 +311,7 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
         relativeTime: formatRelativeTime(createDate),
         category: 'BOX_UPDATE',
         actorType: 'ADMIN',
-        actorName: adminName,
+        actorName: boxActorName,
         actorId: 'ADMIN',
         targetBoxCode: boxCode,
         targetBoxName: boxName,
@@ -332,14 +337,14 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
       const box = boxMap.get(client.boxId);
       const boxCode = box?.code || 'BOX';
       const boxName = box?.siteName || 'Distribution Node';
-      const assignedByUser = client.signalDbm ? userMap.get(client.signalDbm) : undefined;
+      const assignedByUser = client.provisionedBy ? userMap.get(client.provisionedBy) : undefined;
       const isFieldTech = assignedByUser?.role === 'user';
       const portActorName = assignedByUser
         ? `${assignedByUser.firstName} ${assignedByUser.lastName}`.trim()
         : adminName;
 
       aggregatedLogs.push({
-        id: `LOG-PRT-${client.id.slice(0, 8)}`,
+        id: `LOG-PORT-${client.id.slice(0, 8)}`,
         timestamp: formatTimestamp(connDate),
         relativeTime: formatRelativeTime(connDate),
         category: 'PORT_CHANGE',
@@ -412,8 +417,12 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
     const latestTimestamp =
       aggregatedLogs.length > 0 ? aggregatedLogs[0].rawDate : null;
 
-    // Strip internal rawDate property before sending
-    const cleanLogs = slicedLogs.map(({ rawDate, ...rest }) => rest);
+    // Include exact epoch/ISO timestamps for deterministic client-side date filtering
+    const cleanLogs = slicedLogs.map(({ rawDate, ...rest }) => ({
+      ...rest,
+      timestampMs: rawDate,
+      createdAtIso: new Date(rawDate).toISOString(),
+    }));
 
     return res.json({
       success: true,
@@ -425,7 +434,7 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
     console.error('Error fetching audit activity logs:', error);
     return res.status(500).json({
       success: false,
-      message: error.message || 'Failed to fetch audit activity logs',
+      message: 'Failed to fetch audit activity logs.',
     });
   }
 });
@@ -440,7 +449,7 @@ router.get(
   requireRole('admin'),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { scanId } = req.params;
+      const scanId = String(req.params.scanId || '').trim();
       const isUuid =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
           scanId
@@ -478,7 +487,7 @@ router.get(
       console.error('Error fetching scan evidence photo:', error);
       return res.status(500).json({
         success: false,
-        message: error.message || 'Failed to fetch scan evidence photo',
+        message: 'Failed to fetch scan evidence photo.',
       });
     }
   }
@@ -500,13 +509,39 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
     const [techScans, boxes, clients] = await withDbRetry(() =>
       Promise.all([
         db
-          .select()
+          .select({
+            id: scanAuditLogs.id,
+            boxId: scanAuditLogs.boxId,
+            technicianId: scanAuditLogs.technicianId,
+            scanType: scanAuditLogs.scanType,
+            padlockVerified: scanAuditLogs.padlockVerified,
+            auditNotes: scanAuditLogs.auditNotes,
+            boxStatusAtScan: scanAuditLogs.boxStatusAtScan,
+            distanceMeters: scanAuditLogs.distanceMeters,
+            locationVerified: scanAuditLogs.locationVerified,
+            createdAt: scanAuditLogs.createdAt,
+          })
           .from(scanAuditLogs)
           .where(eq(scanAuditLogs.technicianId, technicianId))
           .orderBy(desc(scanAuditLogs.createdAt))
           .limit(Math.max(limit * 5, 100)),
-        db.select().from(distributionBoxes),
-        db.select().from(clientConnections),
+        db
+          .select({
+            id: distributionBoxes.id,
+            code: distributionBoxes.code,
+            siteName: distributionBoxes.siteName,
+            category: distributionBoxes.category,
+            status: distributionBoxes.status,
+            totalPorts: distributionBoxes.totalPorts,
+            notes: distributionBoxes.notes,
+          })
+          .from(distributionBoxes),
+        db
+          .select({
+            boxId: clientConnections.boxId,
+            status: clientConnections.status,
+          })
+          .from(clientConnections),
       ])
     );
 
@@ -612,8 +647,11 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
         dateGroup,
         auditNote: resolvedAuditNote,
         padlockVerified: Boolean(scan.padlockVerified),
-        distanceMeters: scan.distanceMeters ? Number(scan.distanceMeters) : null,
-        locationVerified: scan.locationVerified !== null ? Boolean(scan.locationVerified) : true,
+        distanceMeters:
+          scan.distanceMeters !== null && scan.distanceMeters !== undefined
+            ? Number(scan.distanceMeters)
+            : null,
+        locationVerified: scan.locationVerified !== null ? Boolean(scan.locationVerified) : false,
         createdAt: scanDate.toISOString(),
         timestamp: formatTimestamp(scanDate),
         relativeTime: formatRelativeTime(scanDate),
@@ -627,7 +665,7 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
     console.error('Error fetching recent scans:', error);
     return res.status(500).json({
       success: false,
-      message: error.message || 'Failed to fetch recent scans',
+      message: 'Failed to fetch recent scans.',
     });
   }
 });
@@ -638,6 +676,8 @@ router.get('/my-recent-scans', requireAuth, async (req: AuthenticatedRequest, re
 // =========================================================================
 router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    await ensureSecuritySchema();
+
     const technicianId = req.user?.id;
     if (!technicianId) {
       return res.status(401).json({ success: false, message: 'Authentication required' });
@@ -653,8 +693,6 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
       boxStatusAtScan = 'ACTIVE',
       scanLatitude,
       scanLongitude,
-      distanceMeters,
-      locationVerified,
       gpsAccuracyMeters,
       clientEventId,
     } = req.body;
@@ -689,42 +727,58 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
       }
     }
 
-    let targetBoxId = boxId;
-    let resolvedBox: any = null;
+    let targetBoxId: string | undefined = typeof boxId === 'string' ? boxId.trim() : undefined;
+    let resolvedBox: typeof distributionBoxes.$inferSelect | undefined;
 
     if (targetBoxId) {
-      const [matched] = await db.select().from(distributionBoxes).where(eq(distributionBoxes.id, targetBoxId));
+      if (!uuidPattern.test(targetBoxId)) {
+        return res.status(400).json({ success: false, message: 'Invalid boxId format.' });
+      }
+      const [matched] = await db
+        .select()
+        .from(distributionBoxes)
+        .where(eq(distributionBoxes.id, targetBoxId))
+        .limit(1);
       resolvedBox = matched;
-    } else if (boxCode) {
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(boxCode);
+    } else if (typeof boxCode === 'string' && boxCode.trim()) {
+      const trimmedCode = boxCode.trim();
+      const isUuid = uuidPattern.test(trimmedCode);
       const [matchedBox] = isUuid
-        ? await db.select().from(distributionBoxes).where(eq(distributionBoxes.id, boxCode))
+        ? await db
+            .select()
+            .from(distributionBoxes)
+            .where(eq(distributionBoxes.id, trimmedCode))
+            .limit(1)
         : await db
             .select()
             .from(distributionBoxes)
             .where(
               or(
-                eq(distributionBoxes.code, boxCode.toUpperCase().trim()),
-                eq(distributionBoxes.qrToken, boxCode.trim())
+                eq(distributionBoxes.code, trimmedCode.toUpperCase()),
+                eq(distributionBoxes.qrToken, trimmedCode)
               )
-            );
+            )
+            .limit(1);
       if (matchedBox) {
         targetBoxId = matchedBox.id;
         resolvedBox = matchedBox;
       }
-    }
-
-    if (!targetBoxId) {
+    } else {
       return res.status(400).json({ success: false, message: 'Valid boxId or boxCode is required' });
     }
 
-    // Geolocation Distance Proximity Guard & Anti-Cheating Verification
-    let finalScanLat = scanLatitude !== undefined && scanLatitude !== null ? String(scanLatitude) : null;
-    let finalScanLon = scanLongitude !== undefined && scanLongitude !== null ? String(scanLongitude) : null;
-    let finalDistanceMeters: number | null = typeof distanceMeters === 'number' ? distanceMeters : null;
-    let finalLocationVerified = typeof locationVerified === 'boolean' ? locationVerified : true;
+    if (!targetBoxId || !resolvedBox) {
+      return res.status(404).json({ success: false, message: 'Distribution box not found' });
+    }
 
-    if (finalScanLat && finalScanLon && resolvedBox?.latitude && resolvedBox?.longitude) {
+    // Geolocation Distance Proximity Guard & Anti-Cheating Verification
+    // Never trust client-supplied locationVerified or distanceMeters when GPS coordinates are omitted.
+    const finalScanLat = scanLatitude !== undefined && scanLatitude !== null ? String(scanLatitude) : null;
+    const finalScanLon = scanLongitude !== undefined && scanLongitude !== null ? String(scanLongitude) : null;
+    let finalDistanceMeters: number | null = null;
+    let finalLocationVerified = false;
+
+    if (finalScanLat && finalScanLon && resolvedBox.latitude && resolvedBox.longitude) {
       const bLat = Number(resolvedBox.latitude);
       const rawBLon = Number(resolvedBox.longitude);
       const bLon = rawBLon >= 20 && rawBLon <= 35 ? rawBLon + 100 : rawBLon;
@@ -794,24 +848,54 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
 
     let newLog: typeof scanAuditLogs.$inferSelect;
     try {
-      const [inserted] = await db
-        .insert(scanAuditLogs)
-        .values({
-          ...(validClientEventId ? { id: validClientEventId } : {}),
-          boxId: targetBoxId,
-          technicianId,
-          scanType: safeScanType,
-          padlockVerified: Boolean(padlockVerified),
-          auditNotes: finalNotes,
-          evidencePhoto: safeEvidencePhoto,
-          boxStatusAtScan: effectiveStatusAtScan,
-          scanLatitude: finalScanLat,
-          scanLongitude: finalScanLon,
-          distanceMeters: finalDistanceMeters,
-          locationVerified: finalLocationVerified,
-        })
-        .returning();
-      newLog = inserted;
+      newLog = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(scanAuditLogs)
+          .values({
+            ...(validClientEventId ? { id: validClientEventId } : {}),
+            boxId: targetBoxId!,
+            technicianId,
+            scanType: safeScanType,
+            padlockVerified: Boolean(padlockVerified),
+            auditNotes: finalNotes,
+            evidencePhoto: safeEvidencePhoto,
+            boxStatusAtScan: effectiveStatusAtScan,
+            scanLatitude: finalScanLat,
+            scanLongitude: finalScanLon,
+            distanceMeters: finalDistanceMeters,
+            locationVerified: finalLocationVerified,
+          })
+          .returning();
+
+        // Automatically synchronize box status when an explicit inspection/tag audit changes it
+        if (
+          isExplicitStatusChange &&
+          boxStatusAtScan &&
+          (boxStatusAtScan === 'ACTIVE' ||
+            boxStatusAtScan === 'ISSUE' ||
+            boxStatusAtScan === 'NEEDS_TAG')
+        ) {
+          await tx
+            .update(distributionBoxes)
+            .set({ status: boxStatusAtScan, updatedAt: new Date() })
+            .where(eq(distributionBoxes.id, targetBoxId!));
+        }
+
+        // Mark pending QR dispatch records as AFFIXED when a technician confirms physical tag affixing
+        if (safeScanType === 'TAG_AFFIXED') {
+          await tx
+            .update(qrDispatches)
+            .set({ tagStatus: 'AFFIXED', affixedAt: new Date() })
+            .where(
+              and(
+                eq(qrDispatches.boxId, targetBoxId!),
+                eq(qrDispatches.tagStatus, 'PENDING_AFFIX')
+              )
+            );
+        }
+
+        return inserted;
+      });
     } catch (insertErr: any) {
       // Handle concurrent duplicate retry race on unique primary key id
       const pgCode = insertErr?.code || insertErr?.cause?.code;
@@ -838,33 +922,6 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
       throw insertErr;
     }
 
-    // Automatically synchronize box status when an explicit inspection/tag audit changes it
-    if (
-      isExplicitStatusChange &&
-      boxStatusAtScan &&
-      (boxStatusAtScan === 'ACTIVE' ||
-        boxStatusAtScan === 'ISSUE' ||
-        boxStatusAtScan === 'NEEDS_TAG')
-    ) {
-      await db
-        .update(distributionBoxes)
-        .set({ status: boxStatusAtScan, updatedAt: new Date() })
-        .where(eq(distributionBoxes.id, targetBoxId));
-    }
-
-    // Mark pending QR dispatch records as AFFIXED when a technician confirms physical tag affixing
-    if (safeScanType === 'TAG_AFFIXED') {
-      await db
-        .update(qrDispatches)
-        .set({ tagStatus: 'AFFIXED', affixedAt: new Date() })
-        .where(
-          and(
-            eq(qrDispatches.boxId, targetBoxId),
-            eq(qrDispatches.tagStatus, 'PENDING_AFFIX')
-          )
-        );
-    }
-
     return res.status(201).json({
       success: true,
       message: 'Scan audit record saved successfully',
@@ -874,7 +931,7 @@ router.post('/scan', requireAuth, async (req: AuthenticatedRequest, res: Respons
     console.error('Error recording scan audit log:', error);
     return res.status(500).json({
       success: false,
-      message: error.message || 'Failed to save scan audit record',
+      message: 'Failed to save scan audit record.',
     });
   }
 });

@@ -17,15 +17,15 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 
 import { OfflineCacheBanner } from "@/components/offline-cache-banner";
-import { AssignPortModal } from "@/components/user/box-details/AssignPortModal";
-import { FieldAuditModal } from "@/components/user/box-details/FieldAuditModal";
-import { PortGridCard } from "@/components/user/box-details/PortGridCard";
-import { PortInspectorModal } from "@/components/user/box-details/PortInspectorModal";
+import { AssignPortModal } from "@/components/box-details/assign-port-modal";
+import { FieldAuditModal } from "@/components/box-details/field-audit-modal";
+import { PortGridCard } from "@/components/box-details/port-grid-card";
+import { PortInspectorModal } from "@/components/box-details/port-inspector-modal";
 import type {
   BoxDetailData,
   ClientConnectionItem,
   HardwareEquipmentItem,
-} from "@/components/user/box-details/types";
+} from "@/components/box-details/types";
 import { boxService } from "@/services/boxes";
 import { generateClientEventId, logsService } from "@/services/logs";
 import { settingsService } from "@/services/settings";
@@ -431,9 +431,12 @@ export default function BoxDetailsScreen() {
       setBox((prev) => (prev ? applyClientToBox(prev) : prev));
 
       if (isOfflineSaved) {
-        await settingsService.updateOfflineBoxCache(box.id, (cachedBox) =>
-          applyClientToBox(cachedBox),
-        );
+        await Promise.all([
+          settingsService.updateOfflineBoxCache(box.id, (cachedBox) =>
+            applyClientToBox(cachedBox),
+          ),
+          settingsService.removeOfflineWorkOrder(cleanAcc),
+        ]);
       }
 
       setIsAssignPortModalOpen(false);
@@ -456,20 +459,64 @@ export default function BoxDetailsScreen() {
 
   const handleTogglePortStatus = async () => {
     if (!box || !selectedPortNumber || !selectedPortClient) return;
+    const nextStatus =
+      selectedPortClient.status === "CONNECTED"
+        ? "DISCONNECTED"
+        : "CONNECTED";
+
+    const applyStatusToggle = <T extends { clients?: any[] }>(prevBox: T): T => {
+      const nextClients = (prevBox.clients || []).map((c: any) => {
+        const pNum =
+          c.portNumber ||
+          parseInt(String(c.port || "").replace(/\D/g, ""), 10) ||
+          0;
+        if (pNum === selectedPortNumber) {
+          return { ...c, status: nextStatus };
+        }
+        return c;
+      });
+      const nextActive = nextClients.filter(
+        (c: any) => c.status === "CONNECTED" || c.status === "ACTIVE",
+      ).length;
+      return {
+        ...prevBox,
+        clients: nextClients,
+        activePorts: nextActive,
+        portsUsed: nextActive,
+      };
+    };
+
     try {
       setIsSubmittingPortAction(true);
       const res = await boxService.toggleClientStatus(
         box.id,
         String(selectedPortNumber),
       );
+
       if (res.success) {
-        const nextStatus =
-          selectedPortClient.status === "CONNECTED"
-            ? "DISCONNECTED"
-            : "CONNECTED";
         setSelectedPortClient({ ...selectedPortClient, status: nextStatus });
+        setBox((prev) => (prev ? applyStatusToggle(prev) : prev));
         showToast(`Port P${selectedPortNumber} marked as ${nextStatus}.`);
         fetchBoxDetails(true);
+      } else if (res.isNetworkError) {
+        await settingsService.addOutboxItem({
+          type: "PORT_STATUS_TOGGLE",
+          title: `Port P${selectedPortNumber} -> ${nextStatus} (${box.code})`,
+          payload: {
+            boxId: box.id,
+            boxCode: box.code,
+            portNumber: selectedPortNumber,
+            targetStatus: nextStatus,
+          },
+        });
+        setSelectedPortClient({ ...selectedPortClient, status: nextStatus });
+        setBox((prev) => (prev ? applyStatusToggle(prev) : prev));
+        await settingsService.updateOfflineBoxCache(box.id, (cachedBox) =>
+          applyStatusToggle(cachedBox),
+        );
+        showToast(
+          `📡 Offline: Port P${selectedPortNumber} (${nextStatus}) queued in Outbox!`,
+        );
       } else {
         showToast(res.message || "Failed to update port status.", "error");
       }
@@ -482,6 +529,27 @@ export default function BoxDetailsScreen() {
 
   const handleReleasePort = async () => {
     if (!box || !selectedPortNumber) return;
+
+    const applyPortRelease = <T extends { clients?: any[] }>(prevBox: T): T => {
+      const nextClients = (prevBox.clients || []).filter((c: any) => {
+        const pNum =
+          c.portNumber ||
+          parseInt(String(c.port || "").replace(/\D/g, ""), 10) ||
+          0;
+        return pNum !== selectedPortNumber;
+      });
+      const nextActive = nextClients.filter(
+        (c: any) => c.status === "CONNECTED" || c.status === "ACTIVE",
+      ).length;
+      return {
+        ...prevBox,
+        clients: nextClients,
+        clientsCount: nextClients.length,
+        activePorts: nextActive,
+        portsUsed: nextActive,
+      };
+    };
+
     try {
       setIsSubmittingPortAction(true);
       const res = await boxService.removeClient(
@@ -490,10 +558,29 @@ export default function BoxDetailsScreen() {
       );
       if (res.success) {
         setIsPortInspectorModalOpen(false);
+        setBox((prev) => (prev ? applyPortRelease(prev) : prev));
         showToast(
           `Port P${selectedPortNumber} disconnected and released for field allocation.`,
         );
         fetchBoxDetails(true);
+      } else if (res.isNetworkError) {
+        await settingsService.addOutboxItem({
+          type: "PORT_RELEASE",
+          title: `Release Port P${selectedPortNumber} (${box.code})`,
+          payload: {
+            boxId: box.id,
+            boxCode: box.code,
+            portNumber: selectedPortNumber,
+          },
+        });
+        setIsPortInspectorModalOpen(false);
+        setBox((prev) => (prev ? applyPortRelease(prev) : prev));
+        await settingsService.updateOfflineBoxCache(box.id, (cachedBox) =>
+          applyPortRelease(cachedBox),
+        );
+        showToast(
+          `📡 Offline: Port P${selectedPortNumber} release queued in Outbox!`,
+        );
       } else {
         showToast(res.message || "Failed to release port.", "error");
       }

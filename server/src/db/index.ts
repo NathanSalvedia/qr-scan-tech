@@ -17,7 +17,7 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000,
   keepAlive: true,
   keepAliveInitialDelayMillis: 10000,
-  ssl: isLocal ? false : { rejectUnauthorized: false },
+  ssl: isLocal ? false : { rejectUnauthorized: true },
 });
 
 // Prevent unhandled pool idle socket disconnects (common with serverless Postgres like Neon)
@@ -26,6 +26,55 @@ pool.on('error', (err) => {
 });
 
 export const db = drizzle(pool, { schema });
+
+let securitySchemaReadyPromise: Promise<void> | null = null;
+
+/**
+ * Ensures security-critical & integrity additive schema objects exist once per runtime instance
+ * using individual SQL statements (safe across PgBouncer / Neon pooled connections).
+ */
+export function ensureSecuritySchema(): Promise<void> {
+  if (!securitySchemaReadyPromise) {
+    securitySchemaReadyPromise = (async () => {
+      await db.execute(
+        sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0`
+      );
+      await db.execute(
+        sql`ALTER TABLE distribution_boxes ADD COLUMN IF NOT EXISTS created_by UUID`
+      );
+      await db.execute(
+        sql`ALTER TABLE client_connections ADD COLUMN IF NOT EXISTS provisioned_by UUID`
+      );
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS rate_limits (
+          key VARCHAR(255) PRIMARY KEY,
+          count INTEGER NOT NULL DEFAULT 1,
+          reset_at TIMESTAMPTZ NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE SEQUENCE IF NOT EXISTS subscriber_account_seq START 1`);
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS scan_audit_logs_box_created_idx ON scan_audit_logs (box_id, created_at DESC)`
+      );
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS scan_audit_logs_tech_created_idx ON scan_audit_logs (technician_id, created_at DESC)`
+      );
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS client_connections_box_idx ON client_connections (box_id)`
+      );
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS otps_email_mode_idx ON otps (email, mode, is_used)`
+      );
+      await db.execute(
+        sql`CREATE INDEX IF NOT EXISTS qr_dispatches_box_printed_idx ON qr_dispatches (box_id, printed_at DESC)`
+      );
+    })().catch((err) => {
+      securitySchemaReadyPromise = null;
+      console.warn('[Security Schema] Could not auto-ensure schema objects:', err?.message || err);
+    });
+  }
+  return securitySchemaReadyPromise;
+}
 
 // Optional Local PostgreSQL Mirror (PostgreSQL 18 - qr_scan_tech)
 const localConnectionString = !process.env.VERCEL ? process.env.LOCAL_DATABASE_URL : undefined;
@@ -94,9 +143,11 @@ export async function syncNeonToLocal(verbose = false): Promise<boolean> {
         password_hash TEXT NOT NULL,
         role user_role NOT NULL DEFAULT 'user',
         is_active BOOLEAN NOT NULL DEFAULT false,
+        token_version INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
 
       CREATE TABLE IF NOT EXISTS otps (
         id SERIAL PRIMARY KEY,

@@ -1,8 +1,8 @@
 import { Router, Response } from 'express';
 import crypto from 'crypto';
-import { db } from '../db/index.js';
+import { db, ensureSecuritySchema } from '../db/index.js';
 import { users, otps } from '../db/schema.js';
-import { eq, and, gt, desc, or } from 'drizzle-orm';
+import { eq, and, gt, or, sql } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { sendOtpEmail } from '../services/mailer.js';
@@ -10,9 +10,7 @@ import { requireAuth, getJwtSecret, AuthenticatedRequest } from '../middleware/a
 import {
   createRateLimiter,
   recordFailedOtpAttempt,
-  clearOtpAttempts,
 } from '../middleware/rate-limit.js';
-import { firebaseAdminAuth } from '../services/firebase-admin.js';
 
 const router = Router();
 const isProductionEnv =
@@ -33,6 +31,14 @@ const loginAccountLimiter = createRateLimiter({
   keyPrefix: 'auth_login_acct',
   keyByEmail: true,
   message: 'Too many failed login attempts for this account. Please wait 15 minutes and try again.',
+});
+
+const passwordChangeLimiter = createRateLimiter({
+  windowMs: FIFTEEN_MINUTES_MS,
+  max: 10,
+  keyPrefix: 'auth_pwd_change',
+  keyByUserId: true,
+  message: 'Too many account security updates. Please wait 15 minutes and try again.',
 });
 
 const registerLimiter = createRateLimiter({
@@ -127,7 +133,8 @@ router.post('/register', registerLimiter, async (req, res) => {
       });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
+    await ensureSecuritySchema();
 
     // 1. Check if email already exists
     const existing = await db.query.users.findFirst({
@@ -209,7 +216,7 @@ router.post('/register', registerLimiter, async (req, res) => {
     });
   } catch (err: any) {
     console.error('Registration error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, message: 'Registration failed. Please try again.' });
   }
 });
 
@@ -227,28 +234,28 @@ router.post('/verify-otp', otpVerifyLimiter, async (req, res) => {
       });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
+    const cleanCode = String(otpCode).trim();
     const targetMode = mode || 'verification';
 
-    // Find valid, unused, unexpired OTP record
-    const otpRecord = await db.query.otps.findFirst({
-      where: and(
-        eq(otps.email, cleanEmail),
-        eq(otps.otpCode, String(otpCode).trim()),
-        eq(otps.mode, targetMode),
-        eq(otps.isUsed, false),
-        gt(otps.expiresAt, new Date())
-      ),
-      orderBy: [desc(otps.createdAt)],
-    });
+    // Atomically consume a valid, unused, unexpired OTP record (prevents concurrent replay races)
+    const [otpRecord] = await db
+      .update(otps)
+      .set({ isUsed: true })
+      .where(
+        and(
+          eq(otps.email, cleanEmail),
+          eq(otps.otpCode, cleanCode),
+          eq(otps.mode, targetMode),
+          eq(otps.isUsed, false),
+          gt(otps.expiresAt, new Date())
+        )
+      )
+      .returning();
 
     if (!otpRecord) {
-      const attempt = recordFailedOtpAttempt(cleanEmail, targetMode, 5);
+      const attempt = await recordFailedOtpAttempt(cleanEmail, targetMode, 5);
       if (attempt.locked) {
-        // Invalidate any active unused OTPs for this email & mode to prevent brute force
-        await db.update(otps)
-          .set({ isUsed: true })
-          .where(and(eq(otps.email, cleanEmail), eq(otps.mode, targetMode), eq(otps.isUsed, false)));
         return res.status(429).json({
           success: false,
           code: 'OTP_LOCKED',
@@ -260,10 +267,6 @@ router.post('/verify-otp', otpVerifyLimiter, async (req, res) => {
         message: 'Invalid or expired verification code. Please try again or request a new code.',
       });
     }
-
-    // Clear failed attempts and mark OTP as used
-    clearOtpAttempts(cleanEmail, targetMode);
-    await db.update(otps).set({ isUsed: true }).where(eq(otps.id, otpRecord.id));
 
     if (targetMode === 'reset') {
       const resetUser = await db.query.users.findFirst({
@@ -298,6 +301,7 @@ router.post('/verify-otp', otpVerifyLimiter, async (req, res) => {
     }
 
     // Activate user account for registration verification
+    await ensureSecuritySchema();
     const [updatedUser] = await db.update(users)
       .set({ isActive: true, updatedAt: new Date() })
       .where(eq(users.email, cleanEmail))
@@ -309,7 +313,7 @@ router.post('/verify-otp', otpVerifyLimiter, async (req, res) => {
 
     // Generate JWT Token
     const token = jwt.sign(
-      { id: updatedUser.id, email: updatedUser.email, role: updatedUser.role },
+      { id: updatedUser.id, email: updatedUser.email, role: updatedUser.role, tv: updatedUser.tokenVersion },
       getJwtSecret(),
       { expiresIn: '7d' }
     );
@@ -330,7 +334,7 @@ router.post('/verify-otp', otpVerifyLimiter, async (req, res) => {
     });
   } catch (err: any) {
     console.error('OTP verification error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, message: 'Verification failed. Please try again.' });
   }
 });
 
@@ -345,8 +349,24 @@ router.post('/resend-otp', otpSendLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Email is required.' });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
-    const targetMode = mode || 'verification';
+    const cleanEmail = String(email).toLowerCase().trim();
+    const targetMode = mode === 'reset' ? 'reset' : 'verification';
+
+    // Prevent email bombing of arbitrary addresses: only dispatch OTP for existing eligible accounts
+    const existingUser = await db.query.users.findFirst({
+      where: eq(users.email, cleanEmail),
+    });
+
+    const isEligible =
+      Boolean(existingUser) &&
+      (targetMode === 'reset' || !existingUser?.isActive);
+
+    if (!isEligible) {
+      return res.json({
+        success: true,
+        message: 'If an eligible account exists for this email, a new 6-digit verification code has been sent.',
+      });
+    }
 
     // Invalidate previous unused codes
     await db.update(otps)
@@ -364,13 +384,12 @@ router.post('/resend-otp', otpSendLimiter, async (req, res) => {
       expiresAt,
     }).returning();
 
-    clearOtpAttempts(cleanEmail, targetMode);
     if (!isProductionEnv) {
       console.log(`🔑 [OTP RESENT] New code for ${cleanEmail}: ${otpCode}`);
     }
 
     // Send email (Resend primary, Gmail SMTP fallback)
-    const emailResult = await sendOtpEmail(cleanEmail, otpCode, targetMode as any);
+    const emailResult = await sendOtpEmail(cleanEmail, otpCode, targetMode);
     if (!emailResult.success) {
       await db.update(otps).set({ isUsed: true }).where(eq(otps.id, insertedOtp.id)).catch(() => {});
       return res.status(503).json({
@@ -386,7 +405,7 @@ router.post('/resend-otp', otpSendLimiter, async (req, res) => {
     });
   } catch (err: any) {
     console.error('Resend OTP error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, message: 'Could not resend verification code. Please try again.' });
   }
 });
 
@@ -404,7 +423,8 @@ router.post('/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
       });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
+    await ensureSecuritySchema();
 
     const user = await db.query.users.findFirst({
       where: eq(users.email, cleanEmail),
@@ -463,7 +483,7 @@ router.post('/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
 
     // Generate JWT Token
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
+      { id: user.id, email: user.email, role: user.role, tv: user.tokenVersion ?? 0 },
       getJwtSecret(),
       { expiresIn: '7d' }
     );
@@ -486,8 +506,7 @@ router.post('/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
     console.error('Login error:', err);
     res.status(500).json({
       success: false,
-      error: err.message,
-      detail: err.cause?.message || err.detail,
+      message: 'Login failed due to a server error. Please try again.',
     });
   }
 });
@@ -503,7 +522,8 @@ router.post('/forgot-password', otpSendLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Email is required.' });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
+    await ensureSecuritySchema();
 
     const user = await db.query.users.findFirst({
       where: eq(users.email, cleanEmail),
@@ -529,7 +549,6 @@ router.post('/forgot-password', otpSendLimiter, async (req, res) => {
       expiresAt,
     }).returning();
 
-    clearOtpAttempts(cleanEmail, 'reset');
     if (!isProductionEnv) {
       console.log(`🔑 [PASSWORD RESET OTP] Code for ${cleanEmail}: ${otpCode}`);
     }
@@ -552,7 +571,7 @@ router.post('/forgot-password', otpSendLimiter, async (req, res) => {
     });
   } catch (err: any) {
     console.error('Forgot password error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, message: 'Could not process password reset request.' });
   }
 });
 
@@ -623,10 +642,16 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
       });
     }
 
-    // Hash new password and update user
+    // Hash new password, revoke all existing sessions, and update user
+    await ensureSecuritySchema();
+    const now = new Date();
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     await db.update(users)
-      .set({ passwordHash: hashedPassword, updatedAt: new Date() })
+      .set({
+        passwordHash: hashedPassword,
+        tokenVersion: sql`${users.tokenVersion} + 1`,
+        updatedAt: now,
+      })
       .where(eq(users.id, user.id));
 
     res.json({
@@ -635,14 +660,14 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
     });
   } catch (err: any) {
     console.error('Reset password error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, message: 'Could not reset password. Please try again.' });
   }
 });
 
 // =================================================================
 // 7. CHANGE PASSWORD (Authenticated Session)
 // =================================================================
-router.post('/change-password', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/change-password', requireAuth, passwordChangeLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.id;
     const { currentPassword, newPassword } = req.body;
@@ -673,7 +698,7 @@ router.post('/change-password', requireAuth, async (req: AuthenticatedRequest, r
       return res.status(404).json({ success: false, message: 'User account not found.' });
     }
 
-    const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
+    const isMatch = await bcrypt.compare(String(currentPassword), user.passwordHash);
     if (!isMatch) {
       return res.status(400).json({
         success: false,
@@ -682,24 +707,37 @@ router.post('/change-password', requireAuth, async (req: AuthenticatedRequest, r
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await db.update(users)
-      .set({ passwordHash: hashedPassword, updatedAt: new Date() })
-      .where(eq(users.id, userId));
+    // Atomically bump tokenVersion to revoke all older sessions, and issue a fresh token for this device
+    const [updatedUser] = await db.update(users)
+      .set({
+        passwordHash: hashedPassword,
+        tokenVersion: sql`${users.tokenVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning({ tokenVersion: users.tokenVersion });
+
+    const refreshedToken = jwt.sign(
+      { id: user.id, email: user.email, role: user.role, tv: updatedUser?.tokenVersion ?? (user.tokenVersion + 1) },
+      getJwtSecret(),
+      { expiresIn: '7d' }
+    );
 
     return res.json({
       success: true,
       message: 'Password successfully updated!',
+      token: refreshedToken,
     });
   } catch (err: any) {
     console.error('Change password error:', err);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, message: 'Could not update password. Please try again.' });
   }
 });
 
 // =================================================================
 // 8. UPDATE PROFILE (Name, Email, and optional Password)
 // =================================================================
-router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/profile', requireAuth, passwordChangeLimiter, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user?.id;
     if (!userId) {
@@ -732,58 +770,77 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res: Respo
       newLast = parts.slice(1).join(' ') || '';
     }
 
-    // Determine email
+    // Determine email change
     let newEmail = user.email;
+    let isEmailChanged = false;
     if (email && String(email).trim()) {
       const cleanEmail = String(email).toLowerCase().trim();
       if (cleanEmail !== user.email) {
-        const existing = await db.query.users.findFirst({
-          where: eq(users.email, cleanEmail),
-        });
-        if (existing && existing.id !== userId) {
-          return res.status(400).json({
-            success: false,
-            message: 'This email is already in use by another account.',
-          });
-        }
+        isEmailChanged = true;
         newEmail = cleanEmail;
       }
     }
 
-    // Check and update password if provided
-    let newPasswordHash = user.passwordHash;
-    if (newPassword && String(newPassword).trim()) {
+    const isPasswordChanging = Boolean(newPassword && String(newPassword).trim());
+
+    // Require currentPassword verification for email or password changes
+    if (isEmailChanged || isPasswordChanging) {
       if (!currentPassword) {
         return res.status(400).json({
           success: false,
-          message: 'Current password is required to set a new password.',
+          message: isPasswordChanging
+            ? 'Current password is required to set a new password.'
+            : 'Current password is required to change your email address.',
         });
       }
-      const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
+      const isMatch = await bcrypt.compare(String(currentPassword), user.passwordHash);
       if (!isMatch) {
         return res.status(400).json({
           success: false,
           message: 'Current password is incorrect.',
         });
       }
-      if (String(newPassword).length < 6) {
+    }
+
+    if (isEmailChanged) {
+      const existing = await db.query.users.findFirst({
+        where: eq(users.email, newEmail),
+      });
+      if (existing && existing.id !== userId) {
         return res.status(400).json({
           success: false,
-          message: 'New password must be at least 6 characters long.',
+          message: 'This email is already in use by another account.',
+        });
+      }
+    }
+
+    // Validate & hash new password if provided
+    let newPasswordHash = user.passwordHash;
+    if (isPasswordChanging) {
+      if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 64) {
+        return res.status(400).json({
+          success: false,
+          message: 'New password must be between 8 and 64 characters long.',
         });
       }
       newPasswordHash = await bcrypt.hash(newPassword, 10);
     }
 
-    await db.update(users)
-      .set({
-        firstName: newFirst,
-        lastName: newLast,
-        email: newEmail,
-        passwordHash: newPasswordHash,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, userId));
+    const updateFields: Record<string, any> = {
+      firstName: newFirst,
+      lastName: newLast,
+      email: newEmail,
+      passwordHash: newPasswordHash,
+      updatedAt: new Date(),
+    };
+    if (isPasswordChanging || isEmailChanged) {
+      updateFields.tokenVersion = sql`${users.tokenVersion} + 1`;
+    }
+
+    const [savedRow] = await db.update(users)
+      .set(updateFields)
+      .where(eq(users.id, userId))
+      .returning({ tokenVersion: users.tokenVersion });
 
     const updatedUser = {
       id: user.id,
@@ -796,7 +853,7 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res: Respo
     };
 
     const token = jwt.sign(
-      { id: user.id, email: newEmail, role: user.role },
+      { id: user.id, email: newEmail, role: user.role, tv: savedRow?.tokenVersion ?? user.tokenVersion },
       getJwtSecret(),
       { expiresIn: '7d' }
     );
@@ -809,7 +866,7 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res: Respo
     });
   } catch (err: any) {
     console.error('Update profile error:', err);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, message: 'Could not update profile. Please try again.' });
   }
 });
 
@@ -861,178 +918,28 @@ router.post('/check-availability', availabilityLimiter, async (req, res: Respons
 
     return res.json({ success: true, message: 'Details are available.' });
   } catch (err: any) {
+    console.error('Check availability error:', err);
     return res.status(500).json({
       success: false,
-      error: err.message,
-      detail: err.cause?.message || err.detail,
+      message: 'Unable to check availability right now. Please try again.',
     });
   }
 });
 
 // =================================================================
-// 9. REGISTER WITH VERIFIED FIREBASE PHONE TOKEN
+// 9. LOGOUT (Authenticated — revokes current & older JWTs)
 // =================================================================
-router.post('/register-with-phone', registerLimiter, async (req, res: Response) => {
+router.post('/logout', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { firstName, lastName, email, phone, password, idToken } = req.body;
-
-    if (!firstName || !lastName || !email || !password || !idToken) {
-      return res.status(400).json({
-        success: false,
-        message: 'All fields (First name, Last name, Email, Password, and Phone Token) are required.',
-      });
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
     }
 
-    if (typeof password !== 'string' || password.length < 8 || password.length > 64) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password must be between 8 and 64 characters long.',
-      });
-    }
-
-    const cleanEmail = String(email).toLowerCase().trim();
-
-    // 1. Verify Firebase Phone Token
-    const authAdmin = firebaseAdminAuth();
-    if (!authAdmin) {
-      return res.status(500).json({
-        success: false,
-        message: 'Firebase Admin authentication is not configured on the server.',
-      });
-    }
-
-    let verifiedPhoneNumber: string | undefined;
-    try {
-      const decoded = await authAdmin.verifyIdToken(idToken);
-      verifiedPhoneNumber = decoded.phone_number;
-    } catch (tokenErr: any) {
-      console.error('Firebase ID token verification failed:', tokenErr.message);
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid or expired phone verification code. Please try again.',
-      });
-    }
-
-    // 2. Check if email already registered
-    const existing = await db.query.users.findFirst({
-      where: eq(users.email, cleanEmail),
-    });
-
-    if (existing) {
-      return res.status(400).json({
-        success: false,
-        message: 'An account with this email already exists.',
-      });
-    }
-
-    // 3. Check if phone number already registered
-    const targetPhone = verifiedPhoneNumber || (phone ? String(phone).trim() : '');
-    const normalizedTarget = normalizePhone(targetPhone);
-    if (normalizedTarget) {
-      const existingPhone = await db.query.users.findFirst({
-        where: or(
-          eq(users.phoneNumber, normalizedTarget.standard),
-          eq(users.phoneNumber, normalizedTarget.e164),
-          eq(users.phoneNumber, targetPhone)
-        ),
-      });
-
-      if (existingPhone) {
-        return res.status(400).json({
-          success: false,
-          message: 'This mobile phone number is already registered to another account.',
-        });
-      }
-    }
-
-    // 4. Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // 5. Create active user immediately (Phone is already verified via SMS!)
-    const [newUser] = await db
-      .insert(users)
-      .values({
-        firstName: String(firstName).trim(),
-        lastName: String(lastName).trim(),
-        email: cleanEmail,
-        phoneNumber: normalizedTarget ? normalizedTarget.standard : (targetPhone || null),
-        passwordHash: hashedPassword,
-        role: 'user',
-        isActive: true,
-      })
-      .returning();
-
-    // 5. Issue JWT token
-    const token = jwt.sign(
-      { id: newUser.id, email: newUser.email, role: newUser.role },
-      getJwtSecret(),
-      { expiresIn: '7d' }
-    );
-
-    return res.status(201).json({
-      success: true,
-      message: 'Account created and phone verified successfully!',
-      user: {
-        id: newUser.id,
-        firstName: newUser.firstName,
-        lastName: newUser.lastName,
-        name: `${newUser.firstName} ${newUser.lastName}`.trim(),
-        email: newUser.email,
-        phoneNumber: newUser.phoneNumber,
-        role: newUser.role,
-        isActive: newUser.isActive,
-      },
-      token,
-    });
-  } catch (err: any) {
-    console.error('Register with phone error:', err);
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// =================================================================
-// 10. LOGOUT
-// Accepts JWT Bearer token OR body: { userId, email } so logout always succeeds
-// =================================================================
-router.post('/logout', async (req, res: Response) => {
-  try {
-    let targetUserId: string | undefined;
-    let targetEmail: string | undefined;
-
-    // 1. Try resolving user from JWT Authorization header if present
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      try {
-        const decoded = jwt.verify(
-          token,
-          getJwtSecret()
-        ) as { id: string; email: string };
-        targetUserId = decoded.id;
-        targetEmail = decoded.email;
-      } catch {
-        // Token might be expired, proceed to check body fallback
-      }
-    }
-
-    // 2. Fall back to body parameters
-    if (!targetUserId && req.body?.userId) {
-      targetUserId = String(req.body.userId);
-    }
-    if (!targetEmail && req.body?.email) {
-      targetEmail = String(req.body.email).toLowerCase().trim();
-    }
-
-    // 3. Update database
-    if (targetUserId) {
-      await db.update(users)
-        .set({ updatedAt: new Date() })
-        .where(eq(users.id, targetUserId));
-    } else if (targetEmail) {
-      await db.update(users)
-        .set({ updatedAt: new Date() })
-        .where(eq(users.email, targetEmail));
-    }
+    const now = new Date();
+    await db.update(users)
+      .set({ tokenVersion: sql`${users.tokenVersion} + 1`, updatedAt: now })
+      .where(eq(users.id, userId));
 
     return res.json({
       success: true,
@@ -1040,7 +947,7 @@ router.post('/logout', async (req, res: Response) => {
     });
   } catch (err: any) {
     console.error('Logout error:', err);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, message: 'Could not complete logout.' });
   }
 });
 

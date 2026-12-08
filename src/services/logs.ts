@@ -12,6 +12,8 @@ export type EventCategory =
 export interface AuditLogItem {
   id: string;
   timestamp: string;
+  timestampMs?: number;
+  createdAtIso?: string;
   relativeTime: string;
   category: EventCategory;
   actorType: 'TECHNICIAN' | 'USER' | 'ADMIN' | 'SYSTEM';

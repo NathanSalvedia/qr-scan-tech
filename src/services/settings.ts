@@ -42,6 +42,7 @@ export interface AdminProfilePayload {
 export interface SystemSettingsResponse {
   success: boolean;
   settings?: SystemSettings;
+  savedLocallyOnly?: boolean;
   message?: string;
   error?: string;
 }
@@ -54,7 +55,15 @@ export interface ProfileUpdateResponse {
   error?: string;
 }
 
-export type OutboxItemType = 'SCAN' | 'AUDIT' | 'PORT_PROVISION' | 'SIGNAL_UPDATE';
+export type OutboxItemType =
+  | 'SCAN'
+  | 'AUDIT'
+  | 'PORT_PROVISION'
+  | 'SIGNAL_UPDATE'
+  | 'PORT_STATUS_TOGGLE'
+  | 'PORT_RELEASE';
+
+export type OutboxItemStatus = 'PENDING' | 'FAILED_CONFLICT';
 
 export interface OutboxItem {
   id: string;
@@ -63,6 +72,7 @@ export interface OutboxItem {
   timestamp: string;
   payload: any;
   userId?: string;
+  status?: OutboxItemStatus;
   retryCount?: number;
   lastError?: string;
   lastStatus?: number;
@@ -306,6 +316,23 @@ export const settingsService = {
     }
   },
 
+  removeOfflineWorkOrder: async (accountNumber: string): Promise<void> => {
+    try {
+      const target = accountNumber.trim().toLowerCase();
+      if (!target) return;
+      const current = await settingsService.getOfflineWorkOrders();
+      if (current.length === 0) return;
+      const filtered = current.filter(
+        (o) => String(o.accountNumber || '').trim().toLowerCase() !== target
+      );
+      if (filtered.length !== current.length) {
+        await AsyncStorage.setItem(STORAGE_KEYS.OFFLINE_WORK_ORDERS, JSON.stringify(filtered));
+      }
+    } catch (e) {
+      console.warn('Failed to remove offline work order:', e);
+    }
+  },
+
   clearOfflineUserData: async (options?: { preserveOutbox?: boolean }): Promise<void> => {
     try {
       if (!options?.preserveOutbox) {
@@ -464,6 +491,7 @@ export const settingsService = {
         id,
         timestamp,
         userId,
+        status: 'PENDING',
         retryCount: 0,
         payload: storedPayload,
       };
@@ -483,7 +511,7 @@ export const settingsService = {
 
   updateOutboxItemMeta: async (
     id: string,
-    patch: Partial<Pick<OutboxItem, 'retryCount' | 'lastError' | 'lastStatus'>>
+    patch: Partial<Pick<OutboxItem, 'status' | 'retryCount' | 'lastError' | 'lastStatus'>>
   ): Promise<void> => {
     try {
       const current = await readRawOutboxItems();
@@ -558,6 +586,18 @@ export const settingsService = {
         item.payload.boxId,
         item.payload.portNumber,
         item.payload.signalDbm
+      );
+    }
+    if (item.type === 'PORT_STATUS_TOGGLE') {
+      return await boxService.toggleClientStatus(
+        item.payload.boxId,
+        String(item.payload.portNumber)
+      );
+    }
+    if (item.type === 'PORT_RELEASE') {
+      return await boxService.removeClient(
+        item.payload.boxId,
+        String(item.payload.portNumber)
       );
     }
     return { success: false, message: 'Unsupported outbox item type' };
@@ -645,6 +685,12 @@ export const settingsService = {
       const errors: string[] = [];
 
       for (const item of queue) {
+        // Skip items already marked FAILED_CONFLICT so they remain visible for manual
+        // technician review/resolution without wedging independent queued records.
+        if (item.status === 'FAILED_CONFLICT') {
+          continue;
+        }
+
         const boxKey = getItemBoxKey(item);
         // Preserve strict per-box FIFO ordering if an earlier item for the same box failed
         if (blockedBoxKeys.has(boxKey)) {
@@ -673,8 +719,9 @@ export const settingsService = {
             break;
           }
 
-          // Permanent 4xx rejection (e.g. 409 port occupied, 400 invalid, 404 deleted) -> drop so it doesn't wedge FIFO forever.
-          // Never drop 401/408/413/429 (auth expired, timeout, payload limit, rate limit).
+          // Permanent 4xx rejection (e.g. 409 port occupied, 400 invalid, 404 deleted) ->
+          // mark FAILED_CONFLICT instead of silently deleting so the technician can review/resolve it.
+          // Never mark 401/408/413/429 (auth expired, timeout, payload limit, rate limit) as conflict.
           const isPermanentClientError =
             !res.isNetworkError &&
             typeof res.status === 'number' &&
@@ -690,7 +737,12 @@ export const settingsService = {
           errors.push(`${item.title}: ${errMessage}`);
 
           if (isPermanentClientError) {
-            await settingsService.removeOutboxItem(item.id);
+            await settingsService.updateOutboxItemMeta(item.id, {
+              status: 'FAILED_CONFLICT',
+              retryCount: (item.retryCount || 0) + 1,
+              lastStatus: res.status,
+              lastError: errMessage,
+            });
             continue;
           }
 
@@ -786,25 +838,39 @@ export const settingsService = {
         body: JSON.stringify(settings),
       });
 
-      const data: SystemSettingsResponse = await res.json();
-      if (data.success && data.settings) {
+      const data: SystemSettingsResponse = await res.json().catch(() => ({
+        success: false,
+        message: `Server returned HTTP ${res.status}`,
+      }));
+
+      if (!res.ok || !data.success) {
+        return {
+          success: false,
+          message: data.message || `Failed to save settings (HTTP ${res.status}).`,
+        };
+      }
+
+      if (data.settings) {
         await AsyncStorage.setItem(STORAGE_KEYS.SYSTEM_SETTINGS, JSON.stringify(data.settings));
       }
       return data;
     } catch (err: any) {
       console.warn('Failed to update system settings on server:', err);
-      // Save locally to AsyncStorage anyway
+      // Cache locally for offline resilience, but explicitly report failure so admins
+      // are never misled into thinking global settings synced to the database.
       try {
         const current = await settingsService.getSystemSettings();
         const updated = { ...current, ...settings, updatedAt: new Date().toISOString() };
         await AsyncStorage.setItem(STORAGE_KEYS.SYSTEM_SETTINGS, JSON.stringify(updated));
         return {
-          success: true,
+          success: false,
+          savedLocallyOnly: true,
           settings: updated,
-          message: 'Saved to local device cache (server was unreachable).',
+          message:
+            'Could not reach server — changes were cached locally on this device only and NOT saved globally.',
         };
       } catch (localErr: any) {
-        return { success: false, message: localErr.message || 'Failed to save settings' };
+        return { success: false, message: localErr.message || 'Failed to save settings.' };
       }
     }
   },
@@ -820,21 +886,29 @@ export const settingsService = {
         },
       });
 
-      const data: SystemSettingsResponse = await res.json();
-      if (data.success && data.settings) {
-        await AsyncStorage.setItem(STORAGE_KEYS.SYSTEM_SETTINGS, JSON.stringify(data.settings));
-        return data;
-      }
-    } catch (e) {
-      console.warn('Failed to reset system settings on server:', e);
-    }
+      const data: SystemSettingsResponse = await res.json().catch(() => ({
+        success: false,
+        message: `Server returned HTTP ${res.status}`,
+      }));
 
-    await AsyncStorage.setItem(STORAGE_KEYS.SYSTEM_SETTINGS, JSON.stringify(DEFAULT_SYSTEM_SETTINGS));
-    return {
-      success: true,
-      settings: DEFAULT_SYSTEM_SETTINGS,
-      message: 'Reset to default settings.',
-    };
+      if (!res.ok || !data.success) {
+        return {
+          success: false,
+          message: data.message || `Failed to reset settings on server (HTTP ${res.status}).`,
+        };
+      }
+
+      if (data.settings) {
+        await AsyncStorage.setItem(STORAGE_KEYS.SYSTEM_SETTINGS, JSON.stringify(data.settings));
+      }
+      return data;
+    } catch (e: any) {
+      console.warn('Failed to reset system settings on server:', e);
+      return {
+        success: false,
+        message: e?.message || 'Could not reach server to reset system settings.',
+      };
+    }
   },
 
   // 5. Update Admin Profile & Credentials

@@ -69,12 +69,21 @@ const isInspectableBoxCode = (item: AuditLogItem): boolean => {
   );
 };
 
-const parseLogTimestampMs = (timestamp?: string): number | null => {
-  if (!timestamp) return null;
-  const normalized = timestamp.replace("·", " ").replace(/\s+/g, " ").trim();
+const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+const parseLogTimestampMs = (item: Pick<AuditLogItem, "timestamp" | "timestampMs" | "createdAtIso">): number | null => {
+  if (typeof item.timestampMs === "number" && Number.isFinite(item.timestampMs)) {
+    return item.timestampMs;
+  }
+  if (item.createdAtIso) {
+    const isoParsed = Date.parse(item.createdAtIso);
+    if (!Number.isNaN(isoParsed)) return isoParsed;
+  }
+  if (!item.timestamp) return null;
+  const normalized = item.timestamp.replace("·", " ").replace(/\s+/g, " ").trim();
   const parsed = Date.parse(normalized);
   if (!Number.isNaN(parsed)) return parsed;
-  const datePart = timestamp.split("·")[0]?.trim();
+  const datePart = item.timestamp.split("·")[0]?.trim();
   if (!datePart) return null;
   const fallback = Date.parse(datePart);
   return Number.isNaN(fallback) ? null : fallback;
@@ -225,7 +234,7 @@ export default function ActivityLogsScreen() {
 
     if (item.hasEvidencePhoto && item.scanRecordId) {
       const scanId = item.scanRecordId;
-      if (scanId in photoCacheRef.current) {
+      if (scanId in photoCacheRef.current && photoCacheRef.current[scanId]) {
         activePhotoRequestRef.current = null;
         setLoadedPhotoUri(photoCacheRef.current[scanId]);
         setLoadingPhoto(false);
@@ -238,9 +247,16 @@ export default function ActivityLogsScreen() {
       try {
         const res = await logsService.getScanPhoto(scanId);
         const photoUri = res.success ? res.evidencePhoto || null : null;
-        photoCacheRef.current[scanId] = photoUri;
+        // Only cache successfully loaded photos so transient failures can be retried
+        if (res.success && photoUri) {
+          photoCacheRef.current[scanId] = photoUri;
+        }
         if (activePhotoRequestRef.current === scanId) {
           setLoadedPhotoUri(photoUri);
+        }
+      } catch {
+        if (activePhotoRequestRef.current === scanId) {
+          setLoadedPhotoUri(null);
         }
       } finally {
         if (activePhotoRequestRef.current === scanId) {
@@ -254,6 +270,33 @@ export default function ActivityLogsScreen() {
     setLoadedPhotoUri(null);
     setLoadingPhoto(false);
   }, []);
+
+  const handleRetryEvidencePhoto = useCallback(async () => {
+    if (!selectedLogForDetails?.scanRecordId) return;
+    const scanId = selectedLogForDetails.scanRecordId;
+    delete photoCacheRef.current[scanId];
+    activePhotoRequestRef.current = scanId;
+    setLoadedPhotoUri(null);
+    setLoadingPhoto(true);
+    try {
+      const res = await logsService.getScanPhoto(scanId);
+      const photoUri = res.success ? res.evidencePhoto || null : null;
+      if (res.success && photoUri) {
+        photoCacheRef.current[scanId] = photoUri;
+      }
+      if (activePhotoRequestRef.current === scanId) {
+        setLoadedPhotoUri(photoUri);
+      }
+    } catch {
+      if (activePhotoRequestRef.current === scanId) {
+        setLoadedPhotoUri(null);
+      }
+    } finally {
+      if (activePhotoRequestRef.current === scanId) {
+        setLoadingPhoto(false);
+      }
+    }
+  }, [selectedLogForDetails]);
 
   const handleCloseLogDetails = useCallback(() => {
     activePhotoRequestRef.current = null;
@@ -292,12 +335,14 @@ export default function ActivityLogsScreen() {
   const filteredLogs = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
     const now = new Date();
-    const startOfTodayMs = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-    ).getTime();
     const nowMs = now.getTime();
+    const manilaNow = new Date(nowMs + MANILA_OFFSET_MS);
+    const startOfTodayMs =
+      Date.UTC(
+        manilaNow.getUTCFullYear(),
+        manilaNow.getUTCMonth(),
+        manilaNow.getUTCDate(),
+      ) - MANILA_OFFSET_MS;
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
@@ -327,7 +372,7 @@ export default function ActivityLogsScreen() {
       }
 
       if (dateRange !== "ALL") {
-        const tsMs = parseLogTimestampMs(item.timestamp);
+        const tsMs = parseLogTimestampMs(item);
         if (tsMs === null) return false;
         if (dateRange === "TODAY" && tsMs < startOfTodayMs) return false;
         if (dateRange === "7D" && nowMs - tsMs > sevenDaysMs) return false;
@@ -1639,6 +1684,18 @@ export default function ActivityLogsScreen() {
                         <Text className="text-[11px] font-poppins text-slate-500 mt-1.5">
                           Photo evidence could not be loaded.
                         </Text>
+                        {selectedLogForDetails.scanRecordId && (
+                          <TouchableOpacity
+                            onPress={handleRetryEvidencePhoto}
+                            className="mt-3 px-3.5 py-1.5 rounded-xl bg-white border border-slate-300 flex-row items-center shadow-xs"
+                            activeOpacity={0.8}
+                          >
+                            <Ionicons name="refresh" size={13} color="#4d6029" />
+                            <Text className="text-[11px] font-poppins-bold text-[#4d6029] ml-1.5">
+                              Retry Loading Photo
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
                     )}
                   </View>

@@ -10,15 +10,6 @@ export interface RegisterPayload {
   password: string;
 }
 
-export interface RegisterWithPhonePayload {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone?: string;
-  password: string;
-  idToken: string;
-}
-
 export interface AuthResponse {
   success: boolean;
   code?: string;
@@ -82,25 +73,7 @@ export const authService = {
     }
   },
 
-  // 1. Sign Up (Register with Phone)
-  registerWithPhone: async (payload: RegisterWithPhonePayload): Promise<AuthResponse> => {
-    try {
-      const res = await apiFetch(`${API_URL}/auth/register-with-phone`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data: AuthResponse = await res.json();
-      return finalizeAuthenticatedResponse(data);
-    } catch (err: any) {
-      return {
-        success: false,
-        message: err.message || 'Failed to complete phone registration.',
-      };
-    }
-  },
-
-  // 1b. Legacy Register (Email OTP)
+  // 1. Register (Email OTP)
   register: async (payload: RegisterPayload): Promise<AuthResponse> => {
 
     try {
@@ -231,6 +204,12 @@ export const authService = {
       if (!data) {
         return { success: false, message: 'Unexpected empty response from server.' };
       }
+      if (data.success && data.token) {
+        const currentUser = authState.getUser();
+        if (currentUser) {
+          authState.setUser(currentUser, data.token);
+        }
+      }
       return data;
     } catch (err: any) {
       return { success: false, message: err.message || 'Network request failed' };
@@ -238,25 +217,22 @@ export const authService = {
   },
 
   // 8. Logout
-  logout: async (currentUser?: AuthUser | null): Promise<void> => {
+  logout: async (_currentUser?: AuthUser | null): Promise<void> => {
     try {
       await authState.ensureHydrated();
       const token = authState.getToken();
-      const user = currentUser || authState.getUser();
 
-      await apiFetch(`${API_URL}/auth/logout`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          userId: user?.id,
-          email: user?.email,
-        }),
-      }).catch((err) => {
-        console.warn('Failed to notify backend on logout:', err);
-      });
+      if (token) {
+        await apiFetch(`${API_URL}/auth/logout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+        }).catch((err) => {
+          console.warn('Failed to notify backend on logout:', err);
+        });
+      }
     } catch (err) {
       console.warn('Logout network error:', err);
     } finally {

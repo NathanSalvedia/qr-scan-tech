@@ -92,14 +92,14 @@ export function evaluateProximity(
   if (distanceMeters === null || distanceMeters === undefined || Number.isNaN(distanceMeters)) {
     return {
       status: 'UNKNOWN',
-      isVerified: true,
+      isVerified: false,
       distanceMeters: null,
       formattedDistance: 'N/A',
-      badgeLabel: 'GPS Location Unavailable',
+      badgeLabel: 'GPS Unverified',
       badgeBg: 'bg-slate-100',
       badgeBorder: 'border-slate-200',
       badgeText: 'text-slate-600',
-      alertTitle: 'GPS Telemetry Pending',
+      alertTitle: 'GPS Location Unverified',
       alertDescription: 'Coordinates could not be acquired during this scan.',
     };
   }

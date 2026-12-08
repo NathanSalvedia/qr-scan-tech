@@ -6,20 +6,21 @@ import {
   ScrollView,
   Platform,
   Modal,
-  Image,
   TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
+import { LocalQrCode } from '@/components/local-qr-code';
 import { SidebarNavigation, useSidebarCollapse } from '@/components/sidebar-navigation';
 import { WebView } from 'react-native-webview';
 
-import { useDashboardData } from '@/hooks/useDashboardData';
+import { useDashboardData } from '@/hooks/use-dashboard-data';
 import type { BoxData } from '@/services/dashboard';
 import { boxService } from '@/services/boxes';
 import { settingsService } from '@/services/settings';
+import { generateQrSvgMarkup } from '@/utils/qr-svg';
 
 type FilterType = 'ALL' | 'ACTIVE' | 'NEEDS_TAG' | 'ISSUE';
 
@@ -46,8 +47,24 @@ export default function AdminDashboardScreen() {
 
   const mapIframeRef = useRef<HTMLIFrameElement | null>(null);
   const fullscreenIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const pendingFocusMessageRef = useRef<{
+    type: 'FOCUS_PIN';
+    pinId: string;
+    lat: number;
+    lng: number;
+  } | null>(null);
 
   const isWeb = Platform.OS === 'web';
+
+  const flushPendingFocus = useCallback(() => {
+    const pending = pendingFocusMessageRef.current;
+    if (!pending || !isWeb) return;
+    setTimeout(() => {
+      mapIframeRef.current?.contentWindow?.postMessage(pending, '*');
+      fullscreenIframeRef.current?.contentWindow?.postMessage(pending, '*');
+      pendingFocusMessageRef.current = null;
+    }, 120);
+  }, [isWeb]);
 
   const { stats, boxes, loading, error, refresh } = useDashboardData();
 
@@ -87,16 +104,20 @@ export default function AdminDashboardScreen() {
   const focusBoxOnMap = useCallback(
     (box: BoxData) => {
       setSelectedPin(box);
-      // If active filter hides this box, switch filter to ALL so the pin is visible
-      if (activeFilter !== 'ALL' && box.status !== activeFilter) {
-        setActiveFilter('ALL');
-      }
       const message = {
-        type: 'FOCUS_PIN',
+        type: 'FOCUS_PIN' as const,
         pinId: box.id,
         lat: Number(box.latitude),
         lng: Number(box.longitude),
       };
+      // If active filter hides this box, switching to ALL remounts the iframe;
+      // stash the focus message so onLoad replays it once the remounted map is ready.
+      const willRemountIframe = activeFilter !== 'ALL' && box.status !== activeFilter;
+      if (willRemountIframe) {
+        pendingFocusMessageRef.current = message;
+        setActiveFilter('ALL');
+        return;
+      }
       if (isWeb) {
         mapIframeRef.current?.contentWindow?.postMessage(message, '*');
         fullscreenIframeRef.current?.contentWindow?.postMessage(message, '*');
@@ -201,9 +222,7 @@ export default function AdminDashboardScreen() {
 
   // Print 50x50mm Thermal QR Sticker & record dispatch in DB
   const handlePrintThermalSticker = async (boxItem: BoxData) => {
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(
-      boxItem.qrToken || boxItem.code
-    )}`;
+    const qrSvg = generateQrSvgMarkup(boxItem.qrToken || boxItem.code);
     const tierLabel =
       boxItem.category === 'MAIN_BOX' ? 'MAIN DISTRIBUTION BOX' : 'SUB-DISTRIBUTION BOX';
 
@@ -215,7 +234,7 @@ export default function AdminDashboardScreen() {
           <html>
             <head>
               <meta charset="utf-8" />
-              <title>QR Sticker - ${boxItem.code}</title>
+              <title>QR Sticker - ${escapeHtml(boxItem.code)}</title>
               <style>
                 @page { size: 50mm 50mm; margin: 0; }
                 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -248,7 +267,14 @@ export default function AdminDashboardScreen() {
                   letter-spacing: 0.5px;
                   text-transform: uppercase;
                 }
-                .qr-box img {
+                .qr-box {
+                  width: 26mm;
+                  height: 26mm;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                }
+                .qr-box svg {
                   width: 26mm;
                   height: 26mm;
                   display: block;
@@ -279,7 +305,7 @@ export default function AdminDashboardScreen() {
               <div class="sticker">
                 <div class="header">${escapeHtml(placardHeader)}</div>
                 <div class="qr-box">
-                  <img id="qr-img" src="${qrUrl}" alt="${escapeHtml(boxItem.code)}" />
+                  ${qrSvg}
                 </div>
                 <div>
                   <div class="code">${escapeHtml(boxItem.code)}</div>
@@ -288,19 +314,10 @@ export default function AdminDashboardScreen() {
                 </div>
               </div>
               <script>
-                var img = document.getElementById('qr-img');
-                function triggerPrint() {
-                  setTimeout(function() {
-                    window.focus();
-                    window.print();
-                  }, 150);
-                }
-                if (img.complete) {
-                  triggerPrint();
-                } else {
-                  img.onload = triggerPrint;
-                  img.onerror = triggerPrint;
-                }
+                setTimeout(function() {
+                  window.focus();
+                  window.print();
+                }, 100);
               </script>
             </body>
           </html>
@@ -1274,6 +1291,7 @@ export default function AdminDashboardScreen() {
                     key={`map-${activeFilter}-${mapMode}-${showFiberLinks}`}
                     title="Iligan Distribution Box Network Map"
                     srcDoc={mapHtml}
+                    onLoad={flushPendingFocus}
                     style={{
                       width: '100%',
                       height: '100%',
@@ -1450,90 +1468,6 @@ export default function AdminDashboardScreen() {
         </View>
       </View>
 
-      {/* 4. PRINTABLE THERMAL QR STICKER MODAL */}
-      {selectedBoxForQR && (
-        <Modal
-          visible={!!selectedBoxForQR}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setSelectedBoxForQR(null)}
-        >
-          <View className="flex-1 bg-black/60 items-center justify-center p-4">
-            <View className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-100">
-              <View className="flex-row items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <Text className="text-base font-poppins-bold text-[#0f172a]">
-                  Thermal QR Sticker Label
-                </Text>
-                <TouchableOpacity
-                  onPress={() => setSelectedBoxForQR(null)}
-                  className="p-1.5 rounded-full bg-slate-100"
-                  accessibilityLabel="Close Sticker Modal"
-                >
-                  <Ionicons name="close" size={18} color="#475569" />
-                </TouchableOpacity>
-              </View>
-
-              {/* Printable Sticker Preview Card */}
-              <View className="bg-white p-5 rounded-2xl border-2 border-dashed border-slate-300 items-center mb-5">
-                <View className="flex-row items-center mb-2">
-                  <View className="w-5 h-5 rounded bg-[#4d6029] items-center justify-center mr-1.5">
-                    <MaterialCommunityIcons name="qrcode-scan" size={12} color="#ffffff" />
-                  </View>
-                  <Text className="text-[11px] font-poppins-bold text-[#0f172a] uppercase tracking-wider">
-                    {placardHeader}
-                  </Text>
-                </View>
-
-                {/* Real Scannable QR Code */}
-                <View className="w-36 h-36 bg-[#f8fafc] border border-slate-200 rounded-2xl items-center justify-center p-2 mb-3 shadow-inner">
-                  <Image
-                    source={{
-                      uri: `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(
-                        selectedBoxForQR.qrToken || selectedBoxForQR.code
-                      )}`,
-                    }}
-                    className="w-32 h-32"
-                    resizeMode="contain"
-                  />
-                </View>
-
-                <Text className="text-lg font-poppins-bold text-[#0f172a]">
-                  {selectedBoxForQR.code}
-                </Text>
-                <Text className="text-xs font-poppins-semibold text-[#4d6029]">
-                  {selectedBoxForQR.category === 'MAIN_BOX' ? 'MAIN DISTRIBUTION BOX' : 'SUB-DISTRIBUTION BOX'}
-                </Text>
-                <Text className="text-[11px] font-poppins text-[#64748b] text-center mt-1">
-                  {selectedBoxForQR.siteName}
-                </Text>
-              </View>
-
-              {/* Action Buttons */}
-              <View className="flex-row space-x-2">
-                <TouchableOpacity
-                  onPress={() => handlePrintThermalSticker(selectedBoxForQR)}
-                  className="flex-1 bg-[#4d6029] py-3 rounded-xl items-center justify-center flex-row shadow-sm mr-2"
-                  activeOpacity={0.85}
-                >
-                  <Ionicons name="print-outline" size={18} color="#ffffff" />
-                  <Text className="text-white text-xs font-poppins-bold ml-1.5">
-                    Print 50x50mm
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => setSelectedBoxForQR(null)}
-                  className="px-4 py-3 bg-slate-100 rounded-xl items-center justify-center"
-                  activeOpacity={0.7}
-                >
-                  <Text className="text-[#475569] text-xs font-poppins-bold">Close</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </Modal>
-      )}
-
       {/* FULLSCREEN MAP MODAL */}
       <Modal
         visible={isMapFullScreen}
@@ -1566,6 +1500,7 @@ export default function AdminDashboardScreen() {
                 key={`map-fullscreen-${activeFilter}-${mapMode}-${showFiberLinks}`}
                 title="Fullscreen Iligan Distribution Box Network Map"
                 srcDoc={mapHtml}
+                onLoad={flushPendingFocus}
                 style={{
                   width: '100%',
                   height: '100%',
@@ -1671,6 +1606,87 @@ export default function AdminDashboardScreen() {
           )}
         </View>
       </Modal>
+
+      {/* 4. PRINTABLE THERMAL QR STICKER MODAL (Rendered after Fullscreen Map so it stacks on top) */}
+      {selectedBoxForQR && (
+        <Modal
+          visible={!!selectedBoxForQR}
+          transparent
+          animationType="fade"
+          statusBarTranslucent={true}
+          onRequestClose={() => setSelectedBoxForQR(null)}
+        >
+          <View className="flex-1 bg-black/60 items-center justify-center p-4">
+            <View className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-100">
+              <View className="flex-row items-center justify-between pb-3 border-b border-slate-100 mb-4">
+                <Text className="text-base font-poppins-bold text-[#0f172a]">
+                  Thermal QR Sticker Label
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setSelectedBoxForQR(null)}
+                  className="p-1.5 rounded-full bg-slate-100"
+                  accessibilityLabel="Close Sticker Modal"
+                >
+                  <Ionicons name="close" size={18} color="#475569" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Printable Sticker Preview Card */}
+              <View className="bg-white p-5 rounded-2xl border-2 border-dashed border-slate-300 items-center mb-5">
+                <View className="flex-row items-center mb-2">
+                  <View className="w-5 h-5 rounded bg-[#4d6029] items-center justify-center mr-1.5">
+                    <MaterialCommunityIcons name="qrcode-scan" size={12} color="#ffffff" />
+                  </View>
+                  <Text className="text-[11px] font-poppins-bold text-[#0f172a] uppercase tracking-wider">
+                    {placardHeader}
+                  </Text>
+                </View>
+
+                {/* Real Scannable Local QR Code */}
+                <View className="w-36 h-36 bg-[#f8fafc] border border-slate-200 rounded-2xl items-center justify-center p-2 mb-3 shadow-inner">
+                  <LocalQrCode
+                    value={selectedBoxForQR.qrToken || selectedBoxForQR.code}
+                    size={128}
+                    className="w-32 h-32"
+                  />
+                </View>
+
+                <Text className="text-lg font-poppins-bold text-[#0f172a]">
+                  {selectedBoxForQR.code}
+                </Text>
+                <Text className="text-xs font-poppins-semibold text-[#4d6029]">
+                  {selectedBoxForQR.category === 'MAIN_BOX' ? 'MAIN DISTRIBUTION BOX' : 'SUB-DISTRIBUTION BOX'}
+                </Text>
+                <Text className="text-[11px] font-poppins text-[#64748b] text-center mt-1">
+                  {selectedBoxForQR.siteName}
+                </Text>
+              </View>
+
+              {/* Action Buttons */}
+              <View className="flex-row space-x-2">
+                <TouchableOpacity
+                  onPress={() => handlePrintThermalSticker(selectedBoxForQR)}
+                  className="flex-1 bg-[#4d6029] py-3 rounded-xl items-center justify-center flex-row shadow-sm mr-2"
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="print-outline" size={18} color="#ffffff" />
+                  <Text className="text-white text-xs font-poppins-bold ml-1.5">
+                    Print 50x50mm
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setSelectedBoxForQR(null)}
+                  className="px-4 py-3 bg-slate-100 rounded-xl items-center justify-center"
+                  activeOpacity={0.7}
+                >
+                  <Text className="text-[#475569] text-xs font-poppins-bold">Close</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 }

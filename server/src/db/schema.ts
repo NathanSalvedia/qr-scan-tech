@@ -1,20 +1,22 @@
 import {
   boolean,
+  index,
   integer,
+  numeric,
   pgEnum,
   pgTable,
   serial,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
-  numeric,
 } from 'drizzle-orm/pg-core';
 
 // PostgreSQL Enum matching your pgAdmin schema
 export const userRoleEnum = pgEnum('user_role', ['user', 'admin']);
 
-// Users Table (Exact match to PostgreSQL columns)
+// Users Table
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
   firstName: varchar('first_name', { length: 100 }).notNull(),
@@ -24,21 +26,26 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   role: userRoleEnum('role').default('user').notNull(),
   isActive: boolean('is_active').default(false).notNull(),
+  tokenVersion: integer('token_version').default(0).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // OTPs Table
-export const otps = pgTable('otps', {
-  id: serial('id').primaryKey(),
-  email: varchar('email', { length: 255 }).notNull(),
-  otpCode: varchar('otp_code', { length: 6 }).notNull(),
-  mode: varchar('mode', { length: 50 }).default('verification').notNull(),
-  isUsed: boolean('is_used').default(false).notNull(),
-  attempts: integer('attempts').default(0).notNull(),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const otps = pgTable(
+  'otps',
+  {
+    id: serial('id').primaryKey(),
+    email: varchar('email', { length: 255 }).notNull(),
+    otpCode: varchar('otp_code', { length: 6 }).notNull(),
+    mode: varchar('mode', { length: 50 }).default('verification').notNull(),
+    isUsed: boolean('is_used').default(false).notNull(),
+    attempts: integer('attempts').default(0).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('otps_email_mode_idx').on(table.email, table.mode, table.isUsed)]
+);
 
 // Zones Table
 export const zones = pgTable('zones', {
@@ -49,38 +56,55 @@ export const zones = pgTable('zones', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
-// Distribution Boxes Table (Exact match to PostgreSQL columns)
-export const distributionBoxes = pgTable('distribution_boxes', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  code: varchar('code', { length: 30 }).notNull().unique(),
-  category: varchar('category', { length: 20 }).default('SUB_BOX').notNull(),
-  parentBoxId: uuid('parent_box_id'),
-  siteName: varchar('site_name', { length: 150 }).notNull(),
-  address: text('address').notNull(),
-  mountingType: varchar('mounting_type', { length: 40 }).default('Utility Pole').notNull(),
-  latitude: numeric('latitude').notNull(),
-  longitude: numeric('longitude').notNull(),
-  totalPorts: integer('total_ports').default(24).notNull(),
-  status: varchar('status', { length: 20 }).default('ACTIVE').notNull(),
-  qrToken: varchar('qr_token', { length: 120 }).notNull(),
-  notes: text('notes'),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+// Distribution Boxes Table
+export const distributionBoxes = pgTable(
+  'distribution_boxes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    code: varchar('code', { length: 30 }).notNull().unique(),
+    category: varchar('category', { length: 20 }).default('SUB_BOX').notNull(),
+    parentBoxId: uuid('parent_box_id'),
+    createdBy: uuid('created_by'),
+    siteName: varchar('site_name', { length: 150 }).notNull(),
+    address: text('address').notNull(),
+    mountingType: varchar('mounting_type', { length: 40 }).default('Utility Pole').notNull(),
+    latitude: numeric('latitude').notNull(),
+    longitude: numeric('longitude').notNull(),
+    totalPorts: integer('total_ports').default(24).notNull(),
+    status: varchar('status', { length: 20 }).default('ACTIVE').notNull(),
+    qrToken: varchar('qr_token', { length: 120 }).notNull().unique(),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('distribution_boxes_parent_idx').on(table.parentBoxId),
+    index('distribution_boxes_status_idx').on(table.status),
+  ]
+);
 
 // Client Connections Table
-export const clientConnections = pgTable('client_connections', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  boxId: uuid('box_id').notNull(),
-  portNumber: integer('port_number').notNull(),
-  accountNumber: varchar('account_number', { length: 100 }).notNull(),
-  customerName: varchar('customer_name', { length: 150 }).notNull(),
-  clientType: varchar('client_type', { length: 50 }).default('RESIDENTIAL'),
-  servicePlan: varchar('service_plan', { length: 100 }),
-  signalDbm: varchar('signal_dbm', { length: 50 }),
-  status: varchar('status', { length: 50 }).default('CONNECTED').notNull(),
-  connectedAt: timestamp('connected_at', { withTimezone: true }).defaultNow(),
-});
+export const clientConnections = pgTable(
+  'client_connections',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    boxId: uuid('box_id').notNull(),
+    portNumber: integer('port_number').notNull(),
+    accountNumber: varchar('account_number', { length: 100 }).notNull(),
+    customerName: varchar('customer_name', { length: 150 }).notNull(),
+    clientType: varchar('client_type', { length: 50 }).default('RESIDENTIAL'),
+    servicePlan: varchar('service_plan', { length: 100 }),
+    signalDbm: varchar('signal_dbm', { length: 50 }),
+    provisionedBy: uuid('provisioned_by'),
+    status: varchar('status', { length: 50 }).default('CONNECTED').notNull(),
+    connectedAt: timestamp('connected_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('client_connections_box_port_uq').on(table.boxId, table.portNumber),
+    index('client_connections_box_idx').on(table.boxId),
+    index('client_connections_account_idx').on(table.accountNumber),
+  ]
+);
 
 // Equipment Catalog Table
 export const equipmentCatalog = pgTable('equipment_catalog', {
@@ -92,42 +116,57 @@ export const equipmentCatalog = pgTable('equipment_catalog', {
 });
 
 // Box Equipment Table
-export const boxEquipment = pgTable('box_equipment', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  boxId: uuid('box_id').notNull(),
-  catalogId: varchar('catalog_id', { length: 100 }),
-  status: varchar('status', { length: 50 }).default('OPERATIONAL'),
-  installedAt: timestamp('installed_at', { withTimezone: true }).defaultNow(),
-});
+export const boxEquipment = pgTable(
+  'box_equipment',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    boxId: uuid('box_id').notNull(),
+    catalogId: varchar('catalog_id', { length: 100 }),
+    status: varchar('status', { length: 50 }).default('OPERATIONAL'),
+    installedAt: timestamp('installed_at', { withTimezone: true }).defaultNow(),
+  },
+  (table) => [index('box_equipment_box_idx').on(table.boxId)]
+);
 
-// QR Dispatches Table (Matching PostgreSQL qr_dispatches table)
-export const qrDispatches = pgTable('qr_dispatches', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  boxId: uuid('box_id').notNull(),
-  dispatchedBy: uuid('dispatched_by').notNull(),
-  batchNumber: varchar('batch_number', { length: 60 }),
-  stickerSize: varchar('sticker_size', { length: 30 }).default('50x50mm Door Placard'),
-  tagStatus: varchar('tag_status', { length: 20 }).default('PENDING_AFFIX').notNull(),
-  printedAt: timestamp('printed_at', { withTimezone: true }).defaultNow().notNull(),
-  affixedAt: timestamp('affixed_at', { withTimezone: true }),
-});
+// QR Dispatches Table
+export const qrDispatches = pgTable(
+  'qr_dispatches',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    boxId: uuid('box_id').notNull(),
+    dispatchedBy: uuid('dispatched_by').notNull(),
+    batchNumber: varchar('batch_number', { length: 60 }),
+    stickerSize: varchar('sticker_size', { length: 30 }).default('50x50mm Door Placard'),
+    tagStatus: varchar('tag_status', { length: 20 }).default('PENDING_AFFIX').notNull(),
+    printedAt: timestamp('printed_at', { withTimezone: true }).defaultNow().notNull(),
+    affixedAt: timestamp('affixed_at', { withTimezone: true }),
+  },
+  (table) => [index('qr_dispatches_box_printed_idx').on(table.boxId, table.printedAt)]
+);
 
-// Scan Audit Logs Table (Matching PostgreSQL scan_audit_logs table)
-export const scanAuditLogs = pgTable('scan_audit_logs', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  boxId: uuid('box_id').notNull(),
-  technicianId: uuid('technician_id').notNull(),
-  scanType: varchar('scan_type', { length: 50 }).default('CAMERA_QR').notNull(),
-  padlockVerified: boolean('padlock_verified').default(true).notNull(),
-  auditNotes: text('audit_notes'),
-  evidencePhoto: text('evidence_photo'),
-  boxStatusAtScan: varchar('box_status_at_scan', { length: 50 }).notNull(),
-  scanLatitude: numeric('scan_latitude'),
-  scanLongitude: numeric('scan_longitude'),
-  distanceMeters: integer('distance_meters'),
-  locationVerified: boolean('location_verified').default(true).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+// Scan Audit Logs Table
+export const scanAuditLogs = pgTable(
+  'scan_audit_logs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    boxId: uuid('box_id').notNull(),
+    technicianId: uuid('technician_id').notNull(),
+    scanType: varchar('scan_type', { length: 50 }).default('CAMERA_QR').notNull(),
+    padlockVerified: boolean('padlock_verified').default(true).notNull(),
+    auditNotes: text('audit_notes'),
+    evidencePhoto: text('evidence_photo'),
+    boxStatusAtScan: varchar('box_status_at_scan', { length: 50 }).notNull(),
+    scanLatitude: numeric('scan_latitude'),
+    scanLongitude: numeric('scan_longitude'),
+    distanceMeters: integer('distance_meters'),
+    locationVerified: boolean('location_verified').default(true).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('scan_audit_logs_box_created_idx').on(table.boxId, table.createdAt),
+    index('scan_audit_logs_tech_created_idx').on(table.technicianId, table.createdAt),
+  ]
+);
 
 // System / Organization Settings Table
 export const systemSettings = pgTable('system_settings', {
@@ -145,20 +184,29 @@ export const systemSettings = pgTable('system_settings', {
 });
 
 // Central Subscribers Directory Table
-export const subscribers = pgTable('subscribers', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  accountNumber: varchar('account_number', { length: 10 }).notNull().unique(),
-  customerName: varchar('customer_name', { length: 150 }).notNull(),
-  subscriberType: varchar('subscriber_type', { length: 50 }).default('Residential').notNull(),
-  servicePlan: varchar('service_plan', { length: 100 }).notNull(),
-  contactNumber: varchar('contact_number', { length: 30 }),
-  email: varchar('email', { length: 255 }),
-  address: text('address'),
-  status: varchar('status', { length: 50 }).default('PENDING_PROVISIONING').notNull(),
-  assignedBoxId: uuid('assigned_box_id'),
-  assignedPort: varchar('assigned_port', { length: 20 }),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+export const subscribers = pgTable(
+  'subscribers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    accountNumber: varchar('account_number', { length: 100 }).notNull().unique(),
+    customerName: varchar('customer_name', { length: 150 }).notNull(),
+    subscriberType: varchar('subscriber_type', { length: 50 }).default('Residential').notNull(),
+    servicePlan: varchar('service_plan', { length: 100 }).notNull(),
+    contactNumber: varchar('contact_number', { length: 30 }),
+    email: varchar('email', { length: 255 }),
+    address: text('address'),
+    status: varchar('status', { length: 50 }).default('PENDING_PROVISIONING').notNull(),
+    assignedBoxId: uuid('assigned_box_id'),
+    assignedPort: varchar('assigned_port', { length: 20 }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('subscribers_status_idx').on(table.status)]
+);
+
+// Distributed Serverless Rate Limit Buckets Table
+export const rateLimits = pgTable('rate_limits', {
+  key: varchar('key', { length: 255 }).primaryKey(),
+  count: integer('count').default(1).notNull(),
+  resetAt: timestamp('reset_at', { withTimezone: true }).notNull(),
 });
-
-

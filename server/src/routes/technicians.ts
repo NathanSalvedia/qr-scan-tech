@@ -6,6 +6,23 @@ import { eq, ne, desc, and } from 'drizzle-orm';
 
 const router = Router();
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function getManilaBoundaries(now = new Date()) {
+  const manilaNow = new Date(now.getTime() + MANILA_OFFSET_MS);
+  const startOfToday =
+    Date.UTC(
+      manilaNow.getUTCFullYear(),
+      manilaNow.getUTCMonth(),
+      manilaNow.getUTCDate()
+    ) - MANILA_OFFSET_MS;
+  const startOfMonth =
+    Date.UTC(manilaNow.getUTCFullYear(), manilaNow.getUTCMonth(), 1) -
+    MANILA_OFFSET_MS;
+  return { startOfToday, startOfMonth };
+}
+
 const AVATAR_COLORS = [
   'bg-[#4d6029]',
   'bg-sky-700',
@@ -30,37 +47,34 @@ const AVATAR_HEX_COLORS = [
 
 function formatScanTime(date: Date): string {
   const now = new Date();
-  const isToday =
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
+  const dateStr = date.toLocaleDateString('en-US', { timeZone: 'Asia/Manila' });
+  const todayStr = now.toLocaleDateString('en-US', { timeZone: 'Asia/Manila' });
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const yesterdayStr = yesterday.toLocaleDateString('en-US', { timeZone: 'Asia/Manila' });
 
   const timeStr = date.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
+    timeZone: 'Asia/Manila',
   });
 
-  if (isToday) {
+  if (dateStr === todayStr) {
     return `Today at ${timeStr}`;
   }
 
-  const yesterday = new Date();
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday =
-    date.getDate() === yesterday.getDate() &&
-    date.getMonth() === yesterday.getMonth() &&
-    date.getFullYear() === yesterday.getFullYear();
-
-  if (isYesterday) {
+  if (dateStr === yesterdayStr) {
     return `Yesterday at ${timeStr}`;
   }
 
-  return date.toLocaleDateString('en-US', {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-  }) + ` · ${timeStr}`;
+  return (
+    date.toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+      timeZone: 'Asia/Manila',
+    }) + ` · ${timeStr}`
+  );
 }
 
 function formatMaintenanceDate(date: Date): string {
@@ -68,6 +82,7 @@ function formatMaintenanceDate(date: Date): string {
     month: 'short',
     day: '2-digit',
     year: 'numeric',
+    timeZone: 'Asia/Manila',
   });
 }
 
@@ -130,27 +145,45 @@ function extractMaintenanceActionTitle(
 router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const fetchTechnicianData = async () => {
-      const rawTechs = await db
-        .select({
-          id: users.id,
-          firstName: users.firstName,
-          lastName: users.lastName,
-          email: users.email,
-          phoneNumber: users.phoneNumber,
-          role: users.role,
-          isActive: users.isActive,
-          createdAt: users.createdAt,
-        })
-        .from(users)
-        .where(ne(users.role, 'admin'))
-        .orderBy(users.createdAt);
-
-      const audits = await db
-        .select()
-        .from(scanAuditLogs)
-        .orderBy(desc(scanAuditLogs.createdAt));
-
-      const boxes = await db.select().from(distributionBoxes);
+      const [rawTechs, audits, boxes] = await Promise.all([
+        db
+          .select({
+            id: users.id,
+            firstName: users.firstName,
+            lastName: users.lastName,
+            email: users.email,
+            phoneNumber: users.phoneNumber,
+            role: users.role,
+            isActive: users.isActive,
+            createdAt: users.createdAt,
+          })
+          .from(users)
+          .where(ne(users.role, 'admin'))
+          .orderBy(users.createdAt),
+        db
+          .select({
+            id: scanAuditLogs.id,
+            boxId: scanAuditLogs.boxId,
+            technicianId: scanAuditLogs.technicianId,
+            scanType: scanAuditLogs.scanType,
+            padlockVerified: scanAuditLogs.padlockVerified,
+            auditNotes: scanAuditLogs.auditNotes,
+            boxStatusAtScan: scanAuditLogs.boxStatusAtScan,
+            distanceMeters: scanAuditLogs.distanceMeters,
+            locationVerified: scanAuditLogs.locationVerified,
+            createdAt: scanAuditLogs.createdAt,
+          })
+          .from(scanAuditLogs)
+          .orderBy(desc(scanAuditLogs.createdAt)),
+        db
+          .select({
+            id: distributionBoxes.id,
+            code: distributionBoxes.code,
+            siteName: distributionBoxes.siteName,
+            status: distributionBoxes.status,
+          })
+          .from(distributionBoxes),
+      ]);
       return { rawTechs, audits, boxes };
     };
 
@@ -158,14 +191,18 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
 
     const { rawTechs: rawTechnicians, audits: allAudits, boxes: allBoxes } = queryResult;
     const boxMap = new Map(allBoxes.map((b) => [b.id, b]));
+    const auditsByTech = new Map<string, typeof allAudits>();
+    for (const audit of allAudits) {
+      const list = auditsByTech.get(audit.technicianId);
+      if (list) list.push(audit);
+      else auditsByTech.set(audit.technicianId, [audit]);
+    }
 
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const { startOfToday, startOfMonth } = getManilaBoundaries();
 
     // 3. Map each technician to full frontend schema
     const technicians = rawTechnicians.map((user, index) => {
-      const techAudits = allAudits.filter((a) => a.technicianId === user.id);
+      const techAudits = auditsByTech.get(user.id) || [];
       const latestAudit = techAudits[0] || null;
 
       let lastBoxCode = 'None';
@@ -284,7 +321,7 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
     console.error('Error fetching technicians:', error);
     return res.status(500).json({
       success: false,
-      message: error.message || 'Failed to fetch technicians',
+      message: 'Failed to fetch technicians.',
     });
   }
 });
@@ -294,7 +331,14 @@ router.get('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
 // =========================================================================
 router.get('/:id', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id || '').trim();
+    if (!UUID_REGEX.test(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid technician ID format',
+      });
+    }
+
     const [user] = await db
       .select({
         id: users.id,
@@ -316,13 +360,28 @@ router.get('/:id', requireAuth, requireRole('admin'), async (req: AuthenticatedR
       });
     }
 
-    const techAudits = await db
-      .select()
-      .from(scanAuditLogs)
-      .where(eq(scanAuditLogs.technicianId, user.id))
-      .orderBy(desc(scanAuditLogs.createdAt));
-
-    const allBoxes = await db.select().from(distributionBoxes);
+    const [techAudits, allBoxes] = await Promise.all([
+      db
+        .select({
+          id: scanAuditLogs.id,
+          boxId: scanAuditLogs.boxId,
+          scanType: scanAuditLogs.scanType,
+          auditNotes: scanAuditLogs.auditNotes,
+          boxStatusAtScan: scanAuditLogs.boxStatusAtScan,
+          createdAt: scanAuditLogs.createdAt,
+        })
+        .from(scanAuditLogs)
+        .where(eq(scanAuditLogs.technicianId, user.id))
+        .orderBy(desc(scanAuditLogs.createdAt)),
+      db
+        .select({
+          id: distributionBoxes.id,
+          code: distributionBoxes.code,
+          siteName: distributionBoxes.siteName,
+          status: distributionBoxes.status,
+        })
+        .from(distributionBoxes),
+    ]);
     const boxMap = new Map(allBoxes.map((b) => [b.id, b]));
 
     const scanHistory = techAudits.map((audit) => {
@@ -385,7 +444,7 @@ router.get('/:id', requireAuth, requireRole('admin'), async (req: AuthenticatedR
     console.error('Error fetching technician detail:', error);
     return res.status(500).json({
       success: false,
-      message: error.message || 'Failed to fetch technician detail',
+      message: 'Failed to fetch technician detail.',
     });
   }
 });

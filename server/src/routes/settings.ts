@@ -29,34 +29,38 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
     });
 
     if (!settings) {
-      const [created] = await db
+      await db
         .insert(systemSettings)
         .values(DEFAULT_SYSTEM_SETTINGS)
-        .returning();
-      settings = created;
+        .onConflictDoNothing({ target: systemSettings.id });
+      settings = await db.query.systemSettings.findFirst({
+        where: eq(systemSettings.id, 'default'),
+      });
     }
+
+    const resolved = settings || { ...DEFAULT_SYSTEM_SETTINGS, updatedAt: new Date() };
 
     return res.json({
       success: true,
       settings: {
-        id: settings.id,
-        companyName: settings.companyName,
-        branchName: settings.branchName,
-        officeAddress: settings.officeAddress,
-        hotline: settings.hotline,
-        mobileDispatch: settings.mobileDispatch,
-        placardHeader: settings.placardHeader,
-        paperFormat: settings.paperFormat,
-        autoFillDuplicate: settings.autoFillDuplicate,
-        tokenPrefix: settings.tokenPrefix,
-        updatedAt: settings.updatedAt,
+        id: resolved.id,
+        companyName: resolved.companyName,
+        branchName: resolved.branchName,
+        officeAddress: resolved.officeAddress,
+        hotline: resolved.hotline,
+        mobileDispatch: resolved.mobileDispatch,
+        placardHeader: resolved.placardHeader,
+        paperFormat: resolved.paperFormat,
+        autoFillDuplicate: resolved.autoFillDuplicate,
+        tokenPrefix: resolved.tokenPrefix,
+        updatedAt: resolved.updatedAt,
       },
     });
   } catch (err: any) {
     console.error('Get settings error:', err);
     return res.status(500).json({
       success: false,
-      message: err.message || 'Failed to fetch settings',
+      message: 'Failed to fetch system settings.',
       settings: DEFAULT_SYSTEM_SETTINGS,
     });
   }
@@ -123,23 +127,23 @@ router.put('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
       updatedAt: new Date(),
     };
 
-    if (existing) {
-      await db
-        .update(systemSettings)
-        .set(updateData)
-        .where(eq(systemSettings.id, 'default'));
-    } else {
-      await db.insert(systemSettings).values({ id: 'default', ...updateData });
-    }
+    const [saved] = await db
+      .insert(systemSettings)
+      .values({ id: 'default', ...updateData })
+      .onConflictDoUpdate({
+        target: systemSettings.id,
+        set: updateData,
+      })
+      .returning();
 
     return res.json({
       success: true,
       message: 'System settings updated successfully!',
-      settings: { id: 'default', ...updateData },
+      settings: saved || { id: 'default', ...updateData },
     });
   } catch (err: any) {
     console.error('Update settings error:', err);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, message: 'Failed to update system settings.' });
   }
 });
 
@@ -148,32 +152,39 @@ router.put('/', requireAuth, requireRole('admin'), async (req: AuthenticatedRequ
 // =================================================================
 router.post('/reset', requireAuth, requireRole('admin'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const existing = await db.query.systemSettings.findFirst({
-      where: eq(systemSettings.id, 'default'),
-    });
-
     const resetData = {
       ...DEFAULT_SYSTEM_SETTINGS,
       updatedAt: new Date(),
     };
 
-    if (existing) {
-      await db
-        .update(systemSettings)
-        .set(resetData)
-        .where(eq(systemSettings.id, 'default'));
-    } else {
-      await db.insert(systemSettings).values(resetData);
-    }
+    const [saved] = await db
+      .insert(systemSettings)
+      .values(resetData)
+      .onConflictDoUpdate({
+        target: systemSettings.id,
+        set: {
+          companyName: resetData.companyName,
+          branchName: resetData.branchName,
+          officeAddress: resetData.officeAddress,
+          hotline: resetData.hotline,
+          mobileDispatch: resetData.mobileDispatch,
+          placardHeader: resetData.placardHeader,
+          paperFormat: resetData.paperFormat,
+          autoFillDuplicate: resetData.autoFillDuplicate,
+          tokenPrefix: resetData.tokenPrefix,
+          updatedAt: resetData.updatedAt,
+        },
+      })
+      .returning();
 
     return res.json({
       success: true,
       message: 'Settings have been reset to factory defaults.',
-      settings: resetData,
+      settings: saved || resetData,
     });
   } catch (err: any) {
     console.error('Reset settings error:', err);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(500).json({ success: false, message: 'Failed to reset system settings.' });
   }
 });
 
